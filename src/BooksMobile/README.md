@@ -81,6 +81,14 @@ GitHub requires a public **OAuth App Client ID** (not a secret):
 
 After that, the app only shows **Sign in with GitHub**.
 
+### OAuth scopes
+
+Device Flow requests the **`repo`** scope so the sparse mirror and work-issue stores can read/write the private [`frankhaugen/books`](https://github.com/frankhaugen/books) repository (content tree, labels, Issues, and `.github/ISSUE_TEMPLATE`).
+
+### Work pane
+
+On a book screen (not Review mode), Books Mobile maps each novel id to a work project with membership label `novel:{id}` and lists/creates/closes GitHub Issues via `Novolis.Work.GitHub` using the same stored device token. Manuscript packages stay free of Issues types.
+
 ## Packages
 
 Consumes GitHub Packages `2027.0.*`:
@@ -91,6 +99,7 @@ Consumes GitHub Packages `2027.0.*`:
 | `Novolis.Avalonia.Layout` | Narrow `AuthoringWorkspace` (nav / primary / context) |
 | `Novolis.Avalonia.Markdown` | Editor + preview |
 | `Novolis.IO.GitHub` | Device-flow auth, sparse clone, commit/push |
+| `Novolis.Work.Abstractions` / `Novolis.Work.GitHub` | Provider-free work contracts + GitHub Issues adapter |
 | `Novolis.Manuscript` | NMP/1 / catalog workspace façade |
 | `Novolis.Avalonia.Speech` | Device voice and optional user-owned Azure Speech |
 | `Novolis.Audio.Voice.Platform.Android` / `.Windows` | Local device voice playback |

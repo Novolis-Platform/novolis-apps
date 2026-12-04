@@ -52,6 +52,8 @@
     <PackageVersion Include="Novolis.Avalonia.Diagnostics" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Logging.Diagnostics" Version="2027.0.*" />
     <PackageVersion Include="Novolis.IO.GitHub" Version="2027.0.*" />
+    <PackageVersion Include="Novolis.Work.Abstractions" Version="2027.0.*" />
+    <PackageVersion Include="Novolis.Work.GitHub" Version="2027.0.*" />
     <PackageVersion Include="Novolis.IO.Ndjson" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Audio.Live" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Audio.Live.Dsl" Version="2027.0.*" />

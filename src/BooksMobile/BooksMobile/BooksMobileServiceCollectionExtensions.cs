@@ -12,6 +12,7 @@ public static class BooksMobileServiceCollectionExtensions
     {
         services.AddSingleton<BooksMobileOptions>();
         services.AddSingleton<BooksMobileSession>();
+        services.AddSingleton<BooksWorkService>();
         services.AddNovolisSpeech();
         services.AddSingleton<ChapterSpeechService>();
         services.AddSingleton<ReviewSelectionImporter>();

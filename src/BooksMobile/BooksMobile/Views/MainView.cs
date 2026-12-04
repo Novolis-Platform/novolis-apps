@@ -36,6 +36,7 @@ public sealed class MainView : UserControl
     }
 
     readonly BooksMobileSession _session;
+    readonly BooksWorkService _work;
     readonly ChapterSpeechService _speech;
     readonly ReviewSelectionImporter _importer;
     readonly IScreenWakeLock _wakeLock;
@@ -84,11 +85,13 @@ public sealed class MainView : UserControl
 
     public MainView(
         BooksMobileSession session,
+        BooksWorkService work,
         ChapterSpeechService speech,
         ReviewSelectionImporter importer,
         IScreenWakeLock wakeLock)
     {
         _session = session;
+        _work = work;
         _speech = speech;
         _importer = importer;
         _wakeLock = wakeLock;
@@ -1021,6 +1024,9 @@ public sealed class MainView : UserControl
             btn.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenChapter(ch));
             list.Children.Add(btn);
         }
+
+        if (!_session.IsReviewMode)
+            list.Children.Add(new BooksWorkPane(_work, _openBook.Id));
 
         return new ScrollViewer { Content = list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     }

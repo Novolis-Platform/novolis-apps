@@ -17,6 +17,8 @@
     <LibraryReference Include="Novolis.Avalonia.Manuscript" />
     <LibraryReference Include="Novolis.Avalonia.Mobile" />
     <LibraryReference Include="Novolis.IO.GitHub" />
+    <LibraryReference Include="Novolis.Work.Abstractions" />
+    <LibraryReference Include="Novolis.Work.GitHub" />
     <LibraryReference Include="Novolis.Manuscript" />
     <LibraryReference Include="Novolis.Manuscript.Export.Audio" />
     <LibraryReference Include="Novolis.Manuscript.IO" />
