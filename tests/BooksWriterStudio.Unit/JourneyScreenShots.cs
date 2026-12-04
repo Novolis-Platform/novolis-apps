@@ -63,10 +63,8 @@ public sealed class JourneyScreenShots
         var book = LoadBook(withSrc);
         var chapter = book.Chapters[0];
         var opened = ChapterDraft.Open(File.ReadAllText(chapter.FilePath));
-        var prose = string.IsNullOrWhiteSpace(opened.Meta.Title)
-            ? opened.Body
-            : $"# {opened.Meta.Title}\n\n{opened.Body}";
-        var print = ChapterDraft.ForReading(File.ReadAllText(chapter.FilePath));
+        var prose = ChapterDraft.ForReading(opened.Source, includeDateline: false);
+        var print = ChapterDraft.ForReading(opened.Source);
         var pages = BookPdfWriter.RenderChapterPngs(
             print,
             book.Title,
@@ -81,6 +79,8 @@ public sealed class JourneyScreenShots
             includeCover: true);
         if (pages.Count == 0 || sent.Count == 0)
             throw new InvalidOperationException("Chapter PDF raster produced no pages.");
+        PdfViewerChecks.Verify(pages, sent);
+        ChapterMenuChecks.Verify();
 
         var editor = new MarkdownSourceEditor
         {
@@ -88,7 +88,7 @@ public sealed class JourneyScreenShots
             ShowLineNumbers = false,
             HighlightCurrentLine = false,
             BorderThickness = new Thickness(0),
-            Text = opened.Body,
+            Text = opened.Source,
         };
         var hits = ReferenceLookup.Search(book, "quay");
         var readingText = hits.Count == 0 ? string.Empty : ReferenceLookup.Read(hits[0].FilePath);
@@ -105,7 +105,7 @@ public sealed class JourneyScreenShots
             Shoot(outDir, $"preview-full-pdf-{id}", theme, () => Preview(book.Title, PreviewLayout.Full, PreviewRender.Pdf, prose, pages, null));
             Shoot(outDir, $"preview-split-markdown-{id}", theme, () => Preview(book.Title, PreviewLayout.Split, PreviewRender.Markdown, prose, pages, editor));
             Shoot(outDir, $"preview-split-pdf-{id}", theme, () => Preview(book.Title, PreviewLayout.Split, PreviewRender.Pdf, prose, pages, editor));
-            Shoot(outDir, $"lookup-{id}", theme, () => Lookup(opened.Body, hits, readingText));
+            Shoot(outDir, $"lookup-{id}", theme, () => Lookup(prose, hits, readingText));
             Shoot(outDir, $"index-problems-{id}", theme, () => Index(book, IndexLens.Problems));
             Shoot(outDir, $"index-people-{id}", theme, () => Index(book, IndexLens.People));
             Shoot(outDir, $"index-places-{id}", theme, () => Index(book, IndexLens.Places));
@@ -176,7 +176,7 @@ public sealed class JourneyScreenShots
 
     static Control Page(
         BookInfo book,
-        (ManuscriptChapterMetadata Meta, string Body) opened,
+        (ManuscriptChapterMetadata Meta, string Source) opened,
         MarkdownSourceEditor editor,
         bool chapters,
         bool margin,
@@ -346,6 +346,10 @@ public sealed class JourneyScreenShots
 
     static string ChapterOne() =>
         """
+        ---
+        # Kept visible in the editor, not printed
+        tags: [harbor]
+        ---
         # Harbor light
 
         > [!date] 2140.4

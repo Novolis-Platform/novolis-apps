@@ -36,6 +36,7 @@
     <LibraryReference Include="Novolis.Manuscript.Export.Pdf" />
     <LibraryReference Include="Novolis.Manuscript.IO" />
     <LibraryReference Include="Novolis.Manuscript.Metrics" />
+    <LibraryReference Include="Novolis.Manuscript.Protocol" />
     <PackageReference Include="WeCantSpell.Hunspell" />
   </ItemGroup>
 </Project>

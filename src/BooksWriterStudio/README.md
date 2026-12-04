@@ -1,8 +1,6 @@
 # Books Writer Studio
 
-Avalonia **desktop** authoring host: series/book/chapter navigation, markdown editing, metadata, diagnostics, PDF/audiobook publish, git checkpoint, and selected-text TTS preview.
-
-Composes a Wide `AuthoringWorkspace` (`Novolis.Avalonia.Layout`) — nav | primary | context — and calls chapter-aware `Novolis.Manuscript*` libraries in-process (surgery, metrics, ascii, editorial). It is not a second implementation of those ops.
+Avalonia desktop authoring host for editing chapters, checking metadata, previewing and saving PDFs, reviewing references, speaking selected text, and pushing manuscript changes.
 
 ## Run
 
@@ -12,6 +10,20 @@ dotnet run --project d:\novolis\novolis-apps\src\BooksWriterStudio -- "D:\path\t
 ```
 
 Workspace roots are detected via `manuscript.yaml` (NMP/1) or legacy `content/series` / `content/books`.
+
+The chapter editor shows the full Markdown source, including YAML fences and
+comments, the heading, and chapter info boxes. The status line reports metadata
+errors as you edit; **Check** lists them all. An unsupported frontmatter key or
+info-box tag must be corrected before saving the chapter. Recovery still keeps
+unfinished drafts. Reader previews and exports omit author-only metadata.
+
+Use **Preview → PDF → Save PDF** to save the typeset chapter without saving
+over the Markdown. The same action in a created packet saves the reader copy.
+
+Right-click a chapter in the chapter list and choose **Add before** or **Add
+after**. Enter the new chapter name and confirm to open it. Studio numbers
+the book’s main chapters from 1 in the resulting order; the introductory
+front matter and appendices keep their filenames.
 
 Local multi-repo iteration: open `d:\novolis\Novolis.Platform.slnx` (ProjectReference mode). Released builds restore **nuget.org + GitHub Packages** only.
 
@@ -25,10 +37,10 @@ dotnet test d:\novolis\novolis-apps\tests\BooksWriterStudio.Unit\BooksWriterStud
 
 | Layer | Role in Studio |
 |-------|----------------|
-| `Novolis.Avalonia.Layout` | Wide `AuthoringWorkspace` shell (nav / primary / context) |
-| `Novolis.Avalonia.Controls` / Themes / Studio | Reusable chrome atoms |
-| `Novolis.Manuscript*` | Catalog, IO/surgery, metrics, ascii, editorial, export |
-| App host | Session, menus, job wiring — thin composition only |
+| `Novolis.Avalonia.Markdown` | Shared source editor, Markdown preview and zoom controls |
+| `Novolis.Avalonia.Controls` / Studio / GraphicalProfile | Dialogs, window chrome, status feedback and theme |
+| `Novolis.Manuscript*` | Catalog, vocabulary validation, chapter resequencing, metrics and print layout |
+| App host | DI composition, the current writer session, and UI commands for the active view |
 
 Grain and library-vs-CLI rules:
 

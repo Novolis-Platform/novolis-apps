@@ -19,7 +19,7 @@ internal sealed class StudioSurface : UserControl
         VerticalAlignment = VerticalAlignment.Stretch,
     };
     readonly ChapterRail _chapters = new();
-    readonly PdfPreview _pdf = new();
+    readonly PdfPreview _pdf;
 
     Button? _saveButton;
     Button? _pushButton;
@@ -38,7 +38,15 @@ internal sealed class StudioSurface : UserControl
     public string? ActiveMenu { get; set; }
     public string PushDraft => _pushDraft;
 
+    public void RestoreEditorView(bool showLineNumbers, bool highlightCurrentLine)
+    {
+        ShowLineNumbers = showLineNumbers;
+        HighlightCurrentLine = highlightCurrentLine;
+    }
+
     public event EventHandler? SaveRequested;
+    // Null selects the visible chapter; packet viewers supply their original output path.
+    public event EventHandler<string?>? SavePdfRequested;
     public event EventHandler? PreviewRequested;
     public event EventHandler? SpeakRequested;
     public event EventHandler? LookupRequested;
@@ -48,6 +56,7 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? LibraryRequested;
     public event EventHandler? CloseRequested;
     public event EventHandler<string>? ChapterChosen;
+    public event EventHandler<(string Path, bool Before)>? InsertChapterRequested;
     public event EventHandler<BookPick>? EnterBookRequested;
     public event EventHandler? NewBookRequested;
     public event EventHandler? ChooseRepoRequested;
@@ -75,7 +84,9 @@ internal sealed class StudioSurface : UserControl
     public StudioSurface()
     {
         Background = GraphicalProfile.BackgroundBrush;
+        _pdf = PdfViewer(packetPath: null);
         _chapters.ChapterChosen += (_, id) => ChapterChosen?.Invoke(this, id);
+        _chapters.InsertRequested += (_, where) => InsertChapterRequested?.Invoke(this, where);
         _markdown.ZoomScaleChanged += (_, scale) => SetPreviewZoom(scale);
         _pdf.ZoomChanged += (_, scale) => SetPreviewZoom(scale);
     }
@@ -163,7 +174,6 @@ internal sealed class StudioSurface : UserControl
         ShowDate = model.ShowDate;
         ShowStatusMeta = model.ShowStatusMeta;
 
-        var root = new DockPanel { LastChildFill = true };
         var (bar, actions) = Bar(model.ChapterLabel);
         actions.Children.Add(Choice("Preview", model.PreviewOpen, (_, _) => PreviewRequested?.Invoke(this, EventArgs.Empty)));
         actions.Children.Add(Quiet("Speak", (_, _) => SpeakRequested?.Invoke(this, EventArgs.Empty)));
@@ -177,22 +187,16 @@ internal sealed class StudioSurface : UserControl
         push.IsVisible = model.CanPush && !model.Dirty;
         _pushButton = push;
         actions.Children.Add(push);
-        Pin(bar, Dock.Top);
-        root.Children.Add(bar);
-
         var fullPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Full;
         var splitPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Split;
-        var columns = new List<string>();
-        if (model.ChaptersOpen)
-            columns.Add("248");
-        columns.Add("*");
-        if (model.ReferencesOpen)
-            columns.Add("320");
-        else if (splitPreview)
-            columns.Add("*");
-
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(string.Join(",", columns)) };
-        var column = 0;
+        if (Content is not PageFrame frame)
+        {
+            Detach(_chapters);
+            frame = new PageFrame(BuildMenu(), _chapters);
+            Content = frame;
+        }
+        var grid = frame.Begin(bar, model.ChaptersOpen, model.ReferencesOpen, splitPreview);
+        var column = 1;
         if (model.ChaptersOpen)
         {
             _chapters.Show(
@@ -201,8 +205,6 @@ internal sealed class StudioSurface : UserControl
                 model.ShowLocation,
                 model.ShowDate,
                 model.ShowStatusMeta);
-            Adopt(_chapters, grid);
-            Grid.SetColumn(_chapters, column++);
         }
 
         if (!fullPreview)
@@ -279,8 +281,7 @@ internal sealed class StudioSurface : UserControl
             grid.Children.Add(host);
         }
 
-        root.Children.Add(grid);
-        Present(root, Overlay(model));
+        frame.ShowOverlay(Overlay(model));
     }
 
     public void ShowPreview(PreviewPresentation model, Control? source)
@@ -445,7 +446,7 @@ internal sealed class StudioSurface : UserControl
             done.Children.Add(Title(string.IsNullOrWhiteSpace(model.Reader) ? model.BookTitle : model.Reader));
             done.Children.Add(Muted(model.OutputPath ?? "PDF written"));
             done.Children.Add(Quiet("Open", (_, _) => OpenPacketRequested?.Invoke(this, EventArgs.Empty)));
-            done.Children.Add(PdfPages(model.Pages, null));
+            done.Children.Add(PacketPdf(model));
             root.Children.Add(new ScrollViewer { Content = done });
             Present(root);
             return;
@@ -505,15 +506,18 @@ internal sealed class StudioSurface : UserControl
 
     Control LivePdf(IReadOnlyList<byte[]> pages, string? note)
     {
-        _pdf.Show(pages, note);
+        _pdf.Show(pages, note, canSave: pages.Count > 0);
         Detach(_pdf);
         return _pdf;
     }
 
-    static Control PdfPages(IReadOnlyList<byte[]> pages, string? note)
+    PdfPreview PdfViewer(string? packetPath) =>
+        new(Quiet("Save PDF", (_, _) => SavePdfRequested?.Invoke(this, packetPath)));
+
+    Control PacketPdf(PacketPresentation packet)
     {
-        var preview = new PdfPreview();
-        preview.Show(pages, note);
+        var preview = PdfViewer(packet.OutputPath);
+        preview.Show(packet.Pages, null, canSave: !string.IsNullOrWhiteSpace(packet.OutputPath));
         return preview;
     }
 
@@ -732,7 +736,7 @@ internal sealed class StudioSurface : UserControl
             done.Children.Add(Title(string.IsNullOrWhiteSpace(model.Reader) ? model.BookTitle : model.Reader));
             done.Children.Add(Muted(model.OutputPath ?? "PDF written"));
             done.Children.Add(Quiet("Open", (_, _) => OpenPacketRequested?.Invoke(this, EventArgs.Empty)));
-            done.Children.Add(PdfPages(model.Pages, null));
+            done.Children.Add(PacketPdf(model));
             return done;
         }
 
@@ -863,19 +867,7 @@ internal sealed class StudioSurface : UserControl
 
     static void Adopt(Control child, Panel parent)
     {
-        switch (child.Parent)
-        {
-            case Panel panel:
-                panel.Children.Remove(child);
-                break;
-            case Decorator decorator when decorator.Child == child:
-                decorator.Child = null;
-                break;
-            case ContentControl content when content.Content == child:
-                content.Content = null;
-                break;
-        }
-
+        Detach(child);
         parent.Children.Add(child);
     }
 

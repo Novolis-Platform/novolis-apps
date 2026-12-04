@@ -11,6 +11,26 @@ namespace BooksWriterStudio.Unit;
 public sealed class CompositionRootTests
 {
     [Test]
+    public async Task Production_window_graph_is_complete_before_Avalonia_starts()
+    {
+        var services = new ServiceCollection();
+        Program.AddWriterStudioServices(services, Path.GetTempPath());
+        if (OperatingSystem.IsWindows())
+            Program.AddWriterStudioPlatformServices(services);
+
+        // Build every constructor call site, including the window; constructing controls
+        // is deliberately deferred until Avalonia's desktop lifetime starts.
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true,
+        });
+        await Assert.That(provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(MainWindow))).IsTrue();
+        await Assert.That(provider.GetRequiredService<WriterLibrary>().StartupFolder).IsEqualTo(Path.GetTempPath());
+        await Assert.That(provider.GetRequiredService<ChapterInsertionService>()).IsNotNull();
+    }
+
+    [Test]
     public async Task Startup_graph_resolves_when_azure_speech_is_absent()
     {
         using var env = AzureSpeechEnvironment.Clear();

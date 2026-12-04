@@ -1,13 +1,14 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Novolis.Avalonia.GraphicalProfile;
 
 namespace BooksWriterStudio.Ui;
 
 /// <summary>Minimal single-line text prompt for structure surgery titles.</summary>
 internal static class PromptDialog
 {
-    public static async Task<string?> AskAsync(Window owner, string title, string prompt, string? initial = null)
+    public static async Task<string?> AskAsync(Window owner, string title, string prompt, string? initial = null, string confirm = "OK")
     {
         ArgumentNullException.ThrowIfNull(owner);
         var box = new TextBox
@@ -28,7 +29,9 @@ internal static class PromptDialog
             CanResize = false,
         };
 
-        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 80 };
+        GraphicalProfileBinding.Bind(window, Window.BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
+        var ok = new Button { Content = confirm, IsDefault = true, MinWidth = 80, IsEnabled = !string.IsNullOrWhiteSpace(box.Text) };
+        box.TextChanged += (_, _) => ok.IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
         ok.Click += (_, _) =>
         {
@@ -61,6 +64,7 @@ internal static class PromptDialog
             },
         };
 
+        window.Opened += (_, _) => { box.Focus(); box.SelectAll(); };
         await window.ShowDialog(owner);
         return string.IsNullOrWhiteSpace(result) ? null : result;
     }

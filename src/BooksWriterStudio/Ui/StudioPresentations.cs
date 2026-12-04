@@ -28,7 +28,9 @@ internal sealed record ChapterLine(
     string Pov = "",
     string Location = "",
     string Date = "",
-    string Status = "");
+    string Status = "",
+    string? SourcePath = null,
+    bool CanInsert = false);
 
 internal sealed class PagePresentation
 {

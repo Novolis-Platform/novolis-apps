@@ -2,43 +2,81 @@ using Novolis.Manuscript;
 
 namespace BooksWriterStudio.Services;
 
-/// <summary>Keeps the callout block out of the writing column and puts it back on save.</summary>
+/// <summary>Source stays intact. Only reader-facing projections strip authoring markup.</summary>
 internal static class ChapterDraft
 {
-    public static (ManuscriptChapterMetadata Meta, string Body) Open(string diskText)
+    public static (ManuscriptChapterMetadata Meta, string Source) Open(string source)
     {
-        var text = diskText ?? string.Empty;
-        var (meta, _, _) = ManuscriptMetadata.Parse(text);
-        return (meta, Prose(text));
+        var (meta, _, _) = ManuscriptMetadata.Parse(source.ReplaceLineEndings("\n"));
+        return (meta, source);
     }
 
-    /// <summary>Text before the prose: YAML fence, heading, and dateline quotes. Empty when the file is already prose.</summary>
-    public static string Preamble(string diskText)
+    // Older Studio versions only wrote prose to the recovery store. Reattach
+    // that version's prefix once; new source snapshots use a separate store.
+    public static string RestoreLegacySnapshot(string diskText, string snapshot)
     {
-        var normalized = (diskText ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal);
-        var body = Prose(normalized);
-        if (body.Length == 0)
-            return normalized;
-        var index = normalized.LastIndexOf(body, StringComparison.Ordinal);
-        return index < 0 ? string.Empty : normalized[..index];
+        if (snapshot == diskText)
+            return diskText;
+        var normalized = diskText.ReplaceLineEndings("\n");
+        var body = LegacyProse(normalized);
+        if (body == snapshot.ReplaceLineEndings("\n"))
+            return diskText;
+        var cut = normalized.Length - body.Length;
+        var originalCut = 0;
+        for (var i = 0; i < cut; i++)
+        {
+            if (diskText[originalCut++] == '\r' && originalCut < diskText.Length && diskText[originalCut] == '\n')
+                originalCut++;
+        }
+        return diskText[..originalCut] + snapshot;
     }
 
-    public static string Compose(string editorBody, ManuscriptChapterMetadata meta) =>
-        ManuscriptMetadata.ApplyCallouts(editorBody ?? string.Empty, meta);
-
-    /// <summary>Reading and print text: author notes, status, and tags stay out.</summary>
-    public static string ForReading(string composed)
+    public static string ForReading(string source, bool includeDateline = true)
     {
-        var lines = (composed ?? string.Empty).Replace("\r\n", "\n").Split('\n');
-        return string.Join(
-            '\n',
-            lines.Where(static line =>
+        var chapter = BookPrintAssembler.FromChapterMarkdown(source.ReplaceLineEndings("\n"));
+        chapter = chapter with { BodyMarkdown = WithoutAuthorBoxes(chapter.BodyMarkdown) };
+        var book = new BookPrintDocument(chapter.Id, new BookPrintCover(chapter.Title, null, null, null, null), [chapter], false);
+        return BookPrintAssembler.AssembleMarkdown(book, includePublicDateline: includeDateline);
+    }
+
+    static string WithoutAuthorBoxes(string body)
+    {
+        var lines = new List<string>();
+        var omitQuote = false;
+        var fence = "";
+        foreach (var line in body.Split('\n'))
+        {
+            var text = line.TrimStart(' ');
+            var marker = text.Length > 0 && text[0] is '`' or '~'
+                ? text[..(text.Length - text.TrimStart(text[0]).Length)]
+                : "";
+            if (fence.Length > 0)
             {
-                var trimmed = line.Trim();
-                return !trimmed.StartsWith("> [!notes]", StringComparison.OrdinalIgnoreCase)
-                    && !trimmed.StartsWith("> [!status]", StringComparison.OrdinalIgnoreCase)
-                    && !trimmed.StartsWith("> [!tags]", StringComparison.OrdinalIgnoreCase);
-            }));
+                if (text.TrimEnd() == marker && marker.StartsWith(fence, StringComparison.Ordinal))
+                    fence = "";
+                lines.Add(line);
+                continue;
+            }
+            if (line.Length - text.Length < 4 && marker.Length >= 3)
+                fence = marker;
+            if (line.Length - text.Length < 4 && text.StartsWith('>'))
+            {
+                var quote = text[1..].TrimStart(' ');
+                if (quote.StartsWith("[!", StringComparison.Ordinal))
+                {
+                    var end = quote.IndexOf(']');
+                    omitQuote = end > 2 && quote[2..end].ToLowerInvariant() is "notes" or "tags" or "status" or "editors-notes";
+                }
+                if (omitQuote)
+                    continue;
+            }
+            else
+            {
+                omitQuote = false;
+            }
+            lines.Add(line);
+        }
+        return string.Join('\n', lines);
     }
 
     public static string Dateline(ManuscriptChapterMetadata meta)
@@ -49,7 +87,7 @@ internal static class ChapterDraft
         return string.Join(" · ", parts);
     }
 
-    static string Prose(string text)
+    static string LegacyProse(string text)
     {
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var i = 0;

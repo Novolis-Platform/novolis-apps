@@ -25,12 +25,17 @@ internal sealed class PdfPreview : UserControl
         HorizontalAlignment = HorizontalAlignment.Center,
     };
     readonly List<Image> _images = [];
+    readonly Button _save;
     double _zoom = MarkdownZoom.Default;
 
-    public PdfPreview()
+    public PdfPreview(Button save)
     {
+        _save = save;
+        _save.HorizontalAlignment = HorizontalAlignment.Right;
+        _save.Margin = new Thickness(8, 2);
+        DockPanel.SetDock(_save, Dock.Top);
         _scroll.Content = _pages;
-        Content = _scroll;
+        Content = new DockPanel { Children = { _save, _scroll } };
         _scroll.SizeChanged += (_, _) => Fit();
         CtrlScrollZoom.Attach(_scroll, () => Zoom, value => Zoom = value);
     }
@@ -51,8 +56,9 @@ internal sealed class PdfPreview : UserControl
         }
     }
 
-    public void Show(IReadOnlyList<byte[]> pages, string? note)
+    public void Show(IReadOnlyList<byte[]> pages, string? note, bool canSave)
     {
+        _save.IsEnabled = canSave;
         _pages.Children.Clear();
         _images.Clear();
         if (!string.IsNullOrWhiteSpace(note))

@@ -29,6 +29,7 @@ internal sealed class ChapterRail : Border
     }
 
     public event EventHandler<string>? ChapterChosen;
+    public event EventHandler<(string Path, bool Before)>? InsertRequested;
 
     public void Show(
         IReadOnlyList<ChapterLine> chapters,
@@ -37,7 +38,7 @@ internal sealed class ChapterRail : Border
         bool showDate,
         bool showStatus)
     {
-        var catalog = string.Join('\n', chapters.Select(static chapter => chapter.Id));
+        var catalog = string.Join('\n', chapters.Select(static chapter => chapter.SourcePath ?? chapter.Id));
         if (!string.Equals(catalog, _catalog, StringComparison.Ordinal) || _slots.Count != chapters.Count)
         {
             _catalog = catalog;
@@ -111,10 +112,18 @@ internal sealed class ChapterRail : Border
                 BorderBrush = GraphicalProfile.BorderBrush,
                 Content = stack,
             };
-            var slot = new Slot(chapter.Id, row, title, meta);
+            var slot = new Slot(row, title, meta);
             Paint(slot, chapter, showPov, showLocation, showDate, showStatus);
-            var id = chapter.Id;
+            var id = chapter.SourcePath ?? chapter.Id;
             row.Click += (_, _) => ChapterChosen?.Invoke(this, id);
+            if (chapter is { CanInsert: true, SourcePath: { } path })
+            {
+                var before = new MenuItem { Header = "Add before" };
+                var after = new MenuItem { Header = "Add after" };
+                before.Click += (_, _) => InsertRequested?.Invoke(this, (path, true));
+                after.Click += (_, _) => InsertRequested?.Invoke(this, (path, false));
+                row.ContextMenu = new ContextMenu { Items = { before, after } };
+            }
             _slots.Add(slot);
             _rows.Children.Add(row);
         }
@@ -122,7 +131,7 @@ internal sealed class ChapterRail : Border
 
     static void Paint(Slot slot, ChapterLine chapter, bool showPov, bool showLocation, bool showDate, bool showStatus)
     {
-        slot.Title.Text = $"{chapter.Number}  {chapter.Title}";
+        slot.Title.Text = chapter.Number.Length == 0 ? chapter.Title : $"{chapter.Number}  {chapter.Title}";
         var meta = Meta(chapter, showPov, showLocation, showDate, showStatus);
         slot.Meta.Text = meta;
         slot.Meta.IsVisible = meta.Length > 0;
@@ -144,5 +153,5 @@ internal sealed class ChapterRail : Border
         return string.Join(" · ", parts);
     }
 
-    sealed record Slot(string Id, Button Button, TextBlock Title, TextBlock Meta);
+    sealed record Slot(Button Button, TextBlock Title, TextBlock Meta);
 }

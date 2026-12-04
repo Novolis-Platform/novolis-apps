@@ -13,6 +13,8 @@ internal sealed class WriterSettings
     public double ContextColumnWidth { get; set; } = 420;
     public double EditorFontSize { get; set; } = 14;
     public double EditorZoom { get; set; } = 1.0;
+    public bool ShowLineNumbers { get; set; }
+    public bool HighlightCurrentLine { get; set; }
     public string Theme { get; set; } = "Dark";
     public string? CustomDictionaryPath { get; set; }
 }
