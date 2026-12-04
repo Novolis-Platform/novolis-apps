@@ -1055,12 +1055,14 @@
           "src/Sudoku/Sudoku.Storage/Sudoku.Storage.csproj",
           "src/Sudoku/Sudoku.App/Sudoku.App.csproj",
           "src/Sudoku/Sudoku.Desktop/Sudoku.Desktop.csproj",
+          "tests/Sudoku.App.Tests/Sudoku.App.Tests.csproj",
           "tests/Sudoku.Core.Tests/Sudoku.Core.Tests.csproj",
           "tests/Sudoku.Storage.Tests/Sudoku.Storage.Tests.csproj"
         ],
         "android": "src/Sudoku/Sudoku.Android/Sudoku.Android.csproj",
         "maui": null,
         "tests": [
+          "tests/Sudoku.App.Tests/Sudoku.App.Tests.csproj",
           "tests/Sudoku.Core.Tests/Sudoku.Core.Tests.csproj",
           "tests/Sudoku.Storage.Tests/Sudoku.Storage.Tests.csproj"
         ],
@@ -1070,6 +1072,7 @@
           "src/Sudoku/Sudoku.App/Sudoku.App.csproj",
           "src/Sudoku/Sudoku.Desktop/Sudoku.Desktop.csproj",
           "src/Sudoku/Sudoku.Android/Sudoku.Android.csproj",
+          "tests/Sudoku.App.Tests/Sudoku.App.Tests.csproj",
           "tests/Sudoku.Core.Tests/Sudoku.Core.Tests.csproj",
           "tests/Sudoku.Storage.Tests/Sudoku.Storage.Tests.csproj"
         ]
@@ -1077,7 +1080,7 @@
       "local": ["windows", "linux", "android"],
       "ship": ["windows-inno", "android-apk"],
       "validation": {
-        "changedPathGlobs": ["src/Sudoku/**", "tests/Sudoku.Core.Tests/**", "tests/Sudoku.Storage.Tests/**"],
+        "changedPathGlobs": ["src/Sudoku/**", "tests/Sudoku.App.Tests/**", "tests/Sudoku.Core.Tests/**", "tests/Sudoku.Storage.Tests/**"],
         "runTests": true,
         "androidCompile": true,
         "windowsCi": true,

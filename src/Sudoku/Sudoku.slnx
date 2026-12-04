@@ -15,6 +15,7 @@
     <Project Path="Sudoku.Storage/Sudoku.Storage.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="../../tests/Sudoku.App.Tests/Sudoku.App.Tests.csproj" />
     <Project Path="../../tests/Sudoku.Core.Tests/Sudoku.Core.Tests.csproj" />
     <Project Path="../../tests/Sudoku.Storage.Tests/Sudoku.Storage.Tests.csproj" />
   </Folder>

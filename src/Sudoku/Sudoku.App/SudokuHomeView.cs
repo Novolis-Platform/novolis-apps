@@ -178,9 +178,7 @@ public sealed class SudokuHomeView : UserControl
             Background = GraphicalProfile.SurfaceBrush,
             BorderBrush = isPrimaryResume
                 ? GraphicalProfile.AccentBrush
-                : inProgress
-                    ? GraphicalProfile.BorderBrush
-                    : GraphicalProfile.BorderBrush,
+                : GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(isPrimaryResume ? 2 : 1),
             Child = new StackPanel { Children = { title, detail } },
         };
@@ -218,10 +216,6 @@ public sealed class SudokuHomeView : UserControl
         target.PointerCaptureLost += (_, _) => originRoot = null;
     }
 
-    private static string FormatElapsed(TimeSpan elapsed)
-    {
-        if (elapsed.TotalHours >= 1)
-            return $"{(int)elapsed.TotalHours}:{elapsed.Minutes:D2}:{elapsed.Seconds:D2}";
-        return $"{elapsed.Minutes}:{elapsed.Seconds:D2}";
-    }
+    private static string FormatElapsed(TimeSpan elapsed) =>
+        SudokuLadderStepStatus.FormatElapsed(elapsed);
 }
