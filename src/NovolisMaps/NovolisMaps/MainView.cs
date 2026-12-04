@@ -58,7 +58,7 @@ internal sealed class MainView : UserControl
 
     void ConfigureMap()
     {
-        _map.Viewport = new MapViewport(DefaultCenter, 6);
+        _map.Viewport = new(DefaultCenter, 6);
         _map.TileSource = _provider.TileSource;
         _map.Attribution = _provider.RasterSource.Template.Attribution;
         _map.MinHeight = 320;

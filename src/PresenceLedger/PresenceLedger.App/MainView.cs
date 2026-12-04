@@ -672,7 +672,7 @@ public sealed class MainView : UserControl
 
         _pickerMap = new MapControl
         {
-            Viewport = new MapViewport(existing?.Area.Center ?? DefaultMapCenter, existing is null ? 13 : 15),
+            Viewport = new(existing?.Area.Center ?? DefaultMapCenter, existing is null ? 13 : 15),
             TileSource = _tileSource,
             Attribution = _rasterSource.Template.Attribution,
             Height = 320,
@@ -753,7 +753,7 @@ public sealed class MainView : UserControl
                     resultButton.Click += (_, _) =>
                     {
                         SetSelectedCoordinate(result.Coordinate);
-                        _pickerMap.Viewport = new MapViewport(result.Coordinate, 15);
+                        _pickerMap.Viewport = new(result.Coordinate, 15);
                         UpdatePickerOverlays();
                     };
                     searchResults.Children.Add(resultButton);
@@ -961,7 +961,7 @@ public sealed class MainView : UserControl
 
             SetSelectedCoordinate(fix.Position);
             if (_pickerMap is not null)
-                _pickerMap.Viewport = new MapViewport(fix.Position, 16);
+                _pickerMap.Viewport = new(fix.Position, 16);
             if (_radiusInput is not null && fix.AccuracyMeters > 0)
             {
                 _radiusInput.Value = global::System.Math.Clamp(

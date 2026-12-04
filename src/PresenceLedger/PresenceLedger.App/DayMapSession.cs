@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Map;
-using Novolis.IO.Maps;
 using Novolis.Math.Geometry;
 using PresenceLedger.Core;
 
@@ -86,7 +85,7 @@ sealed class DayMapSession
         _markers = new MapMarker[_placeMarkers.Length + 1];
         _map = new MapControl
         {
-            Viewport = new MapViewport(center, locations.Count == 0 ? 12 : 14),
+            Viewport = new(center, locations.Count == 0 ? 12 : 14),
             TileSource = tileSource,
             Attribution = attribution,
             MinHeight = 280,
