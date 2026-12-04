@@ -68,7 +68,7 @@ Studio wiring (workspace, session, presets) lives in this app; editor/compiler/v
 dotnet build src/LiveStudio/studio -p:NovolisUseProjectReferences=true
 ```
 
-For cross-repo Audio/Live work, use **`Novolis.Platform.slnx`**. Committed builds are **NuGet-only** (`2026.1.*`).
+For cross-repo Audio/Live work, use **`Novolis.Platform.slnx`**. Committed builds are **NuGet-only** (`2027.0.*`).
 
 ## Releases
 

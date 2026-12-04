@@ -33,7 +33,7 @@ dotnet build d:\novolis\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUs
 dotnet test d:\novolis\novolis-apps\tests\CadStudio.Unit\CadStudio.Unit.csproj -p:NovolisUseProjectReferences=true
 ```
 
-Committed builds use **NuGet-only** (`Novolis.*` `2026.1.*` from GitHub Packages + nuget.org). No local folder feeds.
+Committed builds use **NuGet-only** (`Novolis.*` `2027.0.*` from GitHub Packages + nuget.org). No local folder feeds.
 
 ## Key Novolis packages
 

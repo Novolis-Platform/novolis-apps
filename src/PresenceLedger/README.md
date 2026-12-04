@@ -107,7 +107,7 @@ dotnet test d:\novolis\novolis-apps\tests\PresenceLedger.Core.Tests\PresenceLedg
 dotnet test d:\novolis\novolis-apps\tests\PresenceLedger.Storage.Tests\PresenceLedger.Storage.Tests.csproj -c Release -p:NovolisUseProjectReferences=true
 ```
 
-Committed builds consume published GitHub Packages `2026.1.*` packages and
+Committed builds consume published GitHub Packages `2027.0.*` packages and
 nuget.org dependencies.
 
 ## Releases

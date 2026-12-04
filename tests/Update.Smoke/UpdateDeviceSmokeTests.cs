@@ -20,15 +20,15 @@ public sealed class UpdateDeviceSmokeTests
         {
             AppId = "Novolis.Smoke",
             DisplayName = "Update smoke",
-            Version = "2026.1.2.0",
+            Version = "2027.0.0.0",
             PublishedAt = DateTimeOffset.UtcNow,
             Provenance = new UpdateProvenance
             {
                 AppId = "Novolis.Smoke",
                 Repository = new Uri("https://github.com/Novolis-Platform/novolis-apps"),
-                Tag = "v2026.1.2.0",
+                Tag = "v2027.0.0.0",
                 ReleaseUri = new Uri(
-                    "https://github.com/Novolis-Platform/novolis-apps/releases/tag/v2026.1.2.0"),
+                    "https://github.com/Novolis-Platform/novolis-apps/releases/tag/v2027.0.0.0"),
             },
             Artifacts =
             [
@@ -95,7 +95,7 @@ public sealed class UpdateDeviceSmokeTests
                 AppId = "Novolis.StoreApp",
                 Repository = new Uri(
                     "https://github.com/Novolis-Platform/novolis-apps"),
-                CurrentVersion = "2026.1.1.0",
+                CurrentVersion = "2027.0.0.0",
                 Platform = UpdatePlatform.Windows,
                 ArtifactKind = UpdateArtifactKind.WindowsInstaller,
                 DistributionMode = UpdateDistributionMode.StoreManaged,

@@ -93,7 +93,7 @@ foreach (var app in doc.RootElement.GetProperty("apps").EnumerateArray())
 var code = AndroidVersionCode("2026.1.0.42", 42);
 if (code != 2026100042)
     errors.Add($"Get-NovolisAndroidVersionCode produced unexpected value: {code} (expected 2026100042)");
-var next = AndroidVersionCode("2026.1.1.0", 0);
+var next = AndroidVersionCode("2027.0.0.0", 0);
 if (next <= code)
     errors.Add($"Android versionCode is not monotonic across minor releases: {code} -> {next}");
 

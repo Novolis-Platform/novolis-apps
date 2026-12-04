@@ -124,7 +124,7 @@ exported: the destination signs in again instead of copying platform tokens.
 
 ## Packages
 
-Consumes GitHub Packages `2026.1.*`:
+Consumes GitHub Packages `2027.0.*`:
 
 | Package | Role |
 |---------|------|

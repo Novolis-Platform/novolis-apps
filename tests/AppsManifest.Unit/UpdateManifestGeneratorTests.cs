@@ -12,10 +12,10 @@ public sealed class UpdateManifestGeneratorTests
         try
         {
             File.WriteAllBytes(
-                Path.Combine(root, "Example-2026.1.2.0-win-x64.zip"),
+                Path.Combine(root, "Example-2027.0.0.0-win-x64.zip"),
                 [1, 2, 3, 4]);
             File.WriteAllBytes(
-                Path.Combine(root, "ExampleSetup-2026.1.2.0-win-x64.exe"),
+                Path.Combine(root, "ExampleSetup-2027.0.0.0-win-x64.exe"),
                 [5, 6, 7]);
             var metadataPath = Path.Combine(root, "matrix.json");
             File.WriteAllText(
@@ -51,7 +51,7 @@ public sealed class UpdateManifestGeneratorTests
                     .GetArrayLength())
                 .IsEqualTo(2);
             await Assert.That(first).Contains("\"sha256\"");
-            await Assert.That(first).Contains("releases/download/v2026.1.2.0");
+            await Assert.That(first).Contains("releases/download/v2027.0.0.0");
         }
         finally
         {
@@ -68,7 +68,7 @@ public sealed class UpdateManifestGeneratorTests
         try
         {
             File.WriteAllBytes(
-                Path.Combine(root, "Enabled-2026.1.2.0.apk"),
+                Path.Combine(root, "Enabled-2027.0.0.0.apk"),
                 [1, 2, 3, 4]);
             var metadataPath = Path.Combine(root, "matrix.json");
             File.WriteAllText(
@@ -155,9 +155,9 @@ public sealed class UpdateManifestGeneratorTests
     [
         "--metadata", metadata,
         "--assets-dir", assets,
-        "--version", "2026.1.2.0",
-        "--tag", "v2026.1.2.0",
-        "--release-url", "https://github.com/Novolis-Platform/novolis-apps/releases/tag/v2026.1.2.0",
+        "--version", "2027.0.0.0",
+        "--tag", "v2027.0.0.0",
+        "--release-url", "https://github.com/Novolis-Platform/novolis-apps/releases/tag/v2027.0.0.0",
         "--output", output,
         "--built-at", "2026-10-03T00:00:00.0000000Z",
     ];

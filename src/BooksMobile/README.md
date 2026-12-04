@@ -83,7 +83,7 @@ After that, the app only shows **Sign in with GitHub**.
 
 ## Packages
 
-Consumes GitHub Packages `2026.1.*`:
+Consumes GitHub Packages `2027.0.*`:
 
 | Package | Role |
 |---------|------|
