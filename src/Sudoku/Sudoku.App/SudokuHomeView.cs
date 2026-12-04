@@ -92,7 +92,8 @@ public sealed class SudokuHomeView : UserControl
             }
 
             activeByNumber.TryGetValue(step.Number, out var activeSave);
-            list.Children.Add(BuildStepRow(step, progress, activeSave));
+            var primaryNumber = primaryActive?.Step.Number;
+            list.Children.Add(BuildStepRow(step, progress, activeSave, primaryNumber));
         }
 
         _status.FontSize = 12;
@@ -136,23 +137,22 @@ public sealed class SudokuHomeView : UserControl
     private Control BuildStepRow(
         SudokuLadderPuzzle step,
         SudokuProgressRecord progress,
-        SudokuSaveRecord? activeSave)
+        SudokuSaveRecord? activeSave,
+        int? primaryResumeNumber)
     {
         var conquered = progress.ConqueredPuzzleIds.Contains(
             step.PuzzleId,
             StringComparer.OrdinalIgnoreCase);
         progress.BestTimesSeconds.TryGetValue(step.PuzzleId, out var bestSeconds);
         var inProgress = activeSave is not null;
-
-        var state = inProgress
-            ? $"In progress · {FormatElapsed(TimeSpan.FromSeconds(activeSave!.ElapsedSeconds))}"
-            : conquered
-                ? bestSeconds > 0
-                    ? $"Cleared · best {FormatElapsed(TimeSpan.FromSeconds(bestSeconds))}"
-                    : "Cleared"
-                : step.Number == progress.CurrentLadderNumber
-                    ? "Current"
-                    : "Open";
+        var isPrimaryResume = primaryResumeNumber == step.Number;
+        var state = SudokuLadderStepStatus.Describe(
+            conquered,
+            bestSeconds,
+            inProgress,
+            activeSave?.ElapsedSeconds ?? 0,
+            isPrimaryResume,
+            isCampaignCurrent: step.Number == progress.CurrentLadderNumber);
 
         var title = new TextBlock
         {
@@ -176,10 +176,12 @@ public sealed class SudokuHomeView : UserControl
             Padding = new Thickness(12, 10),
             CornerRadius = new CornerRadius(10),
             Background = GraphicalProfile.SurfaceBrush,
-            BorderBrush = inProgress
+            BorderBrush = isPrimaryResume
                 ? GraphicalProfile.AccentBrush
-                : GraphicalProfile.BorderBrush,
-            BorderThickness = new Thickness(inProgress ? 2 : 1),
+                : inProgress
+                    ? GraphicalProfile.BorderBrush
+                    : GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(isPrimaryResume ? 2 : 1),
             Child = new StackPanel { Children = { title, detail } },
         };
 

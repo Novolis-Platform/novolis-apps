@@ -16,8 +16,11 @@ public sealed class SudokuShell : UserControl
     }
 
     /// <summary>Shows the ladder list (cold start and back from play).</summary>
-    public void ShowHome() =>
+    public void ShowHome()
+    {
+        _game.AlignCampaignPointerWithPrimaryActive();
         Content = new SudokuHomeView(_game, OnPlayRequested);
+    }
 
     /// <summary>
     /// Returns true when play was open and back navigated to the ladder

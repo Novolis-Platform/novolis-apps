@@ -66,6 +66,21 @@ public sealed class SudokuGameService
         return step is null || save is null ? null : (step, save);
     }
 
+    /// <summary>
+    /// Points the campaign "Current" marker at the newest incomplete save so
+    /// home labels and Continue agree with Resume.
+    /// </summary>
+    public void AlignCampaignPointerWithPrimaryActive()
+    {
+        if (TryGetPrimaryActiveGame() is not { } active)
+            return;
+        if (Progress.CurrentLadderNumber == active.Step.Number)
+            return;
+        _progress.SetCurrentLadderNumber(
+            active.Step.Number,
+            Progress.HighestUnlockedNumber);
+    }
+
     /// <summary>Raised after the current session or progress changes.</summary>
     public event EventHandler? StateChanged;
 
