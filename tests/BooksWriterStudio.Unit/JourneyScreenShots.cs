@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -22,7 +21,6 @@ public sealed class JourneyScreenShots
     const int Width = 1280;
     const int Height = 800;
 
-    [SupportedOSPlatform("windows")]
     [Test]
     public async Task Each_place_writes_a_light_and_dark_frame()
     {
@@ -38,7 +36,8 @@ public sealed class JourneyScreenShots
                 error = ex;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
+        if (OperatingSystem.IsWindows())
+            thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
         if (error is not null)
@@ -53,7 +52,8 @@ public sealed class JourneyScreenShots
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
 
-        var outDir = Path.Combine(@"d:\novolis\.tmp", "books-writer-studio-shots");
+        var outputRoot = Directory.Exists(@"d:\novolis\.tmp") ? @"d:\novolis\.tmp" : Path.GetTempPath();
+        var outDir = Path.Combine(outputRoot, "books-writer-studio-shots");
         if (Directory.Exists(outDir))
             Directory.Delete(outDir, recursive: true);
         Directory.CreateDirectory(outDir);
