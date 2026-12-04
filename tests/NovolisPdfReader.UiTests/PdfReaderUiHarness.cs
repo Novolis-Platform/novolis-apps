@@ -90,8 +90,8 @@ internal static class PdfReaderUiHarness
             "artifacts",
             "bin",
             "NovolisPdfReader",
-            "debug_net10.0-windows10.0.19041.0_win-x64",
+            "debug_net11.0-windows10.0.19041.0_win-x64",
             "NovolisPdfReader.exe");
-        yield return @"d:\novolis\novolis-apps\artifacts\bin\NovolisPdfReader\debug_net10.0-windows10.0.19041.0_win-x64\NovolisPdfReader.exe";
+        yield return @"d:\novolis\novolis-apps\artifacts\bin\NovolisPdfReader\debug_net11.0-windows10.0.19041.0_win-x64\NovolisPdfReader.exe";
     }
 }

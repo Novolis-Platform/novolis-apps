@@ -45,8 +45,8 @@ enabled.
 
 ```powershell
 dotnet test d:\novolis\novolis-apps\tests\nMule.Unit\nMule.Unit.csproj -p:NovolisUseProjectReferences=true
-dotnet build d:\novolis\novolis-apps\src\nMule\nMule.csproj -f net10.0-android -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-android
-dotnet build d:\novolis\novolis-apps\src\nMule\nMule.csproj -f net10.0-windows10.0.19041.0 -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0
+dotnet build d:\novolis\novolis-apps\src\nMule\nMule.csproj -f net11.0-android -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-android
+dotnet build d:\novolis\novolis-apps\src\nMule\nMule.csproj -f net11.0-windows10.0.19041.0 -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0
 ```
 
 Use the repository's Android release workflow for signed APK generation.

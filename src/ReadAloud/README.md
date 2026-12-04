@@ -12,14 +12,14 @@ No GitHub, no library, no manuscript tree — just text in, speech out. Uses `No
 |---------|------|------|
 | `ReadAloud` | `ReadAloud/` | Shared UI + speech service |
 | `ReadAloud.Desktop` | `ReadAloud.Desktop/` | Windows desktop head (`WinExe`) — release catalog |
-| `ReadAloud.Android` | `ReadAloud.Android/` | Android APK/AAB (`net10.0-android`, API 23+) |
+| `ReadAloud.Android` | `ReadAloud.Android/` | Android APK/AAB (`net11.0-android`, API 23+) |
 
 ## Platforms
 
 | Target | SDK / RID | Notes |
 |--------|-----------|-------|
 | Windows desktop | Avalonia Desktop | Installer + portable zip on merge to `main` |
-| Android | `net10.0-android` | Deploy via `adb`, GitHub Release APK, or Google Play AAB |
+| Android | `net11.0-android` | Deploy via `adb`, GitHub Release APK, or Google Play AAB |
 
 ## Releases (Windows)
 

@@ -41,11 +41,11 @@ if ($isEmulator) {
     $extra += '-p:EmbedAssembliesIntoApk=true'
 }
 dotnet build $project `
-    -f net10.0-android `
+    -f net11.0-android `
     -c $Configuration `
     -t:Install `
     -p:NovolisUseProjectReferences=true `
-    -p:NovolisMauiTargetFrameworks=net10.0-android `
+    -p:NovolisMauiTargetFrameworks=net11.0-android `
     @extra
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet build -t:Install failed with exit $LASTEXITCODE"

@@ -9,7 +9,7 @@ is **novolis-apps** (`src/NovolisPdfReader`).
 - **Privacy:** [PRIVACY.md](PRIVACY.md)
 
 ```powershell
-dotnet run --project d:\novolis\novolis-apps\src\NovolisPdfReader\NovolisPdfReader.csproj -f net10.0-windows10.0.19041.0 -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0
+dotnet run --project d:\novolis\novolis-apps\src\NovolisPdfReader\NovolisPdfReader.csproj -f net11.0-windows10.0.19041.0 -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0
 ```
 
 ```powershell

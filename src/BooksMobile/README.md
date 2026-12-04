@@ -12,14 +12,14 @@ Composes a Narrow `AuthoringWorkspace` (`Novolis.Avalonia.Layout`) — stacked n
 |---------|------|------|
 | `BooksMobile` | `BooksMobile/` | Shared UI, GitHub session, markdown editor, voice services |
 | `BooksMobile.Desktop` | `BooksMobile.Desktop/` | Windows desktop head (`WinExe`) — release catalog |
-| `BooksMobile.Android` | `BooksMobile.Android/` | Android APK (`net10.0-android`, API 23+) — local only |
+| `BooksMobile.Android` | `BooksMobile.Android/` | Android APK (`net11.0-android`, API 23+) — local only |
 
 ## Platforms
 
 | Target | SDK / RID | Notes |
 |--------|-----------|-------|
 | Windows desktop | Avalonia Desktop | Installer + portable zip on merge to `main` |
-| Android | `net10.0-android` | Deploy via `adb`; APK not CI-released |
+| Android | `net11.0-android` | Deploy via `adb`; APK not CI-released |
 
 ## Composition
 

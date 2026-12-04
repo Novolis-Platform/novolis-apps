@@ -24,7 +24,7 @@ if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
 
 $project = Join-Path $repoRoot 'src/BooksMobile/BooksMobile.Android/BooksMobile.Android.csproj'
 Write-Host "Installing $project ($Configuration)…"
-dotnet build $project -f net10.0-android -c $Configuration -t:Install
+dotnet build $project -f net11.0-android -c $Configuration -t:Install
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet build -t:Install failed with exit $LASTEXITCODE"
 }

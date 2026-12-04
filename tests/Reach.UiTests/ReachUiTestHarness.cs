@@ -49,7 +49,7 @@ internal static class ReachUiTestHarness
         {
             Path.Combine(
                 @"d:\novolis\novolis-apps\artifacts\bin\Reach.Client.Windows",
-                "debug_net10.0-windows10.0.19041.0_win-x64",
+                "debug_net11.0-windows10.0.19041.0_win-x64",
                 "Novolis.Reach.Client.Windows.exe"),
             Path.Combine(
                 @"d:\novolis\novolis-apps\artifacts\publish\Reach.Client.Windows",
@@ -65,7 +65,7 @@ internal static class ReachUiTestHarness
                 "artifacts",
                 "bin",
                 "Reach.Client.Windows",
-                "debug_net10.0-windows10.0.19041.0_win-x64",
+                "debug_net11.0-windows10.0.19041.0_win-x64",
                 "Novolis.Reach.Client.Windows.exe"),
         };
         return candidates

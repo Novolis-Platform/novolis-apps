@@ -33,7 +33,7 @@ continuous route or GPS breadcrumb history.
 dotnet run --project src/PresenceLedger/PresenceLedger.Desktop/PresenceLedger.Desktop.csproj
 ```
 
-The Android head requires the `net10.0-android` workload and a device or
+The Android head requires the `net11.0-android` workload and a device or
 emulator:
 
 ```powershell

@@ -77,7 +77,7 @@ client opens or resumes a session.
 To build a packaged APK and install it on a booted Android emulator:
 
 ```powershell
-dotnet publish d:\novolis\novolis-apps\src\Reach\Reach.Client.Android\Reach.Client.Android.csproj -p:NovolisUseProjectReferences=true -f net10.0-android -c Release -p:AndroidPackageFormats=apk -p:AndroidBuildApplicationPackage=true
+dotnet publish d:\novolis\novolis-apps\src\Reach\Reach.Client.Android\Reach.Client.Android.csproj -p:NovolisUseProjectReferences=true -f net11.0-android -c Release -p:AndroidPackageFormats=apk -p:AndroidBuildApplicationPackage=true
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r d:\novolis\novolis-apps\artifacts\publish\Reach.Client.Android\release\com.novolis.reach-Signed.apk
 ```
 

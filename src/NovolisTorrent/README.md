@@ -16,13 +16,13 @@ background transfers or silently grant storage access.
 ## Local Android build
 
 ```powershell
-dotnet build d:\novolis\novolis-apps\src\NovolisTorrent\NovolisTorrent.csproj -f net10.0-android -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-android
+dotnet build d:\novolis\novolis-apps\src\NovolisTorrent\NovolisTorrent.csproj -f net11.0-android -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-android
 ```
 
 ## Local Windows build
 
 ```powershell
-dotnet build d:\novolis\novolis-apps\src\NovolisTorrent\NovolisTorrent.csproj -f net10.0-windows10.0.19041.0 -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0
+dotnet build d:\novolis\novolis-apps\src\NovolisTorrent\NovolisTorrent.csproj -f net11.0-windows10.0.19041.0 -c Debug -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0
 ```
 
 The optional Torznab endpoint is stored in platform preferences and its API

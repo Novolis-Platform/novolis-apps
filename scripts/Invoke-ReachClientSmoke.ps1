@@ -184,7 +184,7 @@ if (-not $SkipAndroidBuild) {
     Invoke-Dotnet -Arguments @(
         'publish',
         $androidProject,
-        '-f', 'net10.0-android',
+        '-f', 'net11.0-android',
         '-c', $Configuration,
         '-p:AndroidPackageFormat=apk',
         '-p:AndroidPackageFormats=apk',

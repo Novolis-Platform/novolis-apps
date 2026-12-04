@@ -608,7 +608,7 @@ function Publish-NovolisAndroidArtifact {
 
     $publishArgs = @(
         $project
-        '-f', 'net10.0-android'
+        '-f', 'net11.0-android'
         '-c', 'Release'
         "-p:AndroidPackageFormat=$PackageFormat"
         "-p:AndroidPackageFormats=$PackageFormat"
@@ -621,7 +621,7 @@ function Publish-NovolisAndroidArtifact {
         "-p:PackageVersion=$PackageVersion"
     )
     if ($app.IsMaui) {
-        $publishArgs += '-p:NovolisMauiTargetFrameworks=net10.0-android'
+        $publishArgs += '-p:NovolisMauiTargetFrameworks=net11.0-android'
     }
 
     $hasPersistentKey = $KeystorePath -and $KeyAlias -and $KeystorePassword -and $KeyPassword

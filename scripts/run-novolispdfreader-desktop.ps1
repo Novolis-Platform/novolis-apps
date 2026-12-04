@@ -12,9 +12,9 @@ $ErrorActionPreference = 'Stop'
 $project = Join-Path (Split-Path $PSScriptRoot -Parent) 'src/NovolisPdfReader/NovolisPdfReader.csproj'
 dotnet run --project $project `
     -c $Configuration `
-    -f net10.0-windows10.0.19041.0 `
+    -f net11.0-windows10.0.19041.0 `
     -p:NovolisUseProjectReferences=true `
-    -p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0
+    -p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0
 if ($LASTEXITCODE -ne 0) {
     throw "Novolis PDF Reader Windows host failed with exit $LASTEXITCODE."
 }

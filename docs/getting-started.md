@@ -32,9 +32,9 @@ pwsh -File d:\novolis\novolis-apps\scripts\deploy-readaloud-android.ps1
 dotnet workload install maui-android
 dotnet restore d:\novolis\novolis-apps\src\Merglyph\Merglyph.slnx
 # Android
-dotnet build d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net10.0-android -p:NovolisMauiTargetFrameworks=net10.0-android
+dotnet build d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net11.0-android -p:NovolisMauiTargetFrameworks=net11.0-android
 # Windows
-dotnet run --project d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net10.0-windows10.0.19041.0 -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0
+dotnet run --project d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net11.0-windows10.0.19041.0 -p:NovolisUseProjectReferences=true -p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0
 ```
 
 ```powershell

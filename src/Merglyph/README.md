@@ -13,7 +13,7 @@ pwsh -File d:\novolis\novolis-apps\scripts\run-merglyph-desktop.ps1
 ```
 
 ```powershell
-dotnet build d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net10.0-android -p:NovolisMauiTargetFrameworks=net10.0-android
+dotnet build d:\novolis\novolis-apps\src\Merglyph\Merglyph\Merglyph.csproj -f net11.0-android -p:NovolisMauiTargetFrameworks=net11.0-android
 ```
 
 See [docs/getting-started.md](../../docs/getting-started.md) and [docs/release.md](../../docs/release.md).

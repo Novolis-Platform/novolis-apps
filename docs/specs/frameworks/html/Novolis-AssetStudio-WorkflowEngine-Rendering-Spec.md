@@ -3,7 +3,7 @@
 
 **Specification:** V1.0, architecture proposal  
 **Date:** 2026-10-11  
-**Platform:** .NET 10 / C# 14  
+**Platform:** .NET 11 / C# 14  
 **Status:** Proposed; not a claim that proposed packages/APIs exist  
 **Primary success criterion:** A user visually constructs a procedural bulkhead, previews it, generates compilable C# extension methods, and uses those methods in a separate application without Asset Studio, source JSON, loose textures, or a graph interpreter at runtime.
 
@@ -692,7 +692,7 @@ An editor's procedural graph is evaluated at **authoring/compile frequency**. A 
 - No runtime JSON parser, graph executor, Roslyn dependency, editor package or reflection-based node registry in the generated application.
 - No per-frame meshing/material graph interpretation.
 - Procedural geometry/fields are evaluated at the appropriate frequency: construction, compilation, instance, or frame.
-- Package/runtime minimum: .NET 10; emitted language conforms to C# 14 and can be formatted/validated with Roslyn.
+- Package/runtime minimum: .NET 11; emitted language conforms to C# 14 and can be formatted/validated with Roslyn.
 - Public method names and parameter names are controlled/export-configurable; collision checks at generation time.
 - A generated-file header includes recipe ID, schema/compiler version, semantic fingerprint and source origin (no machine-specific absolute paths).
 
@@ -854,7 +854,7 @@ Tasks:
 - Confirm which WorkflowEngine repository/assembly provides the existing named-invocation package. Capture public API tests.
 - Inventory actual `GlHost` raster capabilities: shader ABI, `PlanarDrawList`, blend modes, framebuffers, GPU context lifetime.
 - Inventory `Novolis.Modeling.Scene`/`Avalonia.3D` published APIs and geometry/mesh owner; verify no duplicate `SceneDocument` is added.
-- Verify package references/GitHub package publishing and stable .NET 10 platform baselines.
+- Verify package references/GitHub package publishing and stable .NET 11 platform baselines.
 - Record final public names for visual schema, mesh abstractions and generated API before merging consumers.
 
 **Exit gate:** short signed-off ADRs on graph versus flow semantics, neutral visual definition ownership, meshing cache contract, code export interface and Silk/path-tracer capability matrix. Existing workflow/codegen/rendering tests green.
@@ -996,7 +996,7 @@ Use the repo's existing test runner conventions; for new tests, xUnit + NSubstit
 ### 11.3 Asset Studio and CodeGen
 
 - UI/CLI generated source normalized AST parity (not fragile whitespace-only matching).
-- Generated code compiles as a separate .NET 10 consumer with only declared NuGet references.
+- Generated code compiles as a separate .NET 11 consumer with only declared NuGet references.
 - No runtime reference to AssetStudio, `CodeGen`, graph compiler, JSON parser or optional external resource files for code-only profile.
 - Source map diagnostics identify original node/port and DSL location when applicable.
 - UI-first and DSL-first fixture produce equivalent canonical recipe semantics.
@@ -1055,7 +1055,7 @@ Use the repo's existing test runner conventions; for new tests, xUnit + NSubstit
 
 ### AS-01: Grey-to-steel code generation
 
-**Given** an empty recipe, **when** a user builds Gray → Roughness → Noise → EdgeWear and exports as C#, **then** the code builds in a standalone .NET 10 consumer without Asset Studio or loose asset resources; editing an exposed parameter changes surface appearance without meshing.
+**Given** an empty recipe, **when** a user builds Gray → Roughness → Noise → EdgeWear and exports as C#, **then** the code builds in a standalone .NET 11 consumer without Asset Studio or loose asset resources; editing an exposed parameter changes surface appearance without meshing.
 
 ### AS-02: Geometry-to-mesh correctness
 
@@ -1144,7 +1144,7 @@ The implementation is complete when all of the following are demonstrated in a r
 1. Asset Studio authors a versioned graph representing a procedural starship bulkhead.
 2. A simple stack, full graph and source/parameter inspector visualize and edit the **same** recipe.
 3. The preview shows an explicitly labeled target renderer/quality mode.
-4. One click/CLI invocation generates readable, compilable .NET 10 C# extension methods that cleanly separate geometry generation, meshing and appearance application.
+4. One click/CLI invocation generates readable, compilable .NET 11 C# extension methods that cleanly separate geometry generation, meshing and appearance application.
 5. One prepared mesh can be instanced many times with independently parameterized steel appearances without rebuilding geometry.
 6. Additional lights, emissive projectiles, particles and frame effects compose through typed definitions instead of bespoke asset files.
 7. Neither the consumer nor the workflow/graphics runtime depends on Asset Studio UI, authoring JSON, graph interpreter, CodeGen tools or asset-folder paths in code-only mode.

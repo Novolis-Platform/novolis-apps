@@ -118,7 +118,7 @@ internal static class AppPublishCommand
         // Multi-targeted MAUI hosts import the Inno target only inside the Windows TFM build.
         msbuildArgs.AddRange(MauiWindowsRestoreArgs(appProject));
         if (IsMauiWindowsProject(appProject))
-            msbuildArgs.Add("-p:TargetFramework=net10.0-windows10.0.19041.0");
+            msbuildArgs.Add("-p:TargetFramework=net11.0-windows10.0.19041.0");
         msbuildArgs.AddRange(FormatMsBuildProperties(inno.MsBuildArgs));
         ProcessRunner.Run("dotnet", repoRoot, msbuildArgs);
 
@@ -229,7 +229,7 @@ internal static class AppPublishCommand
         if (!IsMauiWindowsProject(projectPath))
             return [];
 
-        return ["-p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0"];
+        return ["-p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0"];
     }
 
     private static IEnumerable<string> MauiWindowsFrameworkArgs(string projectPath)
@@ -240,8 +240,8 @@ internal static class AppPublishCommand
         return
         [
             "-f",
-            "net10.0-windows10.0.19041.0",
-            "-p:NovolisMauiTargetFrameworks=net10.0-windows10.0.19041.0",
+            "net11.0-windows10.0.19041.0",
+            "-p:NovolisMauiTargetFrameworks=net11.0-windows10.0.19041.0",
         ];
     }
 

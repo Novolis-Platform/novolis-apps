@@ -3,7 +3,7 @@
 **Genre:** 2D top-down action shooter / splatter shooter  
 **Perspective:** Fixed-orientation top-down 2D  
 **Platform:** Windows first, Linux viable  
-**Technology:** .NET 10 / C# 14 / Novolis / Novolis.Silk
+**Technology:** .NET 11 / C# 14 / Novolis / Novolis.Silk
 **Player count:** Single-player initially  
 **Campaign:** Level 0 → Level 69 → Level 68 → … → Level 1 → Level 0  
 **Tone:** Gun-nerd workplace satire interrupted by industrial-scale undead violence
