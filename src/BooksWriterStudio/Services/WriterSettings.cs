@@ -6,6 +6,9 @@ internal sealed class WriterSettings
     public string? LastSeriesId { get; set; }
     public string? LastBookId { get; set; }
     public string? LastChapterId { get; set; }
+    public string? RepoRoot { get; set; }
+    public string? ManuscriptFolder { get; set; }
+    public bool ManuscriptFolderIsAutomatic { get; set; }
     public double NavColumnWidth { get; set; } = 260;
     public double ContextColumnWidth { get; set; } = 420;
     public double EditorFontSize { get; set; } = 14;

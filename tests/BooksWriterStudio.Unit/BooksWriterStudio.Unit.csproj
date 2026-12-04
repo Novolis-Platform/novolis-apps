@@ -9,6 +9,15 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
+    <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
+    <LibraryReference Include="Novolis.Avalonia.Markdown" />
+    <LibraryReference Include="Novolis.Manuscript" />
+    <LibraryReference Include="Novolis.Manuscript.Export.Pdf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\BooksWriterStudio\BooksWriterStudio.csproj" />

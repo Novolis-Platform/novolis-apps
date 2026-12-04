@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -46,10 +47,13 @@ internal sealed class MainWindow : Window
         HighlightingProfile = MarkdownSourceHighlightingProfile.BookAuthoring,
         HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Stretch,
+        ShowLineNumbers = false,
+        HighlightCurrentLine = false,
+        BorderThickness = new Thickness(0),
+        PageSurface = true,
     };
     readonly TabControl _contextTabs = new();
     readonly JobQueuePanel _jobPanel = new();
-    readonly Border _topBar = new();
     readonly MetadataFormPane _metadataPane = new();
     readonly DiagnosticsListPane _diagnosticsPane = new();
     readonly TextBox _diagnosticsSummary = new()
@@ -74,16 +78,39 @@ internal sealed class MainWindow : Window
     readonly TextBox _voicePitch = new() { PlaceholderText = "0" };
     readonly TextBox _voiceVolume = new() { PlaceholderText = "0" };
     readonly ReadAnythingPane _readAnything = new();
+    readonly StudioSurface _surface = new();
 
     StudioFeedback _feedback = null!;
-    AuthoringWorkspace _workspace = null!;
-    Border _contextHost = null!;
-    DockPanel _editorDock = null!;
     VoiceSettings _voiceSettings = new();
     ManuscriptPrintSettings _printSettings = new();
     DispatcherTimer? _autosaveTimer;
     bool _focusMode;
     bool _readAnythingMode;
+    bool _onLibrary = true;
+    StudioPlace _place = StudioPlace.Library;
+    bool _previewOpen;
+    bool _refsOpen;
+    bool _checkOpen;
+    bool _sendOpen;
+    bool _pushOpen;
+    bool _pushDone;
+    bool _canPush;
+    string _pushMessage = "";
+    string _pdfKey = "";
+    IReadOnlyList<byte[]> _pdfPages = [];
+    DispatcherTimer? _refsTimer;
+    PreviewLayout _previewLayout = PreviewLayout.Split;
+    PreviewRender _previewRender = PreviewRender.Markdown;
+    IndexLens _indexLens = IndexLens.Problems;
+    string _packetReader = "";
+    bool _packetChosen;
+    bool _packetWhole;
+    bool _packetCreated;
+    string? _packetOutput;
+    readonly HashSet<string> _packetChapterIds = new(StringComparer.OrdinalIgnoreCase);
+    ManuscriptChapterMetadata _chapterMeta = new();
+    string _chapterPreamble = "";
+    LibrarySelection.Decision _library;
     bool _suppressEditorSync;
     bool _suppressChapterSelection;
     bool _suppressCatalogSelection;
@@ -110,6 +137,14 @@ internal sealed class MainWindow : Window
         KeyDown += OnKeyDown;
 
         _editor.TextChanged += OnEditorTextChanged;
+        _editor.CaretMoved += (_, _) => ScheduleReferences();
+        _refsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _refsTimer.Tick += (_, _) =>
+        {
+            _refsTimer.Stop();
+            if (_refsOpen && _place == StudioPlace.Page)
+                _surface.UpdateReferences(LookupHits(PassageQuery()), null);
+        };
         _seriesCombo.SelectionChanged += (_, _) => OnSeriesChanged();
         _bookCombo.SelectionChanged += (_, _) => OnBookChanged();
         _chapterList.SelectionChanged += (_, _) => OnChapterSelectionChanged();
@@ -127,6 +162,7 @@ internal sealed class MainWindow : Window
 
         _readAnything.CloseRequested += (_, _) => SetReadAnythingMode(false);
         _readAnything.SpeakRequested += (_, _) => OnSpeakReadAnything();
+        WireSurface();
     }
 
     Control BuildLayout()
@@ -134,78 +170,133 @@ internal sealed class MainWindow : Window
         var chrome = StudioChrome.Create();
         _feedback = chrome.CreateFeedback();
 
-        // Single toolbar: workspace actions + catalog (no duplicate Save/Speak bars).
-        _topBar.Background = GraphicalProfile.SurfaceBrush;
-        _topBar.Padding = new Thickness(10, 6);
-        _topBar.BorderBrush = GraphicalProfile.BorderBrush;
-        _topBar.BorderThickness = new Thickness(0, 0, 0, 1);
-        var topInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        topInner.Children.Add(Button("Open…", OnOpenFolder));
-        topInner.Children.Add(Button("Save", OnSave, "Ctrl+S"));
-        topInner.Children.Add(Button("Speak", OnSpeakSelection, "Ctrl+Shift+Space"));
-        topInner.Children.Add(Button("Stop", OnStopSpeech));
-        topInner.Children.Add(Button("Spell", OnCheckSpelling));
-        topInner.Children.Add(Button("Read anything", OnToggleReadAnything, "Ctrl+Shift+R"));
-        topInner.Children.Add(new Border
-        {
-            Width = 1,
-            Margin = new Thickness(6, 2),
-            Background = GraphicalProfile.BorderBrush,
-        });
-        topInner.Children.Add(_seriesCombo);
-        topInner.Children.Add(_bookCombo);
-        topInner.Children.Add(Button("Refresh", OnRefreshCatalog));
-        _topBar.Child = topInner;
-
-        BuildContextTabs();
-
-        _editorDock = new DockPanel();
-        _editorDock.Children.Add(_editor);
-
-        var navTitle = new TextBlock { Text = "Chapters", FontWeight = FontWeight.Bold, Margin = new Thickness(8, 8, 8, 4) };
-        var navDock = new DockPanel();
-        DockPanel.SetDock(navTitle, Dock.Top);
-        navDock.Children.Add(navTitle);
-        navDock.Children.Add(_chapterList);
-        var navBorder = new Border
-        {
-            BorderBrush = GraphicalProfile.BorderBrush,
-            BorderThickness = new Thickness(0, 0, 1, 0),
-            Child = navDock,
-        };
-
-        _contextHost = new Border
-        {
-            BorderBrush = GraphicalProfile.BorderBrush,
-            BorderThickness = new Thickness(1, 0, 0, 0),
-            Child = _contextTabs,
-            MinWidth = 360,
-        };
-
         var flashStatus = new DockPanel();
         DockPanel.SetDock(chrome.FlashLine, Dock.Bottom);
         DockPanel.SetDock(chrome.StatusLine, Dock.Bottom);
         flashStatus.Children.Add(chrome.FlashLine);
         flashStatus.Children.Add(chrome.StatusLine);
 
-        _workspace = new AuthoringWorkspace
-        {
-            ForceMode = true,
-            LayoutMode = AuthoringLayoutMode.Wide,
-            NavWidth = _settings.Settings.NavColumnWidth,
-            ContextWidth = _settings.Settings.ContextColumnWidth,
-            Nav = navBorder,
-            Primary = _editorDock,
-            Context = _contextHost,
-            TopBar = _topBar,
-            StatusBar = flashStatus,
-        };
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(flashStatus, Dock.Bottom);
+        root.Children.Add(flashStatus);
+        root.Children.Add(_surface);
 
-        var root = new Grid();
-        root.Children.Add(_workspace);
-        root.Children.Add(chrome.BusyOverlay);
-        return root;
+        var host = new Grid();
+        host.Children.Add(root);
+        host.Children.Add(chrome.BusyOverlay);
+        return host;
     }
+
+    void ApplyEditorView()
+    {
+        _editor.ShowLineNumbers = _surface.ShowLineNumbers;
+        _editor.HighlightCurrentLine = _surface.HighlightCurrentLine;
+    }
+
+    void WireSurface()
+    {
+        _surface.SaveRequested += (_, _) => OnSave(null, null!);
+        _surface.PreviewRequested += (_, _) => TogglePreview();
+        _surface.SpeakRequested += (_, _) => OnSpeakSelection(null, null!);
+        _surface.LookupRequested += (_, _) => ToggleReferences();
+        _surface.CheckRequested += (_, _) => OpenCheck();
+        _surface.SendRequested += (_, _) => OpenSend();
+        _surface.PushRequested += (_, _) => OpenPush();
+        _surface.PushCommitRequested += (_, _) => _ = CommitAndPushAsync();
+        _surface.DismissOverlayRequested += (_, _) => DismissOverlay();
+        _surface.ChapterListViewChanged += (_, _) =>
+        {
+            if (_session.SelectedBook is not null)
+                ShowPage();
+        };
+        _surface.EditorViewChanged += (_, _) => ApplyEditorView();
+        ApplyEditorView();
+        _surface.IndexRequested += (_, _) => ShowIndex();
+        _surface.LibraryRequested += (_, _) => ShowLibrary();
+        _surface.CloseRequested += (_, _) =>
+        {
+            _readAnythingMode = false;
+            _packetCreated = false;
+            ShowPage();
+        };
+        _surface.ChapterChosen += (_, id) =>
+        {
+            var chapter = _session.SelectedBook?.Chapters.FirstOrDefault(c => c.Id == id);
+            if (chapter is not null)
+                _ = LoadChapterAsync(chapter, skipSavePrompt: false);
+        };
+        _surface.EnterBookRequested += (_, pick) => _ = EnterBookAsync(pick);
+        _surface.NewBookRequested += (_, _) => _ = CreateBookAsync();
+        _surface.ChooseRepoRequested += (_, _) => OnOpenFolder(null, null!);
+        _surface.ChooseFolderRequested += (_, _) => _ = ChooseManuscriptFolderAsync();
+        _surface.LayoutRequested += (_, layout) =>
+        {
+            _previewLayout = layout;
+            _previewOpen = true;
+            _refsOpen = false;
+            ShowPage();
+        };
+        _surface.RenderRequested += (_, render) =>
+        {
+            _previewRender = render;
+            _previewOpen = true;
+            _refsOpen = false;
+            ShowPage();
+        };
+        _surface.LookupQueryRequested += (_, query) => ShowLookup(query);
+        _surface.ReferenceChosen += (_, hit) => ShowLookup(_lookupQuery, ReferenceLookup.Read(hit.FilePath));
+        _surface.ReadAnythingRequested += (_, _) => SetReadAnythingMode(true);
+        _surface.LensRequested += (_, lens) =>
+        {
+            _indexLens = lens;
+            ShowIndex();
+        };
+        _surface.IndexRowChosen += (_, row) =>
+        {
+            if (row.ChapterId is null || _session.SelectedBook is null)
+                return;
+            var chapter = _session.SelectedBook.Chapters.FirstOrDefault(c => c.Id == row.ChapterId);
+            if (chapter is null)
+                return;
+            _checkOpen = _indexLens == IndexLens.Problems;
+            _ = LoadChapterAsync(chapter, skipSavePrompt: false);
+        };
+        _surface.PacketThisChapterRequested += (_, _) =>
+        {
+            _packetChosen = false;
+            _packetWhole = false;
+            ShowPacket();
+        };
+        _surface.PacketChosenRequested += (_, _) =>
+        {
+            _packetChosen = true;
+            _packetWhole = false;
+            if (_packetChapterIds.Count == 0 && _session.SelectedChapter is not null)
+                _packetChapterIds.Add(_session.SelectedChapter.Id);
+            ShowPacket();
+        };
+        _surface.PacketWholeBookRequested += (_, _) =>
+        {
+            _packetWhole = true;
+            _packetChosen = false;
+            ShowPacket();
+        };
+        _surface.PacketChapterToggled += (_, id) =>
+        {
+            if (!_packetChapterIds.Add(id))
+                _packetChapterIds.Remove(id);
+            ShowPacket();
+        };
+        _surface.ReaderChanged += (_, name) => _packetReader = name;
+        _surface.CreatePacketRequested += (_, _) => CreatePacket();
+        _surface.OpenPacketRequested += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(_packetOutput) && File.Exists(_packetOutput))
+                ShellOpen(_packetOutput);
+        };
+    }
+
+    string _lookupQuery = "";
 
     void BuildContextTabs()
     {
@@ -385,7 +476,6 @@ internal sealed class MainWindow : Window
     {
         _settings.Load();
         ApplyEditorSettings();
-        ApplyTheme();
 
         _autosaveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(AutosaveIdleMs), DispatcherPriority.Background, (_, _) => TryAutosave());
         _autosaveTimer.Start();
@@ -402,12 +492,8 @@ internal sealed class MainWindow : Window
             _feedback.FlashError(ex.Message);
         }
 
-        var startup = Program.StartupFolder ?? _settings.Settings.ContentRoot ?? Environment.CurrentDirectory;
-        if (ManuscriptWorkspace.TryOpen(startup, out var workspace) && workspace is not null)
-            await OpenWorkspaceAsync(workspace.ContentRoot, restoreSelection: true);
-        else if (!string.IsNullOrWhiteSpace(_settings.Settings.ContentRoot))
-            await TryOpenPathAsync(_settings.Settings.ContentRoot, restoreSelection: true);
-
+        var startup = Program.StartupFolder ?? _settings.Settings.RepoRoot ?? _settings.Settings.ContentRoot ?? Environment.CurrentDirectory;
+        await OpenLibraryRootAsync(startup, enterLastBook: true);
         UpdateStatus();
     }
 
@@ -418,8 +504,6 @@ internal sealed class MainWindow : Window
             _feedback.FlashWarning("Unsaved changes in current chapter.");
         }
 
-        _settings.Settings.NavColumnWidth = _workspace.NavWidth;
-        _settings.Settings.ContextColumnWidth = _workspace.ContextWidth;
         _settings.Save();
         if (_session.Workspace is not null)
             _settings.SaveWorkspaceOverlay(_session.Workspace.ContentRoot);
@@ -427,10 +511,37 @@ internal sealed class MainWindow : Window
 
     void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && _readAnythingMode)
+        if (e.Key == Key.Escape)
         {
-            SetReadAnythingMode(false);
-            e.Handled = true;
+            if (_readAnythingMode)
+            {
+                SetReadAnythingMode(false);
+                e.Handled = true;
+                return;
+            }
+
+            if (_checkOpen || _sendOpen || _pushOpen)
+            {
+                DismissOverlay();
+                e.Handled = true;
+                return;
+            }
+
+            if (_previewOpen || _refsOpen)
+            {
+                _previewOpen = false;
+                _refsOpen = false;
+                ShowPage();
+                e.Handled = true;
+                return;
+            }
+
+            if (_place is StudioPlace.Preview or StudioPlace.Lookup or StudioPlace.Index or StudioPlace.Packet)
+            {
+                ShowPage();
+                e.Handled = true;
+            }
+
             return;
         }
 
@@ -443,7 +554,7 @@ internal sealed class MainWindow : Window
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.R)
         {
-            OnToggleReadAnything(null!, null!);
+            ToggleReferences();
             e.Handled = true;
             return;
         }
@@ -483,7 +594,38 @@ internal sealed class MainWindow : Window
             return;
 
         var path = folders[0].Path.LocalPath;
-        await TryOpenPathAsync(path, restoreSelection: false);
+        await OpenLibraryRootAsync(path, enterLastBook: false);
+    }
+
+    async Task OpenLibraryRootAsync(string path, bool enterLastBook)
+    {
+        var repo = LibrarySelection.FindRepo(path);
+        _settings.Settings.RepoRoot = repo;
+        _library = LibrarySelection.Decide(
+            repo,
+            _settings.Settings.ManuscriptFolder,
+            _settings.Settings.ManuscriptFolderIsAutomatic);
+        if (_library.ManuscriptFolder is not null)
+        {
+            _settings.Settings.ManuscriptFolder = _library.ManuscriptFolder;
+            _settings.Settings.ManuscriptFolderIsAutomatic = _library.AutomaticSrc;
+        }
+
+        _settings.Save();
+        if (_library.ManuscriptFolder is null)
+        {
+            ShowLibrary();
+            return;
+        }
+
+        var root = LibrarySelection.WorkspaceRoot(repo, _library.ManuscriptFolder);
+        if (!ManuscriptWorkspace.TryOpen(root, out var workspace) || workspace is null)
+        {
+            ShowLibrary();
+            return;
+        }
+
+        await OpenWorkspaceAsync(workspace.ContentRoot, restoreSelection: enterLastBook);
     }
 
     async Task TryOpenPathAsync(string path, bool restoreSelection)
@@ -514,12 +656,19 @@ internal sealed class MainWindow : Window
         BindCatalogCombos(restoreSelection);
         RefreshChapterList();
         RefreshScmStatus();
-        _feedback.Flash($"Opened {workspace.ContentRoot}");
 
-        if (_session.SelectedChapter is not null)
-            await LoadChapterAsync(_session.SelectedChapter, skipSavePrompt: true);
+        var bookKnown = restoreSelection && _session.SelectedBook is not null;
+        if (bookKnown && _session.SelectedChapter is not null)
+        {
+            var preferred = _session.SelectedBook!.Chapters.FirstOrDefault(c =>
+                c.Id.Equals(_settings.Settings.LastChapterId, StringComparison.OrdinalIgnoreCase));
+            _onLibrary = false;
+            await LoadChapterAsync(preferred ?? _session.SelectedChapter, skipSavePrompt: true);
+        }
         else
-            UpdateStatus();
+        {
+            ShowLibrary();
+        }
     }
 
     void BindCatalogCombos(bool restoreSelection)
@@ -541,12 +690,11 @@ internal sealed class MainWindow : Window
                 if (idx >= 0)
                     seriesIndex = idx + 1;
             }
-            else if (_session.Series.Count > 0)
-            {
-                seriesIndex = 1;
-            }
 
-            ApplySeriesSelectionByIndex(seriesIndex, restoreSelection ? _settings.Settings.LastBookId : null);
+            ApplySeriesSelectionByIndex(
+                seriesIndex,
+                restoreSelection ? _settings.Settings.LastBookId : null,
+                selectFallback: false);
             SelectComboItem(_seriesCombo, seriesTitles, seriesIndex);
         }
         finally
@@ -555,7 +703,7 @@ internal sealed class MainWindow : Window
         }
     }
 
-    void BindBookCombo(string? restoreBookId)
+    void BindBookCombo(string? restoreBookId, bool selectFallback)
     {
         var outer = _suppressCatalogSelection;
         _suppressCatalogSelection = true;
@@ -574,10 +722,10 @@ internal sealed class MainWindow : Window
                     b.Id.Equals(restoreBookId, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (bookIndex < 0 && books.Count > 0)
+            if (bookIndex < 0 && selectFallback && books.Count > 0)
                 bookIndex = 0;
 
-            ApplyBookSelectionByIndex(bookIndex);
+            ApplyBookSelectionByIndex(bookIndex, persist: bookIndex >= 0 && (selectFallback || restoreBookId is not null));
             SelectComboItem(_bookCombo, bookTitles, bookIndex);
         }
         finally
@@ -608,12 +756,13 @@ internal sealed class MainWindow : Window
         return _session.StandaloneBooks.ToList();
     }
 
-    void ApplySeriesSelectionByIndex(int index, string? restoreBookId)
+    void ApplySeriesSelectionByIndex(int index, string? restoreBookId, bool selectFallback = true)
     {
         if (index <= 0)
         {
             _session.SelectSeries(null);
-            _settings.Settings.LastSeriesId = null;
+            if (selectFallback)
+                _settings.Settings.LastSeriesId = null;
         }
         else
         {
@@ -621,7 +770,8 @@ internal sealed class MainWindow : Window
             if (seriesIdx < 0 || seriesIdx >= _session.Series.Count)
             {
                 _session.SelectSeries(null);
-                _settings.Settings.LastSeriesId = null;
+                if (selectFallback)
+                    _settings.Settings.LastSeriesId = null;
             }
             else
             {
@@ -631,16 +781,17 @@ internal sealed class MainWindow : Window
             }
         }
 
-        BindBookCombo(restoreBookId);
+        BindBookCombo(restoreBookId, selectFallback);
     }
 
-    void ApplyBookSelectionByIndex(int index)
+    void ApplyBookSelectionByIndex(int index, bool persist)
     {
         var books = GetBooksForCurrentSeries();
         if (index < 0 || index >= books.Count)
         {
             _session.SelectBook(null);
-            _settings.Settings.LastBookId = null;
+            if (persist)
+                _settings.Settings.LastBookId = null;
             return;
         }
 
@@ -650,7 +801,8 @@ internal sealed class MainWindow : Window
         else
             _session.SelectBook(book);
 
-        _settings.Settings.LastBookId = book.Id;
+        if (persist)
+            _settings.Settings.LastBookId = book.Id;
     }
 
     void OnSeriesChanged()
@@ -672,7 +824,7 @@ internal sealed class MainWindow : Window
         if (_bookCombo.SelectedIndex < 0)
             return;
 
-        ApplyBookSelectionByIndex(_bookCombo.SelectedIndex);
+        ApplyBookSelectionByIndex(_bookCombo.SelectedIndex, persist: true);
         _settings.Settings.LastSeriesId = _session.SelectedSeries?.Id;
         RefreshChapterList();
         _ = SelectFirstChapterAsync();
@@ -714,8 +866,12 @@ internal sealed class MainWindow : Window
         _session.FileWatcher.Stop();
 
         var diskText = File.ReadAllText(chapter.FilePath);
+        var (meta, body) = ChapterDraft.Open(diskText);
+        var preamble = ChapterDraft.Preamble(diskText);
         var recovery = _session.RecoveryStore?.GetLatest(chapter.FilePath);
-        if (recovery is not null && !string.Equals(recovery.Content, diskText, StringComparison.Ordinal))
+        if (recovery is not null
+            && !string.Equals(recovery.Content, body, StringComparison.Ordinal)
+            && !string.Equals(recovery.Content, diskText, StringComparison.Ordinal))
         {
             var choice = await ChoiceDialog.ShowAsync(
                 this,
@@ -729,20 +885,31 @@ internal sealed class MainWindow : Window
                 ]);
 
             if (choice == "restore")
-                diskText = recovery.Content;
+            {
+                var restored = ChapterDraft.Open(recovery.Content);
+                meta = restored.Meta;
+                body = restored.Body;
+                var recovered = ChapterDraft.Preamble(recovery.Content);
+                if (recovered.Length > 0)
+                    preamble = recovered;
+            }
             else if (choice == "discard")
+            {
                 _session.RecoveryStore?.Clear(chapter.FilePath);
+            }
         }
 
+        _chapterMeta = meta;
+        _chapterPreamble = preamble;
         _suppressEditorSync = true;
-        _session.LoadChapterText(diskText);
-        _editor.Text = diskText;
+        _session.LoadChapterText(body);
+        _editor.Text = body;
         _suppressEditorSync = false;
 
-        LoadMetadataFromEditor();
         _session.FileWatcher.Watch(chapter.FilePath);
-        UpdateChapterListMarkers();
-        UpdateStatus();
+        _onLibrary = false;
+        ShowPage();
+        RefreshPushAvailability();
         _editor.FocusEditor();
     }
 
@@ -839,10 +1006,12 @@ internal sealed class MainWindow : Window
 
         try
         {
-            _session.EditorText = _editor.Text ?? string.Empty;
-            _session.SaveCurrent();
-            RefreshChapterList();
+            var full = _chapterPreamble + (_editor.Text ?? string.Empty);
+            File.WriteAllText(_session.SelectedChapter.FilePath, full);
+            _session.LoadChapterText(_editor.Text ?? string.Empty);
+            _session.RecoveryStore?.Clear(_session.SelectedChapter.FilePath);
             UpdateStatus();
+            RefreshPushAvailability();
             _feedback.Flash("Saved.");
         }
         catch (Exception ex)
@@ -879,12 +1048,13 @@ internal sealed class MainWindow : Window
                 {
                     _suppressEditorSync = true;
                     var text = File.ReadAllText(path);
-                    _session.LoadChapterText(text);
-                    _editor.Text = text;
+                    var opened = ChapterDraft.Open(text);
+                    _chapterMeta = opened.Meta;
+                    _chapterPreamble = ChapterDraft.Preamble(text);
+                    _session.LoadChapterText(opened.Body);
+                    _editor.Text = opened.Body;
                     _suppressEditorSync = false;
-                    LoadMetadataFromEditor();
-                    UpdateChapterListMarkers();
-                    UpdateStatus();
+                    ShowPage();
                     _feedback.Flash("Reloaded from disk.");
                 }
             }
@@ -903,14 +1073,9 @@ internal sealed class MainWindow : Window
 
     void ApplyMetadata(ManuscriptChapterMetadata meta)
     {
-        var updated = ManuscriptMetadata.ApplyCallouts(_editor.Text ?? string.Empty, meta);
-        _suppressEditorSync = true;
-        _editor.Text = updated;
-        _session.EditorText = updated;
-        _suppressEditorSync = false;
+        _chapterMeta = meta;
         _session.MarkDirty();
-        RefreshChapterList();
-        UpdateStatus();
+        ShowPage();
         _feedback.Flash("Metadata applied.");
     }
 
@@ -1479,24 +1644,21 @@ internal sealed class MainWindow : Window
 
     void SetReadAnythingMode(bool enabled)
     {
-        if (_readAnythingMode == enabled)
-            return;
-
         _readAnythingMode = enabled;
         if (enabled)
-        {
-            _workspace.Primary = _readAnything;
-            _workspace.Context = null;
-            _readAnything.Focus();
-            _feedback.Flash("Read anything — open a file, paste, or Esc to leave");
-        }
+            ShowLookup(_lookupQuery, readAnything: true);
         else
-        {
-            _workspace.Primary = _editorDock;
-            if (!_focusMode)
-                _workspace.Context = _contextHost;
-            _feedback.Flash("Back to writing");
-        }
+            ShowLookup(_lookupQuery);
+    }
+
+    void ToggleFocusMode()
+    {
+        if (_readAnythingMode)
+            return;
+
+        _focusMode = !_focusMode;
+        ShowPage();
+        _feedback.Flash(_focusMode ? "Focus mode on" : "Focus mode off");
     }
 
     void OnStopSpeech(object? sender, RoutedEventArgs e)
@@ -1660,50 +1822,628 @@ internal sealed class MainWindow : Window
                 : 0;
         }) ?? 0;
 
-        var path = _session.SelectedChapter?.FilePath ?? "(no chapter)";
-        var dirty = _session.IsDirty ? " *" : string.Empty;
-        var text = $"{path}{dirty}  ·  {chapterWords} words  ·  book {bookWords} words";
+        var chapterLabel = _session.SelectedChapter?.Title ?? "Chapter";
+        var text = $"{chapterLabel} · {chapterWords} words · book {bookWords} words";
+        if (_session.IsDirty)
+            text += " · unsaved";
+        else if (_canPush)
+            text += " · not pushed";
         _feedback.SetStatus(text);
-        _topBar.BorderBrush = _session.IsDirty
-            ? StudioStatusBrushes.Dirty
-            : GraphicalProfile.BorderBrush;
+        _surface.UpdatePageStatus(_session.IsDirty, _canPush);
+    }
+
+    void ShowLibrary()
+    {
+        _onLibrary = true;
+        _place = StudioPlace.Library;
+        _surface.ActiveMenu = "Library";
+        _feedback.SetStatus(string.Empty);
+        var books = new List<LibraryBookRow>();
+        foreach (var series in _session.Series)
+        {
+            foreach (var book in series.Books)
+                books.Add(new LibraryBookRow(series.Id, book.Id, book.Title, $"{series.Title} · {book.Chapters.Count} chapters"));
+        }
+
+        foreach (var book in _session.StandaloneBooks)
+            books.Add(new LibraryBookRow(null, book.Id, book.Title, $"{book.Chapters.Count} chapters"));
+
+        _surface.ShowLibrary(new LibraryPresentation
+        {
+            HasRepo = !string.IsNullOrWhiteSpace(_library.RepoRoot),
+            RepoName = string.IsNullOrWhiteSpace(_library.RepoName) ? "Repo" : _library.RepoName,
+            LocalPath = _library.RepoRoot,
+            Remote = string.IsNullOrWhiteSpace(_library.Remote) ? "No remote" : _library.Remote,
+            ManuscriptFolder = _library.ManuscriptFolder,
+            AutomaticSrc = _library.AutomaticSrc,
+            AskForFolder = _library.AskedBecauseSrcMissing && _library.ManuscriptFolder is null,
+            Books = books,
+        });
+    }
+
+    void ShowPage()
+    {
+        if (_onLibrary && _session.SelectedBook is null)
+        {
+            ShowLibrary();
+            return;
+        }
+
+        _onLibrary = false;
+        _place = StudioPlace.Page;
+        _surface.ActiveMenu = null;
+        var chapter = _session.SelectedChapter;
+        var notes = ChapterNotes();
+        string markdown = "";
+        IReadOnlyList<byte[]> pages = [];
+        string? note = null;
+        if (_previewOpen)
+        {
+            var prose = _editor.Text ?? string.Empty;
+            var heading = string.IsNullOrWhiteSpace(_chapterMeta.Title) ? chapter?.Title ?? "Chapter" : _chapterMeta.Title;
+            markdown = string.IsNullOrWhiteSpace(heading) ? prose : $"# {heading}\n\n{prose}";
+            if (_previewRender == PreviewRender.Pdf)
+            {
+                try
+                {
+                    var print = ChapterDraft.ForReading(ChapterDraft.Compose(prose, _chapterMeta));
+                    pages = CachedPdf(print, heading);
+                }
+                catch (Exception ex)
+                {
+                    note = ex.Message;
+                }
+            }
+        }
+
+        _surface.ShowPage(new PagePresentation
+        {
+            ChapterLabel = chapter is null ? "Chapter" : chapter.Title,
+            Title = string.IsNullOrWhiteSpace(_chapterMeta.Title) ? chapter?.Title ?? "" : _chapterMeta.Title,
+            Dateline = ChapterDraft.Dateline(_chapterMeta),
+            Dirty = _session.IsDirty,
+            ChaptersOpen = !_focusMode,
+            ShowPov = _surface.ShowPov,
+            ShowLocation = _surface.ShowLocation,
+            ShowDate = _surface.ShowDate,
+            ShowStatusMeta = _surface.ShowStatusMeta,
+            Chapters = ChapterLines(chapter),
+            MarginNotes = notes,
+            PreviewOpen = _previewOpen && !_focusMode,
+            PreviewLayout = _previewLayout,
+            PreviewRender = _previewRender,
+            PreviewMarkdown = markdown,
+            PreviewPages = pages,
+            PreviewNote = note,
+            ReferencesOpen = _refsOpen && !_previewOpen && !_focusMode,
+            References = _refsOpen ? LookupHits(PassageQuery()) : [],
+            CanPush = _canPush,
+            CheckOpen = _checkOpen,
+            SendOpen = _sendOpen,
+            PushOpen = _pushOpen,
+            PushDone = _pushDone,
+            PushBook = _session.SelectedBook?.Title ?? "",
+            PushMessage = string.IsNullOrWhiteSpace(_pushMessage)
+                ? SuggestedCommitMessage()
+                : _pushMessage,
+            Packet = _sendOpen ? CurrentPacket() : null,
+        }, _editor);
+        UpdateStatus();
+    }
+
+    void TogglePreview()
+    {
+        if (_session.SelectedBook is null)
+        {
+            _feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        _previewOpen = !_previewOpen;
+        if (_previewOpen)
+        {
+            _refsOpen = false;
+            DismissFlags();
+        }
+
+        ShowPage();
+    }
+
+    void ToggleReferences()
+    {
+        if (_session.SelectedBook is null)
+        {
+            _feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        _refsOpen = !_refsOpen;
+        if (_refsOpen)
+        {
+            _previewOpen = false;
+            DismissFlags();
+        }
+
+        ShowPage();
+    }
+
+    void OpenCheck()
+    {
+        if (_session.SelectedChapter is null)
+        {
+            _feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        _checkOpen = true;
+        _sendOpen = false;
+        _pushOpen = false;
+        ShowPage();
+    }
+
+    void OpenSend() => ShowPacket();
+
+    void OpenPush()
+    {
+        if (!_canPush || _session.IsDirty || _session.SelectedBook is null)
+            return;
+        _pushMessage = SuggestedCommitMessage();
+        _pushDone = false;
+        _pushOpen = true;
+        _checkOpen = false;
+        _sendOpen = false;
+        ShowPage();
+    }
+
+    void DismissOverlay()
+    {
+        DismissFlags();
+        if (_place == StudioPlace.Page)
+            ShowPage();
+    }
+
+    void DismissFlags()
+    {
+        _checkOpen = false;
+        _sendOpen = false;
+        _pushOpen = false;
+        _pushDone = false;
+    }
+
+    void ScheduleReferences()
+    {
+        if (!_refsOpen || _place != StudioPlace.Page)
+            return;
+        _refsTimer?.Stop();
+        _refsTimer?.Start();
+    }
+
+    IReadOnlyList<ReferenceHit> LookupHits(string query) =>
+        string.IsNullOrWhiteSpace(query) ? [] : ReferenceLookup.Search(_session.SelectedBook, query);
+
+    string PassageQuery()
+    {
+        var selected = _editor.SelectedText.Trim();
+        if (selected.Length > 0)
+        {
+            var token = selected.Split([' ', '\n', '\r', '\t', '“', '”', '"'], StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(token) && token.Length >= 4)
+                return token;
+        }
+
+        var word = WordAt(_editor.Text ?? string.Empty, _editor.CaretOffset);
+        if (word.Length >= 4)
+            return word;
+        return _chapterMeta.Location?.Trim() ?? string.Empty;
+    }
+
+    static string WordAt(string text, int offset)
+    {
+        if (text.Length == 0)
+            return string.Empty;
+        offset = Math.Clamp(offset, 0, text.Length);
+        var start = Math.Min(offset, text.Length - 1);
+        while (start > 0 && char.IsLetterOrDigit(text[start - 1]))
+            start--;
+        var end = start;
+        while (end < text.Length && char.IsLetterOrDigit(text[end]))
+            end++;
+        return text[start..end];
+    }
+
+    List<string> ChapterNotes()
+    {
+        var notes = new List<string>();
+        var body = _editor.Text ?? string.Empty;
+        var lineNo = 0;
+        foreach (var line in body.Replace("\r\n", "\n").Split('\n'))
+        {
+            lineNo++;
+            if (line.Contains("TK", StringComparison.Ordinal) || line.Contains("TODO", StringComparison.Ordinal))
+                notes.Add($"Line {lineNo}: TK");
+        }
+
+        foreach (var word in _spell.FindMisspellings(body).Take(6))
+            notes.Add($"Unfamiliar word · {word}");
+        return notes;
+    }
+
+    List<ChapterLine> ChapterLines(ChapterInfo? current)
+    {
+        var rows = new List<ChapterLine>();
+        var chapters = _session.SelectedBook?.Chapters ?? [];
+        var number = 1;
+        foreach (var chapter in chapters)
+        {
+            var meta = chapter.Id == current?.Id
+                ? _chapterMeta
+                : MetaFor(chapter);
+            var when = string.Join(" · ", new[] { meta.Date, meta.Time }.Where(part => !string.IsNullOrWhiteSpace(part)));
+            if (string.IsNullOrWhiteSpace(when))
+                when = "No date";
+            rows.Add(new ChapterLine(
+                number.ToString("00"),
+                string.IsNullOrWhiteSpace(meta.Title) ? chapter.Title : meta.Title,
+                chapter.Id,
+                current is not null && chapter.Id == current.Id,
+                meta.Pov ?? "",
+                meta.Location ?? "",
+                when,
+                meta.Status ?? ""));
+            number++;
+        }
+
+        return rows;
+    }
+
+    static ManuscriptChapterMetadata MetaFor(ChapterInfo chapter)
+    {
+        if (!File.Exists(chapter.FilePath))
+            return new ManuscriptChapterMetadata();
+        try
+        {
+            return ChapterDraft.Open(File.ReadAllText(chapter.FilePath)).Meta;
+        }
+        catch
+        {
+            return new ManuscriptChapterMetadata();
+        }
+    }
+
+    IReadOnlyList<byte[]> CachedPdf(string print, string title)
+    {
+        var key = title + "\n" + print;
+        if (key == _pdfKey)
+            return _pdfPages;
+        _pdfPages = BookPdfWriter.RenderChapterPngs(print, title, _printSettings, readerWatermark: null, includeCover: false);
+        _pdfKey = key;
+        return _pdfPages;
+    }
+
+    string SuggestedCommitMessage()
+    {
+        var book = _session.SelectedBook?.Title ?? "Book";
+        var chapter = _session.SelectedChapter?.Title;
+        return string.IsNullOrWhiteSpace(chapter) ? book : $"{book}: {chapter}";
+    }
+
+    PacketPresentation? CurrentPacket()
+    {
+        var book = _session.SelectedBook;
+        if (book is null)
+            return null;
+        IReadOnlyList<byte[]> pages = [];
+        if (_packetCreated && !string.IsNullOrWhiteSpace(_packetOutput) && File.Exists(_packetOutput))
+        {
+            try
+            {
+                pages = BookPdfWriter.RenderChapterPngs(
+                    PacketMarkdown(book),
+                    book.Title,
+                    _printSettings,
+                    string.IsNullOrWhiteSpace(_packetReader) ? null : _packetReader,
+                    includeCover: false);
+            }
+            catch (Exception ex)
+            {
+                _feedback.FlashError(ex.Message);
+            }
+        }
+
+        return new PacketPresentation
+        {
+            BookTitle = book.Title,
+            ThisChapter = !_packetChosen && !_packetWhole,
+            ChosenChapters = _packetChosen,
+            WholeBook = _packetWhole,
+            Chapters = book.Chapters.Select(ch => (ch.Id, ch.Title, _packetChapterIds.Contains(ch.Id))).ToList(),
+            Reader = _packetReader,
+            IncludeCover = _printSettings.IncludeCover,
+            Created = _packetCreated,
+            OutputPath = _packetOutput,
+            Pages = pages,
+        };
+    }
+
+    void RefreshPushAvailability()
+    {
+        var repo = _library.RepoRoot;
+        var book = _session.SelectedBook;
+        if (_session.IsDirty || book is null || string.IsNullOrWhiteSpace(repo) || !Directory.Exists(repo))
+        {
+            _canPush = false;
+            return;
+        }
+
+        var bookDir = book.DirectoryPath;
+        _ = Task.Run(() =>
+        {
+            var can = false;
+            try
+            {
+                var status = _git.GetStatus(repo, lite: true);
+                var relative = Path.GetRelativePath(repo, bookDir).Replace('\\', '/');
+                can = status.DirtyFiles.Any(line => BookPath(line, relative));
+            }
+            catch
+            {
+                can = false;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_canPush == can)
+                    return;
+                _canPush = can;
+                if (_place == StudioPlace.Page && !_pushOpen)
+                    ShowPage();
+            });
+        });
+    }
+
+    static bool BookPath(string porcelain, string relative)
+    {
+        if (porcelain.Length < 4 || string.IsNullOrWhiteSpace(relative) || relative == ".")
+            return false;
+        var path = porcelain[3..].Trim();
+        if (path.Length >= 2 && path[0] == '"' && path[^1] == '"')
+            path = path[1..^1];
+        var arrow = path.LastIndexOf(" -> ", StringComparison.Ordinal);
+        if (arrow >= 0)
+            path = path[(arrow + 4)..];
+        path = path.Replace('\\', '/');
+        relative = relative.Trim('/');
+        return path.Equals(relative, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(relative + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    async Task CommitAndPushAsync()
+    {
+        var book = _session.SelectedBook;
+        var repo = _library.RepoRoot;
+        var message = string.IsNullOrWhiteSpace(_surface.PushDraft) ? _pushMessage : _surface.PushDraft.Trim();
+        if (book is null || string.IsNullOrWhiteSpace(repo))
+            return;
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            _feedback.FlashWarning("A commit message is required.");
+            return;
+        }
+
+        if (_session.IsDirty)
+        {
+            _feedback.FlashWarning("Save the chapter before pushing.");
+            return;
+        }
+
+        _pushMessage = message;
+        _feedback.SetBusy("Pushing…");
+        try
+        {
+            var result = await Task.Run(() => _git.Checkpoint(
+                repo,
+                message,
+                new CheckpointOptions { Pathspecs = [book.DirectoryPath], Push = true })).ConfigureAwait(true);
+            _feedback.ClearBusy();
+            if (!result.Ok)
+            {
+                _feedback.FlashError(result.Message);
+                return;
+            }
+
+            _canPush = false;
+            _pushDone = true;
+            _pushOpen = true;
+            ShowPage();
+            _feedback.Flash("Committed and pushed.");
+        }
+        catch (Exception ex)
+        {
+            _feedback.ClearBusy();
+            _feedback.FlashError(ex.Message);
+        }
+    }
+
+    void ShowLookup(string query, string? reading = null, bool readAnything = false)
+    {
+        _lookupQuery = query;
+        _place = StudioPlace.Lookup;
+        var hits = string.IsNullOrWhiteSpace(query)
+            ? []
+            : ReferenceLookup.Search(_session.SelectedBook, query);
+        var prose = _editor.Text ?? string.Empty;
+        if (prose.Length > 280)
+            prose = prose[..280];
+        _surface.ShowLookup(new LookupPresentation
+        {
+            Query = query,
+            Prose = prose,
+            Hits = hits,
+            Reading = reading,
+            ReadAnything = readAnything,
+        }, readAnything ? _readAnything : null);
+    }
+
+    void ShowIndex()
+    {
+        if (_session.SelectedBook is null)
+        {
+            _feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        var rows = IndexCatalog.Build(_session.SelectedBook, _indexLens);
+        _place = StudioPlace.Index;
+        _surface.ActiveMenu = "Index";
+        DismissFlags();
+        _surface.ShowIndex(_session.SelectedBook.Title, _indexLens, rows);
+    }
+
+    void ShowPacket()
+    {
+        if (_session.SelectedBook is null)
+        {
+            _feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        _sendOpen = true;
+        _checkOpen = false;
+        _pushOpen = false;
+        ShowPage();
+    }
+
+    void CreatePacket()
+    {
+        var book = _session.SelectedBook;
+        if (book is null)
+            return;
+
+        try
+        {
+            var markdown = PacketMarkdown(book);
+            var dir = Path.Combine(_session.WriterRoot, "out");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"{book.Id}-packet.pdf");
+            BookPdfWriter.WriteChapterPdf(
+                markdown,
+                book.Title,
+                path,
+                _printSettings,
+                string.IsNullOrWhiteSpace(_packetReader) ? null : _packetReader,
+                _printSettings.IncludeCover);
+            _packetOutput = path;
+            _packetCreated = true;
+            ShowPacket();
+            _feedback.Flash("PDF written.");
+        }
+        catch (Exception ex)
+        {
+            _feedback.FlashError(ex.Message);
+        }
+    }
+
+    string PacketMarkdown(BookInfo book)
+    {
+        IEnumerable<ChapterInfo> chapters = book.Chapters;
+        if (!_packetWhole)
+        {
+            if (_packetChosen)
+                chapters = book.Chapters.Where(ch => _packetChapterIds.Contains(ch.Id));
+            else if (_session.SelectedChapter is not null)
+                chapters = [ _session.SelectedChapter ];
+        }
+
+        var builder = new StringBuilder();
+        foreach (var chapter in chapters)
+        {
+            if (_session.SelectedChapter is not null
+                && chapter.Id == _session.SelectedChapter.Id)
+                builder.AppendLine(ChapterDraft.Compose(_editor.Text ?? string.Empty, _chapterMeta));
+            else if (File.Exists(chapter.FilePath))
+                builder.AppendLine(File.ReadAllText(chapter.FilePath));
+            builder.AppendLine();
+        }
+
+        var markdown = builder.ToString().Trim();
+        return markdown.Length == 0 ? "# Empty\n" : markdown;
+    }
+
+    async Task EnterBookAsync(BookPick pick)
+    {
+        BookInfo? book = null;
+        if (pick.SeriesId is null)
+        {
+            book = _session.StandaloneBooks.FirstOrDefault(b => b.Id == pick.BookId);
+            if (book is null)
+                return;
+            _session.SelectStandaloneBook(book);
+        }
+        else
+        {
+            var series = _session.Series.FirstOrDefault(s => s.Id == pick.SeriesId);
+            book = series?.Books.FirstOrDefault(b => b.Id == pick.BookId);
+            if (series is null || book is null)
+                return;
+            _session.SelectSeries(series);
+            _session.SelectBook(book);
+        }
+
+        _settings.Settings.LastSeriesId = pick.SeriesId;
+        _settings.Settings.LastBookId = book.Id;
+        _settings.Save();
+        _onLibrary = false;
+        var chapter = book.Chapters.FirstOrDefault(c =>
+                c.Id.Equals(_settings.Settings.LastChapterId, StringComparison.OrdinalIgnoreCase))
+            ?? book.Chapters.FirstOrDefault();
+        if (chapter is null)
+        {
+            _editor.Text = string.Empty;
+            ShowPage();
+            return;
+        }
+
+        await LoadChapterAsync(chapter, skipSavePrompt: true);
+    }
+
+    async Task CreateBookAsync()
+    {
+        if (_library.ManuscriptFolder is null)
+        {
+            _feedback.FlashWarning("Choose the manuscript folder first.");
+            return;
+        }
+
+        var title = await PromptDialog.AskAsync(this, "New book", "Book title");
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+
+        LibrarySelection.CreateBook(_library.RepoRoot, _library.ManuscriptFolder, title);
+        await OpenLibraryRootAsync(_library.RepoRoot, enterLastBook: false);
+        _feedback.Flash("Book created.");
+    }
+
+    async Task ChooseManuscriptFolderAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Manuscript folder",
+            AllowMultiple = false,
+        });
+        if (folders.Count == 0)
+            return;
+
+        _settings.Settings.ManuscriptFolder = folders[0].Path.LocalPath;
+        _settings.Settings.ManuscriptFolderIsAutomatic = false;
+        _settings.Save();
+        await OpenLibraryRootAsync(_settings.Settings.RepoRoot ?? folders[0].Path.LocalPath, enterLastBook: false);
     }
 
     void ApplyEditorSettings()
     {
         _editor.BaseFontSize = _settings.Settings.EditorFontSize;
         _editor.ZoomScale = _settings.Settings.EditorZoom;
-    }
-
-    void ApplyTheme()
-    {
-        if (Application.Current is not null)
-        {
-            Application.Current.RequestedThemeVariant =
-                _settings.Settings.Theme.Equals("Light", StringComparison.OrdinalIgnoreCase)
-                    ? ThemeVariant.Light
-                    : ThemeVariant.Dark;
-        }
-    }
-
-    void ToggleFocusMode()
-    {
-        if (_readAnythingMode)
-            return;
-
-        _focusMode = !_focusMode;
-        if (_focusMode)
-        {
-            _workspace.Context = null;
-            StudioFocusMode.Apply(true, _topBar);
-        }
-        else
-        {
-            _workspace.Context = _contextHost;
-            StudioFocusMode.Apply(false, _topBar);
-        }
-
-        _feedback.Flash(_focusMode ? "Focus mode on" : "Focus mode off");
     }
 
     static Button Button(string label, EventHandler<RoutedEventArgs> click, string? tooltip = null)
@@ -1758,4 +2498,14 @@ internal sealed class MainWindow : Window
     }
 
     sealed record SearchHit(string Title, string FilePath, int Occurrences);
+
+    enum StudioPlace
+    {
+        Library,
+        Page,
+        Preview,
+        Lookup,
+        Index,
+        Packet,
+    }
 }
