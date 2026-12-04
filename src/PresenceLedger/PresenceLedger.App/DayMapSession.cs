@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Map;
+using Novolis.IO.Maps;
 using Novolis.Math.Geometry;
 using PresenceLedger.Core;
 
