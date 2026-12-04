@@ -620,8 +620,11 @@ public sealed class MainPage : ContentPage
     private void ApplyShellLayout()
     {
         var compact = IsCompact;
-        _documentName.IsVisible = true;
-        _documentName.FontSize = compact ? GraphicalProfileColors.CaptionSize : 13;
+        // Phone chrome already shows the name in the navigation title; the
+        // duplicate labels ate two full rows (~600 px) above the page.
+        _documentName.IsVisible = !compact;
+        _documentMeta.IsVisible = !compact;
+        _documentName.FontSize = 13;
         _body.Padding = compact
             ? new Thickness(0)
             : new Thickness(16, 0, 16, 16);

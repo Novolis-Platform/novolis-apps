@@ -5,8 +5,10 @@ using Android.OS;
 using Android.Runtime;
 using Android.Views;
 using Avalonia.Android;
+using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using System.Runtime.Versioning;
+using PresenceLedger.App;
 using PresenceLedgerApp = PresenceLedger.App.App;
 
 namespace PresenceLedger.Android;
@@ -54,6 +56,26 @@ public sealed class MainActivity : AvaloniaMainActivity
         base.OnResume();
         if (HasForegroundLocationPermission())
             StartObservationService();
+        _ = RefreshTodayAsync();
+    }
+
+    static async Task RefreshTodayAsync()
+    {
+        try
+        {
+            // Let the foreground service claim the coordinator before the chip reads IsRunning.
+            await Task.Delay(400).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                var mainView = PresenceLedgerApp.Services.GetService<MainView>();
+                if (mainView is not null)
+                    await mainView.RefreshObservationSurfaceAsync().ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Resume must not crash the activity if Avalonia is still starting.
+        }
     }
 
     /// <inheritdoc />

@@ -27,8 +27,10 @@ internal static class PresenceTodayView
             "YOUR DAY",
             FormatDate(day.DisplayDate),
             "A private, explainable record of where your configured locations saw you.");
+        // Keep the last card above the primary tab strip and system navigation bar.
+        content.Margin = new Thickness(16, 10, 16, 72);
 
-        content.Children.Add(BuildObservationCard(observation, openSettings));
+        content.Children.Add(BuildObservationCard(observation, openSettings, addLocation, locations.Count));
         content.Children.Add(BuildDateBar(day.DisplayDate, previousDay, nextDay, today));
 
         var current = day.Intervals
@@ -102,7 +104,11 @@ internal static class PresenceTodayView
         };
     }
 
-    static Control BuildObservationCard(ObservationSnapshot observation, Action openSettings)
+    static Control BuildObservationCard(
+        ObservationSnapshot observation,
+        Action openSettings,
+        Action addLocation,
+        int placeCount)
     {
         var chips = new WrapPanel
         {
@@ -117,6 +123,13 @@ internal static class PresenceTodayView
         var stack = new StackPanel { Spacing = 10 };
         stack.Children.Add(chips);
         stack.Children.Add(LedgerChrome.Muted(observation.Summary));
+        if (placeCount == 0)
+        {
+            stack.Children.Add(LedgerChrome.Body(
+                "No places configured. Add Home or Work so the observer can name where you are."));
+            stack.Children.Add(LedgerChrome.Primary("Add your first location", addLocation));
+        }
+
         if (!string.IsNullOrWhiteSpace(observation.LastPlacement))
         {
             stack.Children.Add(LedgerChrome.Body(

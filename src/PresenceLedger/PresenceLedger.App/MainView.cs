@@ -247,12 +247,17 @@ public sealed class MainView : UserControl
                 VerticalScrollBarVisibility =
                     Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             };
+            var statusTail = locations.Count == 0
+                ? " · no places configured"
+                : snapshot.IsRunning
+                    ? " · observing"
+                    : " · paused";
             SetStatus(
                 $"{projection.Observations.Count} sample"
                 + $"{(projection.Observations.Count == 1 ? string.Empty : "s")} · "
                 + $"{projection.Intervals.Count} segment"
                 + $"{(projection.Intervals.Count == 1 ? string.Empty : "s")}"
-                + (snapshot.IsRunning ? " · observing" : " · paused"));
+                + statusTail);
         }
         catch (Exception ex)
         {
@@ -297,8 +302,16 @@ public sealed class MainView : UserControl
         var summary = statuses.Length == 0
             ? "Local observation is available on this host."
             : string.Join(" · ", statuses);
+        if (coordinator?.IsRunning == true)
+            summary += " · observer running";
+        else if (coordinator?.LastError is { } error)
+            summary += $" · observer stopped: {error.Message}";
         return ObservationSnapshot.Capture(coordinator, settings, summary);
     }
+
+    /// <summary>Re-reads Today when the host resumes so the observer chip matches the service.</summary>
+    public Task RefreshObservationSurfaceAsync() =>
+        _section == ShellSection.Today ? ShowTodayAsync() : Task.CompletedTask;
 
     async Task<PresenceDayProjection> ReadDayProjectionAsync(DateOnly displayDate)
     {

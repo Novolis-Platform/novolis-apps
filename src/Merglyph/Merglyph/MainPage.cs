@@ -339,7 +339,7 @@ public sealed class MainPage : ContentPage
         {
             var request = await _picker.PickAsync();
             if (request is not null)
-                await OpenAsync(request, CancellationToken.None);
+                await OpenAsync(request, CancellationToken.None, DocumentMode.Preview);
         }
         catch (Exception exception)
         {
@@ -352,7 +352,7 @@ public sealed class MainPage : ContentPage
         try
         {
             var request = await _creator.CreateAsync();
-            await OpenAsync(request, CancellationToken.None);
+            await OpenAsync(request, CancellationToken.None, DocumentMode.Edit);
         }
         catch (Exception exception)
         {
@@ -393,7 +393,7 @@ public sealed class MainPage : ContentPage
             await foreach (var request in _activationInbox.ReadAllAsync(cancellationToken))
             {
                 await MainThread.InvokeOnMainThreadAsync(
-                    () => OpenAsync(request, cancellationToken));
+                    () => OpenAsync(request, cancellationToken, DocumentMode.Preview));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -401,7 +401,10 @@ public sealed class MainPage : ContentPage
         }
     }
 
-    private async Task OpenAsync(DocumentOpenRequest request, CancellationToken cancellationToken)
+    private async Task OpenAsync(
+        DocumentOpenRequest request,
+        CancellationToken cancellationToken,
+        DocumentMode preferredMode = DocumentMode.Preview)
     {
         try
         {
@@ -418,7 +421,7 @@ public sealed class MainPage : ContentPage
             {
             }
 
-            Display(document, preferredMode: DocumentMode.Edit);
+            Display(document, preferredMode: preferredMode);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
