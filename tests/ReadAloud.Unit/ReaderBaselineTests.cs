@@ -28,7 +28,7 @@ public sealed class ReaderBaselineTests
         });
 
         await Assert.That(summary).Contains("eastus.api.cognitive.microsoft.com");
-        await Assert.That(summary).Contains("Subscription key saved");
+        await Assert.That(summary).Contains("Endpoint & key");
         await Assert.That(summary).DoesNotContain(key);
     }
 

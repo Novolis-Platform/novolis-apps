@@ -266,6 +266,7 @@ public sealed class MainPage : ContentPage
         };
 
         var menuTree = new MobileMenuTree(
+        (MobileMenuNode[])
         [
             new MobileMenuNode(
                 "nmule.search",
