@@ -1,0 +1,81 @@
+name: Publish existing Release downloads
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed Release run ID on main (no rebuild)
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: publish-existing-release-${{ inputs.run_id }}
+    steps:
+      - name: Identify the original release commit and build number
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUN_ID -notmatch '^\d+$') { throw 'Expected a numeric run ID.' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.path -ne '.github/workflows/release.yml' -or
+              $run.event -ne 'workflow_dispatch' -or $run.head_branch -ne 'main' -or
+              $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or
+              $run.status -ne 'completed' -or $run.conclusion -notin 'success','failure' -or
+              $run.head_sha -notmatch '^[a-f0-9]{40}$') {
+            throw 'Not a completed main-branch Release run from this repository.'
+          }
+          "sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+          "number=$($run.run_number)" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+      - uses: Novolis-Platform/novolis-workflows/actions/read-version@main
+        id: version
+        with:
+          build-number: ${{ steps.source.outputs.number }}
+      - name: Keep published tags immutable and do not replace a newer release
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.package-version }}
+        run: |
+          $tags = git ls-remote --tags --refs origin 'v*'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify release tags.' }
+          foreach ($tag in $tags) {
+            if ($tag -match 'refs/tags/v(\d+\.\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge [version]$env:VERSION) {
+              throw "Release v$env:VERSION or a newer tag already exists. Start a fresh Release run instead."
+            }
+          }
+      - uses: Novolis-Platform/novolis-workflows/actions/setup-dotnet@main
+        with:
+          dotnet-version: 11.0.x
+      - name: Read the release matrix at the original commit
+        id: matrix
+        shell: pwsh
+        run: |
+          $matrix = dotnet run --project tools/AppsManifest/AppsManifest.csproj --no-launch-profile -- release-matrix --repo $env:GITHUB_WORKSPACE
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read release matrix.' }
+          $matrix = ($matrix | ConvertFrom-Json) | ConvertTo-Json -Compress -Depth 20
+          "json=$matrix" >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: artifacts/download
+      - uses: Novolis-Platform/novolis-workflows/actions/publish-built-release@main
+        with:
+          tag: v${{ steps.version.outputs.package-version }}
+          title: v${{ steps.version.outputs.package-version }}
+          notes: Complete downloads from the original Release run. Checksums are in SHA256SUMS.txt.
+          source-sha: ${{ steps.source.outputs.sha }}
+          source-run-id: ${{ inputs.run_id }}
+          metadata-json: ${{ steps.matrix.outputs.json }}

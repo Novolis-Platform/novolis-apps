@@ -65,7 +65,7 @@ Reach is the only app that ships `linux-tar`. Other apps keep Linux as a local o
 
 ## Releases
 
-PR/merge CI validates **changed apps only** (scoped solutions + tests; Android compile when declared). Packaging is **manual** via the **Release** workflow, which publishes every app on every channel declared in `ship`. One installer is `scripts/build-installer.ps1`, not a GitHub Release.
+PR/merge CI validates **changed apps only** (scoped solutions + tests; Android compile when declared). The manual **Release** workflow attempts every declared `ship` channel and publishes complete downloads even when another build fails. See [release and recovery](docs/release.md).
 
 | Channel | Artifacts |
 |---------|-----------|
