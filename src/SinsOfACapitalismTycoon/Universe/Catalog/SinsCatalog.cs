@@ -15,7 +15,7 @@ internal static class SinsCatalog
 
   private static StarCatalog CreateNearSol()
   {
-    var catalog = CatalogPacks.ToCatalog(CatalogPacks.NearSol100);
+    var catalog = CatalogPackAccess.ToCatalog(CatalogPacks.NearSol100);
     if (!catalog.TryGet("sol", out _))
     {
       throw new InvalidOperationException("NearSol100 pack must include sol.");

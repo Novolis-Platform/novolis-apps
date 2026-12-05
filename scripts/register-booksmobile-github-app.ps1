@@ -21,6 +21,7 @@ $manifest = @{
     public      = $false
     default_permissions = @{
         contents = 'write'
+        issues   = 'write'
         metadata = 'read'
     }
     request_oauth_on_install = $true
