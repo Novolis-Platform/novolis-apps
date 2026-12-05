@@ -22,13 +22,6 @@ The HTTP surface is available at `http://127.0.0.1:18885/agent/`; inspect
 The surface owns only agent input; keyboard, mouse, and controller input remain
 available. Clear the environment variable to run without the surface.
 
-Android builds use the Avalonia Android host and accept Bluetooth gamepads
-through the native Android key and joystick motion events:
-
-```powershell
-dotnet build d:\novolis\novolis-apps\src\FrankMoat\FrankMoat.Android\FrankMoat.Android.csproj -p:NovolisUseProjectReferences=true
-```
-
 ## Controls
 
 - `WASD` / left stick: move in world mode

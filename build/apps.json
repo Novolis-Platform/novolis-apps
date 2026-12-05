@@ -983,31 +983,30 @@
       "sourceRoot": "src/FrankMoat",
       "solution": "src/FrankMoat/FrankMoat.slnx",
       "artifactPrefix": "FrankMoat",
-      "stack": "avalonia-mobile",
+      "stack": "avalonia-desktop",
       "status": "internal",
       "projects": {
         "publishWindows": "src/FrankMoat/FrankMoat.Desktop/FrankMoat.Desktop.csproj",
         "linuxCi": [],
-        "android": "src/FrankMoat/FrankMoat.Android/FrankMoat.Android.csproj",
+        "android": null,
         "maui": null,
         "tests": ["tests/FrankMoat.Unit/FrankMoat.Unit.csproj"],
         "all": [
           "src/FrankMoat/FrankMoat.csproj",
           "src/FrankMoat/FrankMoat.Desktop/FrankMoat.Desktop.csproj",
-          "src/FrankMoat/FrankMoat.Android/FrankMoat.Android.csproj",
           "tests/FrankMoat.Unit/FrankMoat.Unit.csproj"
         ]
       },
-      "local": ["windows", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "local": ["windows"],
+      "ship": ["windows-inno"],
       "validation": {
         "changedPathGlobs": ["src/FrankMoat/**", "tests/FrankMoat.Unit/**"],
         "runTests": true,
-        "androidCompile": true,
+        "androidCompile": false,
         "windowsCi": false,
         "windowsWorkload": false,
         "linuxCi": false,
-        "fanOutStacks": ["avalonia", "android"]
+        "fanOutStacks": ["avalonia"]
       },
       "windows": {
         "exeName": "FrankMoat.Desktop.exe",
@@ -1019,16 +1018,7 @@
         "closeApplicationsFilter": "FrankMoat.Desktop.exe",
         "fileAssociationsAllowed": false
       },
-      "android": {
-        "project": "src/FrankMoat/FrankMoat.Android/FrankMoat.Android.csproj",
-        "applicationId": "com.novolis.frankmoat",
-        "versionCodeStrategy": "release-run",
-        "signingSecretKey": "FRANKMOAT_ANDROID",
-        "allowBackup": false,
-        "usesCleartextTraffic": false,
-        "permissionAllowlist": [],
-        "networkPolicy": "none"
-      },
+      "android": null,
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\frank-moat",
         "cacheRoot": "%LOCALAPPDATA%\\Novolis\\frank-moat\\cache",
