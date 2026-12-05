@@ -2,8 +2,6 @@ using Novolis.Manuscript;
 
 namespace BooksWriterStudio.Services;
 
-internal sealed record WriterStartup(string? Folder);
-
 /// <summary>Opens the catalog and restores book selection from the workspace settings.</summary>
 internal sealed class WriterLibrary(WriterSession session, WriterSettingsStore settings, WriterStartup startup)
 {

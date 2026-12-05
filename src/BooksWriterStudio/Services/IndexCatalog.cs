@@ -4,16 +4,6 @@ using Novolis.Manuscript.Metrics;
 
 namespace BooksWriterStudio.Services;
 
-internal enum IndexLens
-{
-    Problems,
-    People,
-    Places,
-    Time,
-}
-
-internal sealed record StudioIndexRow(string Title, string Detail, string? ChapterId);
-
 /// <summary>Book-level lenses: problems, people, places, and story time.</summary>
 internal static class IndexCatalog
 {
