@@ -43,6 +43,21 @@ internal static class WorkBoardChecks
 
             surface.Board.Show(new WorkBoardState
             {
+                CanSignIn = true,
+                SigningIn = true,
+                Status = "Enter ABCD-EFGH on GitHub and approve access.",
+                UserCode = "ABCD-EFGH",
+            });
+            surface.ShowPage(new PagePresentation { WorkOpen = true }, new TextBox());
+            window.UpdateLayout();
+            var deviceCode = Find<TextBox>(surface, "WorkDeviceCode");
+            if (deviceCode.Text != "ABCD-EFGH" || !deviceCode.IsReadOnly)
+                throw new InvalidOperationException("The device code must be shown and selectable.");
+            if (Count(surface, "WorkCopyCode") != 1)
+                throw new InvalidOperationException("The device code needs a copy button.");
+
+            surface.Board.Show(new WorkBoardState
+            {
                 Tracker = tracker,
                 Authenticated = true,
                 Status = "Ada",
@@ -66,13 +81,8 @@ internal static class WorkBoardChecks
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (starts != 1)
                 throw new InvalidOperationException("Start was not requested.");
-            var create = Find<Button>(surface, "WorkCreateProject");
-            if (create.IsEnabled)
-                throw new InvalidOperationException("A blank project title must not create a project.");
-            Find<TextBox>(surface, "WorkProjectTitle").Text = "Revision";
-            Dispatcher.UIThread.RunJobs();
-            if (!create.IsEnabled || surface.Board.DraftProjectTitle != "Revision")
-                throw new InvalidOperationException("The project field must use the trimmed title.");
+            if (Count(surface, "WorkCreateProject") != 0 || Count(surface, "WorkProject") != 0)
+                throw new InvalidOperationException("An empty GitHub project list must not invent projects.");
 
             Find<Button>(surface, "WorkIssue-4").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();

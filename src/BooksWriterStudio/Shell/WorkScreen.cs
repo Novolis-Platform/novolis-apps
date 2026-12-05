@@ -16,7 +16,6 @@ internal sealed class WorkScreen
         _shell.Surface.WorkRequested += (_, _) => _ = OpenAsync();
         _shell.Surface.Board.SignInRequested += (_, _) => _ = SignInAsync();
         _shell.Surface.Board.StartRequested += (_, _) => _ = StartAsync();
-        _shell.Surface.Board.CreateProjectRequested += (_, _) => _ = CreateProjectAsync();
         _shell.Surface.Board.ProjectRequested += (_, _) => _ = SelectProjectAsync();
         _shell.Surface.Board.CloseIssueRequested += (_, _) => _ = CloseAsync();
         _shell.Surface.Board.ReopenIssueRequested += (_, _) => _ = ReopenAsync();
@@ -34,7 +33,6 @@ internal sealed class WorkScreen
 
         var repo = _shell.Books.Location.RepoRoot;
         var remote = string.IsNullOrWhiteSpace(repo) ? null : await Task.Run(() => LibrarySelection.RemoteLabel(repo));
-        _shell.WorkItems.LibraryRoot = repo;
         try
         {
             await _shell.WorkItems.BindBookAsync(remote, book.Id, book.Title);
@@ -62,7 +60,6 @@ internal sealed class WorkScreen
         _signIn = new CancellationTokenSource();
         var repo = _shell.Books.Location.RepoRoot;
         var remote = string.IsNullOrWhiteSpace(repo) ? null : await Task.Run(() => LibrarySelection.RemoteLabel(repo));
-        _shell.WorkItems.LibraryRoot = repo;
         try
         {
             var signIn = await _shell.WorkItems.BeginSignInAsync(_signIn.Token);
@@ -95,24 +92,6 @@ internal sealed class WorkScreen
             _shell.Surface.Board.ClearDraft();
             Present();
             _shell.Feedback.Flash($"Started #{created.Id.Value} {created.Title}.");
-        }
-        catch (Exception ex)
-        {
-            _shell.Feedback.FlashError(ex.Message);
-        }
-    }
-
-    public async Task CreateProjectAsync()
-    {
-        var title = _shell.Surface.Board.DraftProjectTitle;
-        if (string.IsNullOrWhiteSpace(title))
-            return;
-        try
-        {
-            var created = await _shell.WorkItems.CreateProjectAsync(title);
-            _shell.Surface.Board.ClearProjectDraft();
-            Present();
-            _shell.Feedback.Flash($"Project {created.Title}.");
         }
         catch (Exception ex)
         {
@@ -188,6 +167,7 @@ internal sealed class WorkScreen
             Authenticated = work.IsReady,
             CanSignIn = work.CanSignIn,
             SigningIn = work.IsSigningIn,
+            UserCode = work.UserCode,
             Status = work.Status,
             Notice = work.Notice,
             Projects = work.Projects,

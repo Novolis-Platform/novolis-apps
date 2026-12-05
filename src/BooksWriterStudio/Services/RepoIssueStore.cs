@@ -111,7 +111,10 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
     {
         var project = RequireProject(request.ProjectId);
         var title = Prefix(project.Title, request.Title);
-        var payload = JsonSerializer.Serialize(new { title, body = request.Body }, JsonOptions);
+        var labels = LabelsFor(project, request.Labels);
+        if (project.MembershipLabel is { } membership)
+            await EnsureLabelAsync(membership, cancellationToken).ConfigureAwait(false);
+        var payload = JsonSerializer.Serialize(new { title, body = request.Body, labels }, JsonOptions);
         using var response = await _http.PostAsync(
             $"https://api.github.com/repos/{_owner}/{_name}/issues",
             new StringContent(payload, Encoding.UTF8, "application/json"),
@@ -131,8 +134,16 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
         return ToIssue(issue, ProjectOf(issue));
     }
 
-    public Task<WorkIssue> SetLabelsAsync(WorkIssueId id, IReadOnlyList<string> labels, CancellationToken cancellationToken = default) =>
-        GetRequiredAsync(id, cancellationToken);
+    public async Task<WorkIssue> SetLabelsAsync(WorkIssueId id, IReadOnlyList<string> labels, CancellationToken cancellationToken = default)
+    {
+        var payload = JsonSerializer.Serialize(new { labels }, JsonOptions);
+        using var response = await _http.PatchAsync(
+            IssueUri(id.Value),
+            new StringContent(payload, Encoding.UTF8, "application/json"),
+            cancellationToken).ConfigureAwait(false);
+        var issue = await ReadIssueAsync(response, cancellationToken).ConfigureAwait(false);
+        return ToIssue(issue, ProjectOf(issue));
+    }
 
     public async Task<WorkComment> AddCommentAsync(WorkIssueId id, string body, CancellationToken cancellationToken = default)
     {
@@ -200,6 +211,34 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
 
     string IssueUri(string number) =>
         $"https://api.github.com/repos/{_owner}/{_name}/issues/{number}";
+
+    async Task EnsureLabelAsync(string name, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Serialize(new { name }, JsonOptions);
+        using var response = await _http.PostAsync(
+            $"https://api.github.com/repos/{_owner}/{_name}/labels",
+            new StringContent(payload, Encoding.UTF8, "application/json"),
+            cancellationToken).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+            return;
+    }
+
+    static List<string> LabelsFor(GitHubWorkProjectRegistration project, IReadOnlyList<string> extra)
+    {
+        var labels = new List<string>();
+        if (!string.IsNullOrWhiteSpace(project.MembershipLabel))
+            labels.Add(project.MembershipLabel);
+        foreach (var label in extra)
+        {
+            if (!labels.Contains(label, StringComparer.OrdinalIgnoreCase))
+                labels.Add(label);
+        }
+
+        return labels;
+    }
+
+    static bool IsPullRequest(IssueDto issue) =>
+        issue.PullRequest is { ValueKind: JsonValueKind.Object };
 
     static bool Belongs(IssueDto issue, GitHubWorkProjectRegistration project)
     {
