@@ -102,7 +102,12 @@ internal sealed record RunOptions(
                 _loadSave);
         }
 
-        private bool TryApplyValue(string[] args, ref int i)
+        private bool TryApplyValue(string[] args, ref int i) =>
+            TryApplyRunTargetValues(args, ref i)
+            || TryApplySimulationValues(args, ref i)
+            || TryApplyCaptainValues(args, ref i);
+
+        private bool TryApplyRunTargetValues(string[] args, ref int i)
         {
             if (TryRead(args, ref i, "mode", out var value))
             {
@@ -130,7 +135,12 @@ internal sealed record RunOptions(
                 return true;
             }
 
-            if (TryRead(args, ref i, "periods", out value))
+            return false;
+        }
+
+        private bool TryApplySimulationValues(string[] args, ref int i)
+        {
+            if (TryRead(args, ref i, "periods", out var value))
             {
                 _periods = ParsePositiveInt(value, "periods");
                 return true;
@@ -154,7 +164,12 @@ internal sealed record RunOptions(
                 return true;
             }
 
-            if (TryRead(args, ref i, "player", out value))
+            return false;
+        }
+
+        private bool TryApplyCaptainValues(string[] args, ref int i)
+        {
+            if (TryRead(args, ref i, "player", out var value))
             {
                 _player = ParseOnOff(value, "--player");
                 return true;

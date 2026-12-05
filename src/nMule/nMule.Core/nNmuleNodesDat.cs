@@ -18,6 +18,22 @@ public static class NmuleNodesDat
             throw new ArgumentOutOfRangeException(nameof(maximumContacts));
 
         var offset = 0;
+        var (version, recordSize, count) = ReadNodeTableHeader(data, ref offset, maximumContacts);
+        var contacts = new List<KadContact>((int)count);
+        for (var index = 0; index < count; index++)
+        {
+            if (TryReadContact(data, ref offset, version, recordSize, out var contact))
+                contacts.Add(contact);
+        }
+
+        return contacts;
+    }
+
+    private static (uint Version, int RecordSize, uint Count) ReadNodeTableHeader(
+        ReadOnlySpan<byte> data,
+        ref int offset,
+        int maximumContacts)
+    {
         var header = ReadUInt32(data, ref offset);
         if (header != 0)
             throw new InvalidDataException("The nodes.dat header is invalid.");
@@ -35,53 +51,63 @@ public static class NmuleNodesDat
             throw new InvalidDataException("The nodes.dat contact count is too large.");
         if (count > int.MaxValue)
             throw new InvalidDataException("The nodes.dat contact count is invalid.");
+        return (version, recordSize, count);
+    }
 
-        var contacts = new List<KadContact>((int)count);
-        for (var index = 0; index < count; index++)
+    private static bool TryReadContact(
+        ReadOnlySpan<byte> data,
+        ref int offset,
+        uint version,
+        int recordSize,
+        out KadContact contact)
+    {
+        contact = null!;
+        EnsureContactBytesRemain(data, offset, version, recordSize);
+
+        var id = new KadId(data.Slice(offset, 16));
+        offset += 16;
+        var addressBytes = data.Slice(offset, 4).ToArray();
+        offset += 4;
+        var address = new IPAddress(
+        [
+            addressBytes[3],
+            addressBytes[2],
+            addressBytes[1],
+            addressBytes[0],
+        ]);
+        var udpPort = ReadUInt16(data, ref offset);
+        var tcpPort = ReadUInt16(data, ref offset);
+        var protocolVersion = data[offset++];
+
+        if (version == 2)
+            offset += 9;
+
+        if (udpPort == 0 || tcpPort == 0 || IPAddress.Any.Equals(address) || protocolVersion <= 1)
+            return false;
+
+        contact = new KadContact(
+            id,
+            new IPEndPoint(address, udpPort),
+            tcpPort,
+            protocolVersion);
+        return true;
+    }
+
+    private static void EnsureContactBytesRemain(
+        ReadOnlySpan<byte> data,
+        int offset,
+        uint version,
+        int recordSize)
+    {
+        if (version == 2)
         {
-            if (version == 2)
-            {
-                if (data.Length - offset < 34)
-                    throw new InvalidDataException("The nodes.dat contact is truncated.");
-            }
-            else if (data.Length - offset < recordSize)
-            {
+            if (data.Length - offset < 34)
                 throw new InvalidDataException("The nodes.dat contact is truncated.");
-            }
-
-            var id = new KadId(data.Slice(offset, 16));
-            offset += 16;
-            var addressBytes = data.Slice(offset, 4).ToArray();
-            offset += 4;
-            var address = new IPAddress(
-            [
-                addressBytes[3],
-                addressBytes[2],
-                addressBytes[1],
-                addressBytes[0],
-            ]);
-            var udpPort = ReadUInt16(data, ref offset);
-            var tcpPort = ReadUInt16(data, ref offset);
-            var protocolVersion = data[offset++];
-
-            if (version == 2)
-                offset += 9;
-
-            if (udpPort > 0
-                && tcpPort > 0
-                && !IPAddress.Any.Equals(address)
-                && protocolVersion > 1)
-            {
-                contacts.Add(
-                    new KadContact(
-                        id,
-                        new IPEndPoint(address, udpPort),
-                        tcpPort,
-                        protocolVersion));
-            }
+            return;
         }
 
-        return contacts;
+        if (data.Length - offset < recordSize)
+            throw new InvalidDataException("The nodes.dat contact is truncated.");
     }
 
     private static int ReadBootstrapEdition(

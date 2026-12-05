@@ -84,14 +84,94 @@ internal sealed class CaptainBridgeModel
   // Compat for older binders
   public IReadOnlyList<CaptainJobBoard.SpotCandidate> Jobs => SpotJobs;
 
-  public static CaptainBridgeModel From(CampaignRunner.LiveSession session)
+  public static CaptainBridgeModel From(CampaignRunner.LiveSession session) =>
+    Assemble(CollectAssembly(session));
+
+  private sealed record BridgeAssembly(
+    CampaignRunner.LiveSession Session,
+    EconomySimulation Sim,
+    CampaignWorld.Ids Ids,
+    int Day,
+    ShipRegistryEntry? Entry,
+    decimal Cash,
+    TransitProfile Profile,
+    string CurrentSystem,
+    string CurrentName,
+    ActiveShipment? Ship,
+    bool Underway,
+    string Voyage,
+    IReadOnlyList<BerthOffer> BerthOffers,
+    IReadOnlyList<CaptainJobBoard.SpotCandidate> Spot,
+    IReadOnlyList<CaptainJobBoard.CharterCandidate> Charters,
+    IReadOnlyList<CaptainJobBoard.MarketLot> Market,
+    decimal DockStock,
+    MeshCaptainInbox.Snapshot MeshSnap,
+    bool InFtl,
+    string HoldLine,
+    IReadOnlyList<string> ManifestLines,
+    IReadOnlyList<StarMapEdge> UnderwayRoute,
+    IReadOnlyList<StarMapPoint> MapPoints,
+    IReadOnlyList<StarMapEdge> MapEdges,
+    IReadOnlyDictionary<string, CampaignBriefingModel.HubDetail> HubDetails,
+    IReadOnlyList<FeedLine> Feed,
+    int LifeHits,
+    IReadOnlyList<ScorecardRow> ScoreRows,
+    string Decision,
+    HullFinance Finance,
+    string Standing,
+    CaptainCoach.Advice Advice,
+    IReadOnlyList<MetricRow> Registry,
+    IReadOnlyList<MetricRow> Money,
+    IReadOnlyList<MetricRow> AgentRows,
+    bool Standby,
+    bool DockedIdle,
+    string? SuggestedTravel,
+    string? TravelTarget,
+    string? ManifestOrigin,
+    bool ManifestAtDock,
+    IReadOnlyList<string> RouteIds,
+    double ShipX,
+    double ShipY,
+    bool ShipVis);
+
+  private static BridgeAssembly CollectAssembly(CampaignRunner.LiveSession session)
+  {
+    var core = CollectCoreState(session);
+    var freight = CollectFreightIntel(session, core.Sim, core.Ids, core.Profile, core.CurrentSystem);
+    var map = CollectMapState(session, core, freight.DockStock);
+    var metrics = CollectMetricsState(session, core, map.MeshSnap, map.InFtl);
+    var nav = CollectNavigationState(session, core, freight.SuggestedTravel, map.UnderwayRoute, core.Ship, map.Points);
+
+    return new BridgeAssembly(
+      session, core.Sim, core.Ids, core.Day, core.Entry, core.Cash, core.Profile, core.CurrentSystem,
+      core.CurrentName, core.Ship, core.Underway, core.Voyage,
+      freight.BerthOffers, freight.Spot, freight.Charters, freight.Market, freight.DockStock,
+      map.MeshSnap, map.InFtl, map.Hold, map.ManifestLines, map.UnderwayRoute, map.Points, map.Edges,
+      map.HubDetails, map.Feed, metrics.LifeHits, metrics.ScoreRows, metrics.Decision, metrics.Finance,
+      metrics.Standing, metrics.Advice, metrics.Registry, metrics.Money, metrics.AgentRows,
+      metrics.Standby, metrics.DockedIdle, freight.SuggestedTravel, nav.TravelTarget, nav.ManifestOrigin,
+      nav.ManifestAtDock, nav.RouteIds, nav.ShipX, nav.ShipY, nav.ShipVis);
+  }
+
+  private readonly record struct CoreBridgeState(
+    EconomySimulation Sim,
+    CampaignWorld.Ids Ids,
+    int Day,
+    ShipRegistryEntry? Entry,
+    decimal Cash,
+    TransitProfile Profile,
+    string CurrentSystem,
+    string CurrentName,
+    ActiveShipment? Ship,
+    bool Underway,
+    string Voyage);
+
+  private static CoreBridgeState CollectCoreState(CampaignRunner.LiveSession session)
   {
     var sim = session.Sim;
     var ids = session.Ids;
     if (session.Player.Enabled)
-    {
       MeshBoardUnlock.Sync(session.Player, session.Milestones);
-    }
 
     var day = sim.State.Clock.Date.DayIndex;
     var entry = ids.Registry.TryGet(ids.Carrier);
@@ -101,27 +181,144 @@ internal sealed class CaptainBridgeModel
     var profile = session.Player.DefaultProfile;
     var currentSystem = session.CurrentSystemId;
     var currentName = ids.Sites.TryGetValue(currentSystem, out var site) ? site.Hub.Name : currentSystem;
-
     var ship = sim.State.World.Shipments.FirstOrDefault(s =>
       !s.IsLegacy && s.FirmId.Equals(ids.Carrier) && s.Status == ShipmentStatus.InTransit);
     var underway = ship is not null;
     var voyage = BuildVoyageLine(ids, ship, currentName, currentSystem, day, entry);
+    return new CoreBridgeState(sim, ids, day, entry, cash, profile, currentSystem, currentName, ship, underway, voyage);
+  }
 
+  private readonly record struct MapBridgeState(
+    MeshCaptainInbox.Snapshot MeshSnap,
+    bool InFtl,
+    string Hold,
+    IReadOnlyList<string> ManifestLines,
+    IReadOnlyList<StarMapEdge> UnderwayRoute,
+    IReadOnlyList<StarMapPoint> Points,
+    IReadOnlyList<StarMapEdge> Edges,
+    IReadOnlyDictionary<string, CampaignBriefingModel.HubDetail> HubDetails,
+    IReadOnlyList<FeedLine> Feed);
+
+  private static MapBridgeState CollectMapState(
+    CampaignRunner.LiveSession session,
+    CoreBridgeState core,
+    decimal dockStock)
+  {
+    var meshSnap = MeshCaptainInbox.ForCaptain(core.Ids.Mesh);
+    var inFtl = MeshMailboxSync.IsInFtl(core.Ship);
+    var (hold, manifestLines) = BuildHoldAndManifest(session, dockStock);
+    var underwayRoute = core.Ship is null
+      ? Array.Empty<StarMapEdge>()
+      : RouteHighlight.FromShipment(core.Ids, core.Sim.State.World, core.Ship);
+    var (points, edges, hubDetails) = CaptainMapProjection.Build(core.Ids);
+    var feed = BuildFeed(session, meshSnap, inFtl);
+    return new MapBridgeState(meshSnap, inFtl, hold, manifestLines, underwayRoute, points, edges, hubDetails, feed);
+  }
+
+  private readonly record struct MetricsBridgeState(
+    int LifeHits,
+    IReadOnlyList<ScorecardRow> ScoreRows,
+    string Decision,
+    HullFinance Finance,
+    string Standing,
+    CaptainCoach.Advice Advice,
+    IReadOnlyList<MetricRow> Registry,
+    IReadOnlyList<MetricRow> Money,
+    IReadOnlyList<MetricRow> AgentRows,
+    bool Standby,
+    bool DockedIdle);
+
+  private static MetricsBridgeState CollectMetricsState(
+    CampaignRunner.LiveSession session,
+    CoreBridgeState core,
+    MeshCaptainInbox.Snapshot meshSnap,
+    bool inFtl)
+  {
+    var lifeHits = LifeMoments.Count(session.Milestones);
+    var scoreRows = LifeMoments.Score(session.Milestones)
+      .Select(s => new ScorecardRow(s.Kind, s.Hits, s.Hook))
+      .ToList();
+    var decision = session.Agents.CarrierPulse.LastDecision;
+    var finance = BuildHullFinance(core.Sim, core.Ids, core.Entry, core.Cash, core.Underway, core.Day, session);
+    var standing = core.Entry?.StandingLabel ?? "—";
+    var advice = CaptainCoach.For(session);
+    var registry = core.Ids.Registry.Entries
+      .OrderBy(e => e.RegistryName)
+      .Select(e => new MetricRow(
+        e.RegistryName,
+        e.StandingLabel,
+        $"life {e.LifeFraction * 100m:0}% · P/S/Std {e.PriorityLegs}/{e.SlowLegs}/{e.StandardLegs}"))
+      .ToList();
+    var money = BuildMoneyRows(session, core.Ids, core.Cash, standing, finance.EscrowPending, finance.RepScore, meshSnap, inFtl);
+    var agentRows = BuildAgentRows(session, decision);
+    var standby = session.Player.Opportunities?.ActiveStandbyTramp?.Equals(core.Ids.Carrier) == true;
+    var dockedIdle = !core.Underway
+                     && !core.Sim.State.World.PendingPlanShipments.Any(p => p.FirmId.Equals(core.Ids.Carrier))
+                     && !core.Sim.State.World.PendingPlanRepositions.Any(p => p.FirmId.Equals(core.Ids.Carrier));
+    return new MetricsBridgeState(
+      lifeHits, scoreRows, decision, finance, standing, advice, registry, money, agentRows, standby, dockedIdle);
+  }
+
+  private readonly record struct NavBridgeState(
+    string? TravelTarget,
+    string? ManifestOrigin,
+    bool ManifestAtDock,
+    IReadOnlyList<string> RouteIds,
+    double ShipX,
+    double ShipY,
+    bool ShipVis);
+
+  private static NavBridgeState CollectNavigationState(
+    CampaignRunner.LiveSession session,
+    CoreBridgeState core,
+    string? suggestedTravel,
+    IReadOnlyList<StarMapEdge> underwayRoute,
+    ActiveShipment? ship,
+    IReadOnlyList<StarMapPoint> points)
+  {
+    var travelTarget = ResolveTravelTarget(session, core.CurrentSystem, suggestedTravel);
+    var manifestOrigin = session.Player.Manifest.Lots.Count > 0
+      ? session.Player.Manifest.Lots[0].OriginSystemId
+      : null;
+    var manifestAtDock = string.IsNullOrEmpty(manifestOrigin)
+      || manifestOrigin.Equals(core.CurrentSystem, StringComparison.OrdinalIgnoreCase);
+    var routeIds = BuildRouteSystemIds(core.Ids, core.CurrentSystem, travelTarget, underwayRoute);
+    var (shipX, shipY, shipVis) = ShipMapPose.Compute(core.Ids, core.Sim.State.World, core.CurrentSystem, ship, points);
+    return new NavBridgeState(travelTarget, manifestOrigin, manifestAtDock, routeIds, shipX, shipY, shipVis);
+  }
+
+  private readonly record struct FreightIntel(
+    IReadOnlyList<BerthOffer> BerthOffers,
+    IReadOnlyList<CaptainJobBoard.SpotCandidate> Spot,
+    IReadOnlyList<CaptainJobBoard.CharterCandidate> Charters,
+    IReadOnlyList<CaptainJobBoard.MarketLot> Market,
+    decimal DockStock,
+    string? SuggestedTravel);
+
+  private static FreightIntel CollectFreightIntel(
+    CampaignRunner.LiveSession session,
+    EconomySimulation sim,
+    CampaignWorld.Ids ids,
+    TransitProfile profile,
+    string currentSystem)
+  {
     var spotBoard = CaptainJobBoard.ListSpot(
       sim, ids, profile, currentSystem, dockOnly: session.Player.DockBoardOnly, mesh: ids.Mesh);
-    // Live freight for coach / barren-dock rumors (Dock filter only via BerthOfferBoard).
     var live = CaptainJobBoard.ListLiveFreight(sim, ids, profile, currentSystem, take: 24);
     var suggestedTravel = live.FirstOrDefault(s => !s.AtOrigin && s.Margin > 8m)?.OriginSystemId
                           ?? live.FirstOrDefault(s => !s.AtOrigin)?.OriginSystemId;
     var (berthOffers, spot) = BerthOfferBoard.Build(
       spotBoard, live, dockBoardOnly: session.Player.DockBoardOnly);
-    // Mesh filter: never silently fill with live lots (that made Mesh≡Dock).
-
     var charters = CaptainJobBoard.ListCharters(sim, ids, session.Player, currentSystem);
     var market = CaptainJobBoard.ListMarket(sim, ids, currentSystem);
     var dockStock = CaptainJobBoard.DockStock(sim, ids, currentSystem);
-    var meshSnap = MeshCaptainInbox.ForCaptain(ids.Mesh);
-    var inFtl = MeshMailboxSync.IsInFtl(ship);
+    return new FreightIntel(berthOffers, spot, charters, market, dockStock, suggestedTravel);
+  }
+
+  private static (string HoldLine, IReadOnlyList<string> ManifestLines) BuildHoldAndManifest(
+    CampaignRunner.LiveSession session,
+    decimal dockStock)
+  {
     var manifestLines = session.Player.Manifest.Lots
       .Select(l =>
         $"{l.SkuLabel} → {l.DestSystemId} ×{l.Quantity:0} · pay {l.DestBid * l.Quantity:0} · lift {l.LiftLimit * l.Quantity:0} [{l.Profile}]")
@@ -129,128 +326,84 @@ internal sealed class CaptainBridgeModel
     var room = Math.Max(0m, CampaignWorld.HullCargoCapacity - session.Player.Manifest.Used - dockStock);
     var hold =
       $"hold manifest {session.Player.Manifest.Used:0}/{CampaignWorld.HullCargoCapacity:0} · dock stock {dockStock:0} · room {room:0}";
+    return (hold, manifestLines);
+  }
 
-    var underwayRoute = ship is null
-      ? Array.Empty<StarMapEdge>()
-      : RouteHighlight.FromShipment(ids, sim.State.World, ship);
-
-    var (points, edges, hubDetails) = CaptainMapProjection.Build(ids);
-    var feed = BuildFeed(session, meshSnap, inFtl);
-
-    var lifeHits = LifeMoments.Count(session.Milestones);
-    var scoreRows = LifeMoments.Score(session.Milestones)
-      .Select(s => new ScorecardRow(s.Kind, s.Hits, s.Hook))
-      .ToList();
-
-    var decision = session.Agents.CarrierPulse.LastDecision;
-    var finance = BuildHullFinance(sim, ids, entry, cash, underway, day, session);
-    var standing = entry?.StandingLabel ?? "—";
-    var advice = CaptainCoach.For(session);
-    var soft = advice.SoftFailEnrichment;
-
-    var registry = ids.Registry.Entries
-      .OrderBy(e => e.RegistryName)
-      .Select(e => new MetricRow(
-        e.RegistryName,
-        e.StandingLabel,
-        $"life {e.LifeFraction * 100m:0}% · P/S/Std {e.PriorityLegs}/{e.SlowLegs}/{e.StandardLegs}"))
-      .ToList();
-
-    var money = BuildMoneyRows(session, ids, cash, standing, finance.EscrowPending, finance.RepScore, meshSnap, inFtl);
-    var agentRows = BuildAgentRows(session, decision);
-
-    var standby = session.Player.Opportunities?.ActiveStandbyTramp?.Equals(ids.Carrier) == true;
-    var dockedIdle = !underway
-                     && !sim.State.World.PendingPlanShipments.Any(p => p.FirmId.Equals(ids.Carrier))
-                     && !sim.State.World.PendingPlanRepositions.Any(p => p.FirmId.Equals(ids.Carrier));
-
-    var travelTarget = ResolveTravelTarget(session, currentSystem, suggestedTravel);
-
-    var manifestOrigin = session.Player.Manifest.Lots.Count > 0
-      ? session.Player.Manifest.Lots[0].OriginSystemId
-      : null;
-    var manifestAtDock = string.IsNullOrEmpty(manifestOrigin)
-      || manifestOrigin.Equals(currentSystem, StringComparison.OrdinalIgnoreCase);
-    var routeIds = BuildRouteSystemIds(ids, currentSystem, travelTarget, underwayRoute);
-
-    var (shipX, shipY, shipVis) = ShipMapPose.Compute(ids, sim.State.World, currentSystem, ship, points);
-    var premium = finance.Premium;
-    var runwayDays = finance.RunwayDays;
-    var runwayLine = finance.RunwayLine;
-    var repScore = finance.RepScore;
-    var escrowClock = finance.EscrowClock;
-    var escrowPending = finance.EscrowPending;
-    var hull = finance.HullLine;
-
+  private static CaptainBridgeModel Assemble(BridgeAssembly a)
+  {
+    var session = a.Session;
+    var sim = a.Sim;
+    var ids = a.Ids;
+    var finance = a.Finance;
     return new CaptainBridgeModel
     {
       SubtitleLine =
-        $"{CampaignWorld.PlayerMasterLabel} · day {day} · {DurationArg.Format(session.HoursDone)}/{DurationArg.Format(session.RequestedHours)} · {session.PaceLine} · intel {(session.Player.DockBoardOnly ? "dock" : "mesh")}",
+        $"{CampaignWorld.PlayerMasterLabel} · day {a.Day} · {DurationArg.Format(session.HoursDone)}/{DurationArg.Format(session.RequestedHours)} · {session.PaceLine} · intel {(session.Player.DockBoardOnly ? "dock" : "mesh")}",
       HashLine = session.PreferMaxSpeedThroughput
         ? $"hash — · systems {ids.Bridge.Hubs.Count} · {CampaignWorld.PlayerFlavorId}"
         : $"hash {sim.State.Hash:X16} · systems {ids.Bridge.Hubs.Count} · {CampaignWorld.PlayerFlavorId}",
-      VoyageLine = voyage,
-      HoldLine = hold,
-      HullLine = hull,
-      StandingLine = standing,
-      CashLine = $"{cash:0.####}",
-      RunwayLine = runwayLine,
-      RunwayDays = runwayDays,
-      DailyPremium = premium,
-      ReputationScore = repScore,
-      EscrowClockLine = escrowClock,
-      EscrowPending = escrowPending,
-      DecisionLine = decision,
-      CoachLine = advice.CoachLine,
-      SoftFailLine = soft,
+      VoyageLine = a.Voyage,
+      HoldLine = a.HoldLine,
+      HullLine = finance.HullLine,
+      StandingLine = a.Standing,
+      CashLine = $"{a.Cash:0.####}",
+      RunwayLine = finance.RunwayLine,
+      RunwayDays = finance.RunwayDays,
+      DailyPremium = finance.Premium,
+      ReputationScore = finance.RepScore,
+      EscrowClockLine = finance.EscrowClock,
+      EscrowPending = finance.EscrowPending,
+      DecisionLine = a.Decision,
+      CoachLine = a.Advice.CoachLine,
+      SoftFailLine = a.Advice.SoftFailEnrichment,
       SurvivalLine = TrampSurvival.FormatLine(
         session.Player.LastSurvival ?? TrampSurvival.Capture(ids),
         session.Player.LastTrampMode,
         session.Player.LastTrampWon,
         session.Player.LastTrampLost,
-        day,
+        a.Day,
         ids),
-      MeshLine = inFtl
+      MeshLine = a.InFtl
         ? "mesh offline · FTL — no node link"
-        : $"mesh inbox {meshSnap.FeedInboxCount} · emergency {meshSnap.EmergencyCount} · mesh digests {meshSnap.SpotDigestCount} · push {meshSnap.MailboxPushCount}",
-      CurrentSystemId = currentSystem,
-      CurrentSystemName = currentName,
-      Underway = underway,
-      Profile = profile,
-      MapPoints = points,
-      MapEdges = edges,
-      UnderwayRoute = underwayRoute,
-      HubDetails = hubDetails,
-      Feed = feed,
-      Scorecard = scoreRows,
-      ScorecardTitle = $"Life moments {lifeHits}/{LifeMoments.Kinds.Length}",
-      SpotJobs = spot,
-      BerthOffers = berthOffers,
+        : $"mesh inbox {a.MeshSnap.FeedInboxCount} · emergency {a.MeshSnap.EmergencyCount} · mesh digests {a.MeshSnap.SpotDigestCount} · push {a.MeshSnap.MailboxPushCount}",
+      CurrentSystemId = a.CurrentSystem,
+      CurrentSystemName = a.CurrentName,
+      Underway = a.Underway,
+      Profile = a.Profile,
+      MapPoints = a.MapPoints,
+      MapEdges = a.MapEdges,
+      UnderwayRoute = a.UnderwayRoute,
+      HubDetails = a.HubDetails,
+      Feed = a.Feed,
+      Scorecard = a.ScoreRows,
+      ScorecardTitle = $"Life moments {a.LifeHits}/{LifeMoments.Kinds.Length}",
+      SpotJobs = a.Spot,
+      BerthOffers = a.BerthOffers,
       MeshBoardUnlocked = session.Player.MeshBoardUnlocked,
-      Charters = charters,
-      MarketLots = market,
-      ManifestLines = manifestLines,
+      Charters = a.Charters,
+      MarketLots = a.Market,
+      ManifestLines = a.ManifestLines,
       ManifestUsed = session.Player.Manifest.Used,
-      DockStock = dockStock,
-      RegistryRows = registry,
-      MoneyRows = money,
-      AgentRows = agentRows,
-      StandbyOffer = standby,
+      DockStock = a.DockStock,
+      RegistryRows = a.Registry,
+      MoneyRows = a.Money,
+      AgentRows = a.AgentRows,
+      StandbyOffer = a.Standby,
       SoftFail = session.Player.SoftFailRaised,
-      Day = day,
+      Day = a.Day,
       Complete = session.IsComplete,
-      DockedIdle = dockedIdle,
+      DockedIdle = a.DockedIdle,
       LastAction = session.Player.LastAction,
-      TravelTargetSystemId = !manifestAtDock && !string.IsNullOrEmpty(manifestOrigin)
-        ? manifestOrigin
-        : travelTarget,
-      SuggestedTravelSystemId = suggestedTravel,
-      RouteSystemIds = routeIds,
-      ManifestAtCurrentDock = manifestAtDock,
-      ManifestOriginSystemId = manifestOrigin,
-      ShipMapX = shipX,
-      ShipMapY = shipY,
-      ShipMapVisible = shipVis,
+      TravelTargetSystemId = !a.ManifestAtDock && !string.IsNullOrEmpty(a.ManifestOrigin)
+        ? a.ManifestOrigin
+        : a.TravelTarget,
+      SuggestedTravelSystemId = a.SuggestedTravel,
+      RouteSystemIds = a.RouteIds,
+      ManifestAtCurrentDock = a.ManifestAtDock,
+      ManifestOriginSystemId = a.ManifestOrigin,
+      ShipMapX = a.ShipX,
+      ShipMapY = a.ShipY,
+      ShipMapVisible = a.ShipVis,
       IntentStackLines = session.Player.IntentStack.FormatLines(),
       AttentionLine = SessionClock.FormatAttention(session.Player.Attention),
       SimSpeedScale = session.Player.SimSpeedScale,

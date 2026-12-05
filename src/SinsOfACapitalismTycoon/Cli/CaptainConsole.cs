@@ -16,34 +16,71 @@ internal static class CaptainConsole
 {
   public static async Task<int> RunAsync(RunOptions options)
   {
-    CampaignRunner.LiveSession session;
+    var session = await OpenSessionAsync(options).ConfigureAwait(false);
+    ConfigureAutopilot(session, options);
+    WireSessionEvents(session);
+
+    var bridge = new CaptainBridgeService(session);
+    await using var surface = AttachAgentSurface(bridge);
+    LogAgentEndpoints(surface);
+
+    var runTask = Task.Run(async () =>
+      await session.RunAsync(quiet: true, story: false).ConfigureAwait(false));
+
+    await WaitForFirstPauseAsync(session).ConfigureAwait(false);
+
+    if (IsHeadlessAiRun(session, options))
+      return await CompleteHeadlessAiAsync(session, runTask, options).ConfigureAwait(false);
+
+    var flags = new CommandRunFlags();
+    var exitCode = await ExecuteCommandsAsync(options, session, bridge, flags).ConfigureAwait(false);
+
+    exitCode = await AwaitRunTaskAsync(session, runTask, exitCode).ConfigureAwait(false);
+    if (exitCode != 0)
+      return exitCode;
+
+    if (options.Playtest)
+      return FinishPlaytest(session, options, flags);
+
+    PrintStatus(session, banner: false);
+    AnsiConsole.WriteLine();
+    SpectreHeadlessReport.Write(AnsiConsole.Console, session.ToResult());
+    return exitCode;
+  }
+
+  private static async Task<CampaignRunner.LiveSession> OpenSessionAsync(RunOptions options)
+  {
     if (!string.IsNullOrWhiteSpace(options.LoadSave))
     {
       var save = await CampaignSaveResolver.ResolveAsync(options.LoadSave).ConfigureAwait(false)
                  ?? throw new InvalidOperationException($"Save not found: {options.LoadSave}");
       Console.WriteLine($"Loading checkpoint {save.Id:N} · {save.Label} · d{save.DayIndex}");
-      session = await CampaignRunner.LiveSession.FromSaveAsync(save).ConfigureAwait(false);
-    }
-    else
-    {
-      session = new CampaignRunner.LiveSession(
-        options.Seed,
-        options.DaysHours,
-        options.Drama,
-        playerControl: true,
-        autopilot: options.Autopilot,
-        localBoard: options.Board == JobBoardScope.Dock,
-        lastTramp: options.LastTramp);
+      return await CampaignRunner.LiveSession.FromSaveAsync(save).ConfigureAwait(false);
     }
 
+    return new CampaignRunner.LiveSession(
+      options.Seed,
+      options.DaysHours,
+      options.Drama,
+      playerControl: true,
+      autopilot: options.Autopilot,
+      localBoard: options.Board == JobBoardScope.Dock,
+      lastTramp: options.LastTramp);
+  }
+
+  private static void ConfigureAutopilot(CampaignRunner.LiveSession session, RunOptions options)
+  {
     NeuralAutopilotBootstrap.ApplyIfRequested(session, options.NeuralAutopilot);
-    if (session.Player.Autopilot)
-    {
-      // Headless AI runs: never park on SoftFail / HardPause for James.
-      session.PauseMode = CaptainPauseMode.Never;
-      session.Player.Attention = DecisionAttention.RunAlways;
-    }
+    if (!session.Player.Autopilot)
+      return;
 
+    // Headless AI runs: never park on SoftFail / HardPause for James.
+    session.PauseMode = CaptainPauseMode.Never;
+    session.Player.Attention = DecisionAttention.RunAlways;
+  }
+
+  private static void WireSessionEvents(CampaignRunner.LiveSession session)
+  {
     session.AwaitingDecision += () => PrintStatus(session, banner: true);
     session.DayEnded += () =>
     {
@@ -56,9 +93,10 @@ internal static class CaptainConsole
         Console.Error.WriteLine($"… d{session.Sim.State.Clock.Date.DayIndex} {CampaignWorld.PlayerHullName}: {d}");
       }
     };
+  }
 
-    var bridge = new CaptainBridgeService(session);
-    await using var surface = AgentSurface.AttachAll(
+  private static AgentSurface? AttachAgentSurface(CaptainBridgeService bridge) =>
+    AgentSurface.AttachAll(
       bridge,
       CaptainAgentSurfaceContract.Definition,
       new AgentAttachOptions
@@ -68,85 +106,95 @@ internal static class CaptainConsole
         EnableTcp = true,
         IpcAddress = SinsSessionEndpoints.PipeName,
       });
+
+  private static void LogAgentEndpoints(AgentSurface? surface)
+  {
     if (surface?.HttpBaseUrl is { } httpUrl)
       Console.Error.WriteLine($"session HTTP {httpUrl}");
     if (surface?.TcpPort is { } tcpPort)
       Console.Error.WriteLine($"session TCP jsonl 127.0.0.1:{tcpPort}");
+  }
 
-    var runTask = Task.Run(async () =>
-      await session.RunAsync(quiet: true, story: false).ConfigureAwait(false));
-
-    var headlessAi = session.Player.Autopilot
-                     && string.IsNullOrWhiteSpace(options.Commands)
-                     && !options.Playtest;
-
+  private static async Task WaitForFirstPauseAsync(CampaignRunner.LiveSession session)
+  {
     while (!session.IsComplete && !session.IsWaitingForCaptain)
+      await Task.Delay(50).ConfigureAwait(false);
+  }
+
+  private static bool IsHeadlessAiRun(CampaignRunner.LiveSession session, RunOptions options) =>
+    session.Player.Autopilot
+    && string.IsNullOrWhiteSpace(options.Commands)
+    && !options.Playtest;
+
+  private static async Task<int> CompleteHeadlessAiAsync(
+    CampaignRunner.LiveSession session,
+    Task runTask,
+    RunOptions options)
+  {
+    while (!session.IsComplete)
     {
+      if (session.IsWaitingForCaptain)
+        session.Continue();
       await Task.Delay(50).ConfigureAwait(false);
     }
 
-    // Autopilot horizon: do not drop into interactive calypso> — wait out the run and report.
-    if (headlessAi)
+    try
     {
-      while (!session.IsComplete)
-      {
-        if (session.IsWaitingForCaptain)
-        {
-          session.Continue();
-        }
-
-        await Task.Delay(50).ConfigureAwait(false);
-      }
-
-      try
-      {
-        await runTask.ConfigureAwait(false);
-      }
-      catch (Exception ex)
-      {
-        Console.Error.WriteLine($"RUN FAILED: {ex}");
-        return 1;
-      }
-
-      PrintStatus(session, banner: true);
-      var cash = session.Sim.State.World.Ledgers.TryGetValue(session.Ids.Carrier, out var led)
-        ? led.Cash.Amount
-        : 0m;
-      var operable = session.Ids.Registry.CanOperate(session.Ids.Carrier);
-      var day = session.Sim.State.Clock.Date.DayIndex;
-      var ok = operable && cash >= 500m && day >= Math.Max(1, (int)(options.DaysHours / 24) - 2);
-      var line = ok
-        ? $"AI HORIZON PASS — d{day} cash {cash:0} operable"
-        : $"AI HORIZON FAIL — d{day} cash {cash:0} operable={operable}";
-      Console.WriteLine();
-      Console.WriteLine(line);
-      Console.Error.WriteLine(line);
-      return ok ? 0 : 1;
+      await runTask.ConfigureAwait(false);
+    }
+    catch (Exception ex)
+    {
+      Console.Error.WriteLine($"RUN FAILED: {ex}");
+      return 1;
     }
 
-    IEnumerable<string> commandSource = options.Playtest
+    PrintStatus(session, banner: true);
+    var cash = session.Sim.State.World.Ledgers.TryGetValue(session.Ids.Carrier, out var led)
+      ? led.Cash.Amount
+      : 0m;
+    var operable = session.Ids.Registry.CanOperate(session.Ids.Carrier);
+    var day = session.Sim.State.Clock.Date.DayIndex;
+    var ok = operable && cash >= 500m && day >= Math.Max(1, (int)(options.DaysHours / 24) - 2);
+    var line = ok
+      ? $"AI HORIZON PASS — d{day} cash {cash:0} operable"
+      : $"AI HORIZON FAIL — d{day} cash {cash:0} operable={operable}";
+    Console.WriteLine();
+    Console.WriteLine(line);
+    Console.Error.WriteLine(line);
+    return ok ? 0 : 1;
+  }
+
+  private sealed class CommandRunFlags
+  {
+    public bool Hauled;
+    public bool Traveled;
+    public bool RemoteReject;
+    public int ExitCode;
+  }
+
+  private static IEnumerable<string> ResolveCommandSource(RunOptions options) =>
+    options.Playtest
       ? (options.LastTramp ? LastTrampPlaytestScript() : PlaytestScript())
       : !string.IsNullOrWhiteSpace(options.Commands)
         ? options.Commands.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         : ReadInteractive();
 
-    var hauled = false;
-    var traveled = false;
-    var remoteReject = false;
-    var exitCode = 0;
-
-    foreach (var raw in commandSource)
+  private static async Task<int> ExecuteCommandsAsync(
+    RunOptions options,
+    CampaignRunner.LiveSession session,
+    CaptainBridgeService bridge,
+    CommandRunFlags flags)
+  {
+    foreach (var raw in ResolveCommandSource(options))
     {
       if (session.IsComplete) break;
       var line = raw.Trim();
       if (line.Length == 0 || line.StartsWith('#')) continue;
 
       if (!IsFreeCommand(line) && !session.IsWaitingForCaptain && !session.IsComplete)
-      {
         await WaitPause(session).ConfigureAwait(false);
-      }
 
-      var result = Handle(line, session, bridge, ref hauled, ref traveled, ref remoteReject);
+      var result = Handle(line, session, bridge, ref flags.Hauled, ref flags.Traveled, ref flags.RemoteReject);
       if (result == HandleResult.Quit)
       {
         session.ResumeToHorizon();
@@ -155,39 +203,16 @@ internal static class CaptainConsole
 
       if (result == HandleResult.Fail)
       {
-        exitCode = 1;
+        flags.ExitCode = 1;
         session.ResumeToHorizon();
         break;
       }
 
       if (result == HandleResult.WaitBerth)
       {
-        var guard = 0;
-        while (!session.IsComplete && guard++ < 48)
+        flags.ExitCode = await WaitForDockSpotAsync(session).ConfigureAwait(false);
+        if (flags.ExitCode != 0)
         {
-          session.Player.DockBoardOnly = false;
-          if (session.ListJobs().Any(j => j.AtOrigin)
-              || CaptainJobBoard.ListLiveFreight(
-                   session.Sim, session.Ids, session.Player.DefaultProfile, session.CurrentSystemId)
-                 .Any(j => j.AtOrigin))
-          {
-            Console.WriteLine($"AT-DOCK spot ready @ {session.CurrentSystemId}");
-            break;
-          }
-
-          Console.WriteLine(
-            $"… waiting dock ({session.CurrentSystemId}) · {session.Agents.CarrierPulse.LastDecision}");
-          session.Continue();
-          await WaitPause(session).ConfigureAwait(false);
-        }
-
-        if (!session.ListJobs().Any(j => j.AtOrigin)
-            && !CaptainJobBoard.ListLiveFreight(
-                  session.Sim, session.Ids, session.Player.DefaultProfile, session.CurrentSystemId)
-                .Any(j => j.AtOrigin))
-        {
-          Console.WriteLine("Timed out waiting for AT-DOCK spot");
-          exitCode = 1;
           session.ResumeToHorizon();
           break;
         }
@@ -196,11 +221,50 @@ internal static class CaptainConsole
       }
 
       if (result == HandleResult.Advanced)
-      {
         await WaitPause(session).ConfigureAwait(false);
-      }
     }
 
+    return flags.ExitCode;
+  }
+
+  private static bool HasAtDockSpot(CampaignRunner.LiveSession session) =>
+    session.ListJobs().Any(j => j.AtOrigin)
+    || CaptainJobBoard.ListLiveFreight(
+         session.Sim, session.Ids, session.Player.DefaultProfile, session.CurrentSystemId)
+       .Any(j => j.AtOrigin);
+
+  private static async Task<int> WaitForDockSpotAsync(CampaignRunner.LiveSession session)
+  {
+    var guard = 0;
+    while (!session.IsComplete && guard++ < 48)
+    {
+      session.Player.DockBoardOnly = false;
+      if (HasAtDockSpot(session))
+      {
+        Console.WriteLine($"AT-DOCK spot ready @ {session.CurrentSystemId}");
+        return 0;
+      }
+
+      Console.WriteLine(
+        $"… waiting dock ({session.CurrentSystemId}) · {session.Agents.CarrierPulse.LastDecision}");
+      session.Continue();
+      await WaitPause(session).ConfigureAwait(false);
+    }
+
+    if (!HasAtDockSpot(session))
+    {
+      Console.WriteLine("Timed out waiting for AT-DOCK spot");
+      return 1;
+    }
+
+    return 0;
+  }
+
+  private static async Task<int> AwaitRunTaskAsync(
+    CampaignRunner.LiveSession session,
+    Task runTask,
+    int exitCode)
+  {
     if (!runTask.IsCompleted) session.ResumeToHorizon();
     try
     {
@@ -214,48 +278,44 @@ internal static class CaptainConsole
       return 1;
     }
 
-    if (options.Playtest)
-    {
-      if (options.LastTramp)
-      {
-        var r = session.ToResult();
-        var okLt = r.LastTrampWon && !r.LastTrampLost;
-        var lineLt = okLt
-          ? $"PLAYTEST LAST-TRAMP PASS — operable={r.Survival?.OperableCount} won={r.LastTrampWon}"
-          : $"PLAYTEST LAST-TRAMP FAIL — operable={r.Survival?.OperableCount} won={r.LastTrampWon} lost={r.LastTrampLost} calypso={r.Survival?.CalypsoOperable}";
-        Console.WriteLine();
-        Console.WriteLine(lineLt);
-        Console.Error.WriteLine(lineLt);
-        Console.Out.Flush();
-        Console.Error.Flush();
-        return okLt ? 0 : 1;
-      }
+    return exitCode;
+  }
 
-      var legs = session.Biographies.ForFirm(session.Ids.Carrier).Any()
-                 || session.Sim.State.World.TransportStats.TransitSampleCount > 0
-                 || session.Milestones.Entries.Any(m =>
-                   m.Detail.Contains("Calypso", StringComparison.OrdinalIgnoreCase)
-                   && m.Kind is "escrow" or "known-responsive");
-      var liveFreight = CaptainJobBoard.ListLiveFreight(
-        session.Sim, session.Ids, session.Player.DefaultProfile, session.CurrentSystemId, take: 32);
-      var market = session.ListMarket();
-      var charters = session.ListCharters();
-      var ok = traveled && hauled && remoteReject && legs;
-      var line = ok
-        ? $"PLAYTEST PASS — travel={traveled} haul={hauled} remote-reject={remoteReject}"
-        : $"PLAYTEST FAIL — travel={traveled} haul={hauled} remote-reject={remoteReject} legs={legs}";
+  private static int FinishPlaytest(
+    CampaignRunner.LiveSession session,
+    RunOptions options,
+    CommandRunFlags flags)
+  {
+    if (options.LastTramp)
+    {
+      var r = session.ToResult();
+      var okLt = r.LastTrampWon && !r.LastTrampLost;
+      var lineLt = okLt
+        ? $"PLAYTEST LAST-TRAMP PASS — operable={r.Survival?.OperableCount} won={r.LastTrampWon}"
+        : $"PLAYTEST LAST-TRAMP FAIL — operable={r.Survival?.OperableCount} won={r.LastTrampWon} lost={r.LastTrampLost} calypso={r.Survival?.CalypsoOperable}";
       Console.WriteLine();
-      Console.WriteLine(line);
-      Console.Error.WriteLine(line);
+      Console.WriteLine(lineLt);
+      Console.Error.WriteLine(lineLt);
       Console.Out.Flush();
       Console.Error.Flush();
-      return ok ? 0 : 1;
+      return okLt ? 0 : 1;
     }
 
-    PrintStatus(session, banner: false);
-    AnsiConsole.WriteLine();
-    SpectreHeadlessReport.Write(AnsiConsole.Console, session.ToResult());
-    return exitCode;
+    var legs = session.Biographies.ForFirm(session.Ids.Carrier).Any()
+               || session.Sim.State.World.TransportStats.TransitSampleCount > 0
+               || session.Milestones.Entries.Any(m =>
+                 m.Detail.Contains("Calypso", StringComparison.OrdinalIgnoreCase)
+                 && m.Kind is "escrow" or "known-responsive");
+    var ok = flags.Traveled && flags.Hauled && flags.RemoteReject && legs;
+    var line = ok
+      ? $"PLAYTEST PASS — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject}"
+      : $"PLAYTEST FAIL — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject} legs={legs}";
+    Console.WriteLine();
+    Console.WriteLine(line);
+    Console.Error.WriteLine(line);
+    Console.Out.Flush();
+    Console.Error.Flush();
+    return ok ? 0 : 1;
   }
 
   private static async Task WaitPause(CampaignRunner.LiveSession session)

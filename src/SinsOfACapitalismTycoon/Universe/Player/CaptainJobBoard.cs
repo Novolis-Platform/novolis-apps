@@ -314,168 +314,16 @@ internal static class CaptainJobBoard
     int take,
     SpotLane lane = SpotLane.All)
   {
-    var world = sim.State.World;
-    var wage = world.Policy.WageRatePerHour;
-    var fuelCost = world.TransportFuelUnitCost;
-    var siteByLoc = ids.Sites.Values.ToDictionary(s => s.Hub.LocationId);
-    var freight = lane switch
-    {
-      SpotLane.Freight => new[] { ids.Ore, ids.Parts },
-      SpotLane.Goods => new[] { ids.Goods },
-      _ => new[] { ids.Ore, ids.Parts, ids.Goods },
-    };
-    var sells = new Dictionary<ProductId, List<HubOrder>>();
-    var buys = new Dictionary<ProductId, List<HubOrder>>();
-
-    // Snapshot: HubOrders mutates on the sim thread while the UI refreshes on the UI thread.
-    foreach (var o in SnapshotHubOrders(world))
-    {
-      if (o.IsFilled || o.FirmId.Equals(ids.Carrier) || !freight.Any(p => p.Equals(o.ProductId)))
-      {
-        continue;
-      }
-
-      if (o.Side == HubOrderSide.Sell)
-      {
-        if (!sells.TryGetValue(o.ProductId, out var list))
-        {
-          list = [];
-          sells[o.ProductId] = list;
-        }
-
-        list.Add(o);
-      }
-      else
-      {
-        if (!buys.TryGetValue(o.ProductId, out var list))
-        {
-          list = [];
-          buys[o.ProductId] = list;
-        }
-
-        list.Add(o);
-      }
-    }
-
-    TransportHubId? currentHubId = null;
-    if (ids.Sites.TryGetValue(currentSystemId, out var here))
-    {
-      currentHubId = here.Hub.HubId;
-    }
-
-    var cash = world.Ledgers.TryGetValue(ids.Carrier, out var carrierLed)
-      ? carrierLed.Cash.Amount
-      : 0m;
-    var calypso = ids.Registry.TryGet(ids.Carrier);
-    var premium = calypso is null ? 0m : ids.Registry.QuotePremiumDue(calypso);
-    var cashGate = premium > 0m && cash < premium * 2m + (calypso?.PremiumPayable ?? 0m);
-
+    var ctx = CreateSpotBuildContext(sim, ids, currentSystemId, lane);
     var jobs = new List<SpotCandidate>();
-    foreach (var (product, rawSells) in sells)
+    foreach (var (product, rawSells) in ctx.Sells)
     {
-      if (!buys.TryGetValue(product, out var rawBuys))
-      {
+      if (!ctx.Buys.TryGetValue(product, out var rawBuys))
         continue;
-      }
 
-      foreach (var sell in rawSells.OrderBy(s => s.LimitPrice.Amount).Take(24))
-      {
-        if (!siteByLoc.TryGetValue(sell.LocationId, out var origin))
-        {
-          continue;
-        }
-
-        if (allowOrigins is not null && !allowOrigins.Contains(origin.Hub.SystemId))
-        {
-          continue;
-        }
-
-        foreach (var buy in rawBuys.OrderByDescending(b => b.LimitPrice.Amount).Take(16))
-        {
-          if (buy.LocationId.Equals(sell.LocationId)
-              || buy.LimitPrice.Amount < sell.LimitPrice.Amount
-              || !siteByLoc.TryGetValue(buy.LocationId, out var dest))
-          {
-            continue;
-          }
-
-          var qty = Math.Min(
-            Math.Min(sell.Remaining.Value, buy.Remaining.Value),
-            CampaignWorld.HullCargoCapacity);
-          if (qty < 2m)
-          {
-            continue;
-          }
-
-          var haulProfile = profile;
-          if (product.Equals(ids.Ore))
-          {
-            haulProfile = TransitProfile.SlowEconomic;
-          }
-          else if (profile == TransitProfile.StandardCommercial)
-          {
-            haulProfile = TransitChooser.ForTramp(product, ids);
-          }
-
-          if (!ItineraryPlanner.TryPlan(
-                origin.Hub.HubId, dest.Hub.HubId,
-                ids.Hull.CargoCapacity, ids.Hull, world.Corridors, out var itinerary, haulProfile))
-          {
-            continue;
-          }
-
-          if (JumpBandGate.ShouldRefuse(
-                world, ids, ids.Reputation, ids.Escrow, ids.Carrier, product,
-                origin.Hub.HubId, dest.Hub.HubId, haulProfile))
-          {
-            continue;
-          }
-
-          var est = HaulCostEstimator.Estimate(
-            itinerary, world.Corridors, ids.Hull, wage, fuelCost, haulProfile);
-          var lift = Math.Min(buy.LimitPrice.Amount, sell.LimitPrice.Amount * 1.12m);
-          var margin = qty * buy.LimitPrice.Amount - qty * lift - est.TotalVariableCost.Amount;
-          var sku = CampaignWorld.SkuLabel(product, ids);
-          var atOrigin = currentHubId is { } ch && origin.Hub.HubId.Equals(ch);
-          var distHint = atOrigin
-            ? "AT DOCK"
-            : $"{EstimateLyHint(ids, currentSystemId, origin.Hub.SystemId)} · steam risk";
-          if (cashGate)
-          {
-            distHint += " · cash gate";
-          }
-
-          var summary =
-            $"pay {qty * buy.LimitPrice.Amount:0} · lift {qty * lift:0} · Δ{margin:0.#} haul {est.TotalVariableCost.Amount:0} [{haulProfile}]";
-          if (cashGate)
-          {
-            summary += " · cash gate";
-          }
-
-          if (!atOrigin)
-          {
-            summary += " · steam risk";
-          }
-
-          jobs.Add(new SpotCandidate(
-            $"{sku} {origin.Hub.Name}→{dest.Hub.Name}",
-            origin.Hub.SystemId,
-            dest.Hub.SystemId,
-            origin.Hub.Name,
-            dest.Hub.Name,
-            sku,
-            qty,
-            lift,
-            buy.LimitPrice.Amount,
-            margin,
-            haulProfile,
-            summary,
-            atOrigin,
-            distHint,
-            SpotJobKeys.ForOffer(
-              origin.Hub.SystemId, dest.Hub.SystemId, sku, qty, lift, buy.LimitPrice.Amount)));
-        }
-      }
+      AppendSpotJobsForProduct(
+        jobs, product, rawSells, rawBuys, ids, profile, currentSystemId,
+        allowOrigins, ctx.SiteByLoc, ctx.CurrentHubId, ctx.World, ctx.Wage, ctx.FuelCost, ctx.CashGate);
     }
 
     return jobs
@@ -483,6 +331,254 @@ internal static class CaptainJobBoard
       .ThenByDescending(j => j.Margin)
       .Take(take)
       .ToList();
+  }
+
+  private readonly record struct SpotBuildContext(
+    EconomyWorld World,
+    Money Wage,
+    Money FuelCost,
+    Dictionary<InventoryLocationId, CampaignWorld.Site> SiteByLoc,
+    Dictionary<ProductId, List<HubOrder>> Sells,
+    Dictionary<ProductId, List<HubOrder>> Buys,
+    TransportHubId? CurrentHubId,
+    bool CashGate);
+
+  private static SpotBuildContext CreateSpotBuildContext(
+    EconomySimulation sim,
+    CampaignWorld.Ids ids,
+    string currentSystemId,
+    SpotLane lane)
+  {
+    var world = sim.State.World;
+    var freight = lane switch
+    {
+      SpotLane.Freight => new[] { ids.Ore, ids.Parts },
+      SpotLane.Goods => new[] { ids.Goods },
+      _ => new[] { ids.Ore, ids.Parts, ids.Goods },
+    };
+    var (sells, buys) = IndexFreightHubOrders(world, ids, freight);
+    TransportHubId? currentHubId = null;
+    if (ids.Sites.TryGetValue(currentSystemId, out var here))
+      currentHubId = here.Hub.HubId;
+
+    var cash = world.Ledgers.TryGetValue(ids.Carrier, out var carrierLed)
+      ? carrierLed.Cash.Amount
+      : 0m;
+    var calypso = ids.Registry.TryGet(ids.Carrier);
+    var premium = calypso is null ? 0m : ids.Registry.QuotePremiumDue(calypso);
+    var cashGate = premium > 0m && cash < premium * 2m + (calypso?.PremiumPayable ?? 0m);
+    return new SpotBuildContext(
+      world,
+      world.Policy.WageRatePerHour,
+      world.TransportFuelUnitCost,
+      ids.Sites.Values.ToDictionary(s => s.Hub.LocationId),
+      sells,
+      buys,
+      currentHubId,
+      cashGate);
+  }
+
+  private static (
+    Dictionary<ProductId, List<HubOrder>> Sells,
+    Dictionary<ProductId, List<HubOrder>> Buys)
+    IndexFreightHubOrders(EconomyWorld world, CampaignWorld.Ids ids, ProductId[] freight)
+  {
+    var sells = new Dictionary<ProductId, List<HubOrder>>();
+    var buys = new Dictionary<ProductId, List<HubOrder>>();
+    foreach (var o in SnapshotHubOrders(world))
+    {
+      if (o.IsFilled || o.FirmId.Equals(ids.Carrier) || !freight.Any(p => p.Equals(o.ProductId)))
+        continue;
+
+      var map = o.Side == HubOrderSide.Sell ? sells : buys;
+      if (!map.TryGetValue(o.ProductId, out var list))
+      {
+        list = [];
+        map[o.ProductId] = list;
+      }
+
+      list.Add(o);
+    }
+
+    return (sells, buys);
+  }
+
+  private static void AppendSpotJobsForProduct(
+    List<SpotCandidate> jobs,
+    ProductId product,
+    List<HubOrder> rawSells,
+    List<HubOrder> rawBuys,
+    CampaignWorld.Ids ids,
+    TransitProfile profile,
+    string currentSystemId,
+    HashSet<string>? allowOrigins,
+    Dictionary<InventoryLocationId, CampaignWorld.Site> siteByLoc,
+    TransportHubId? currentHubId,
+    EconomyWorld world,
+    Money wage,
+    Money fuelCost,
+    bool cashGate)
+  {
+    foreach (var sell in rawSells.OrderBy(s => s.LimitPrice.Amount).Take(24))
+    {
+      if (!siteByLoc.TryGetValue(sell.LocationId, out var origin))
+        continue;
+
+      if (allowOrigins is not null && !allowOrigins.Contains(origin.Hub.SystemId))
+        continue;
+
+      foreach (var buy in rawBuys.OrderByDescending(b => b.LimitPrice.Amount).Take(16))
+      {
+        if (buy.LocationId.Equals(sell.LocationId)
+            || buy.LimitPrice.Amount < sell.LimitPrice.Amount
+            || !siteByLoc.TryGetValue(buy.LocationId, out var dest))
+        {
+          continue;
+        }
+
+        if (!TryCreateSpotCandidate(
+              product, sell, buy, origin, dest, ids, profile, currentSystemId,
+              currentHubId, world, wage, fuelCost, cashGate, out var candidate))
+        {
+          continue;
+        }
+
+        jobs.Add(candidate);
+      }
+    }
+  }
+
+  private static bool TryCreateSpotCandidate(
+    ProductId product,
+    HubOrder sell,
+    HubOrder buy,
+    CampaignWorld.Site origin,
+    CampaignWorld.Site dest,
+    CampaignWorld.Ids ids,
+    TransitProfile profile,
+    string currentSystemId,
+    TransportHubId? currentHubId,
+    EconomyWorld world,
+    Money wage,
+    Money fuelCost,
+    bool cashGate,
+    out SpotCandidate candidate)
+  {
+    candidate = null!;
+    if (!TryComputeSpotHaul(
+          product, sell, buy, origin, dest, ids, profile, world, wage, fuelCost,
+          out var haulProfile, out var qty, out var lift, out var margin, out var haulCost))
+      return false;
+    var sku = CampaignWorld.SkuLabel(product, ids);
+    var atOrigin = currentHubId is { } ch && origin.Hub.HubId.Equals(ch);
+    var (distHint, summary) = FormatSpotPresentation(
+      ids, currentSystemId, origin.Hub.SystemId, qty, lift, buy.LimitPrice.Amount, margin,
+      haulCost, haulProfile, atOrigin, cashGate);
+
+    candidate = new SpotCandidate(
+      $"{sku} {origin.Hub.Name}→{dest.Hub.Name}",
+      origin.Hub.SystemId,
+      dest.Hub.SystemId,
+      origin.Hub.Name,
+      dest.Hub.Name,
+      sku,
+      qty,
+      lift,
+      buy.LimitPrice.Amount,
+      margin,
+      haulProfile,
+      summary,
+      atOrigin,
+      distHint,
+      SpotJobKeys.ForOffer(
+        origin.Hub.SystemId, dest.Hub.SystemId, sku, qty, lift, buy.LimitPrice.Amount));
+    return true;
+  }
+
+  private static bool TryComputeSpotHaul(
+    ProductId product,
+    HubOrder sell,
+    HubOrder buy,
+    CampaignWorld.Site origin,
+    CampaignWorld.Site dest,
+    CampaignWorld.Ids ids,
+    TransitProfile profile,
+    EconomyWorld world,
+    Money wage,
+    Money fuelCost,
+    out TransitProfile haulProfile,
+    out decimal qty,
+    out decimal lift,
+    out decimal margin,
+    out decimal haulCost)
+  {
+    haulProfile = profile;
+    qty = 0m;
+    lift = 0m;
+    margin = 0m;
+    haulCost = 0m;
+
+    qty = Math.Min(Math.Min(sell.Remaining.Value, buy.Remaining.Value), CampaignWorld.HullCargoCapacity);
+    if (qty < 2m)
+      return false;
+
+    haulProfile = ResolveSpotHaulProfile(product, profile, ids);
+    if (!ItineraryPlanner.TryPlan(
+          origin.Hub.HubId, dest.Hub.HubId,
+          ids.Hull.CargoCapacity, ids.Hull, world.Corridors, out var itinerary, haulProfile))
+      return false;
+
+    if (JumpBandGate.ShouldRefuse(
+          world, ids, ids.Reputation, ids.Escrow, ids.Carrier, product,
+          origin.Hub.HubId, dest.Hub.HubId, haulProfile))
+      return false;
+
+    var est = HaulCostEstimator.Estimate(
+      itinerary, world.Corridors, ids.Hull, wage, fuelCost, haulProfile);
+    lift = Math.Min(buy.LimitPrice.Amount, sell.LimitPrice.Amount * 1.12m);
+    haulCost = est.TotalVariableCost.Amount;
+    margin = qty * buy.LimitPrice.Amount - qty * lift - haulCost;
+    return true;
+  }
+
+  private static TransitProfile ResolveSpotHaulProfile(
+    ProductId product,
+    TransitProfile profile,
+    CampaignWorld.Ids ids)
+  {
+    if (product.Equals(ids.Ore))
+      return TransitProfile.SlowEconomic;
+    if (profile == TransitProfile.StandardCommercial)
+      return TransitChooser.ForTramp(product, ids);
+    return profile;
+  }
+
+  private static (string DistHint, string Summary) FormatSpotPresentation(
+    CampaignWorld.Ids ids,
+    string currentSystemId,
+    string originSystemId,
+    decimal qty,
+    decimal lift,
+    decimal destBid,
+    decimal margin,
+    decimal haulCost,
+    TransitProfile haulProfile,
+    bool atOrigin,
+    bool cashGate)
+  {
+    var distHint = atOrigin
+      ? "AT DOCK"
+      : $"{EstimateLyHint(ids, currentSystemId, originSystemId)} · steam risk";
+    if (cashGate)
+      distHint += " · cash gate";
+
+    var summary =
+      $"pay {qty * destBid:0} · lift {qty * lift:0} · Δ{margin:0.#} haul {haulCost:0} [{haulProfile}]";
+    if (cashGate)
+      summary += " · cash gate";
+    if (!atOrigin)
+      summary += " · steam risk";
+    return (distHint, summary);
   }
 
   private static string EstimateLyHint(CampaignWorld.Ids ids, string fromSystem, string toSystem)
