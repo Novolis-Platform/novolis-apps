@@ -25,6 +25,13 @@ after**. Enter the new chapter name and confirm to open it. Studio numbers
 the book’s main chapters from 1 in the resulting order; the introductory
 front matter and appendices keep their filenames.
 
+**Work** lists GitHub issues for the open book when the library remote is a
+GitHub repository and you are signed in. Starting an item keeps it active.
+**Push changes** links that item in the commit. Check **Close the work item
+after a successful push** only when the push should close it. A failed push
+leaves the item open. The book’s membership label is `novel:{bookId}`, the
+same label Books Mobile uses.
+
 Local multi-repo iteration: open `d:\novolis\Novolis.Platform.slnx` (ProjectReference mode). Released builds restore **nuget.org + GitHub Packages** only.
 
 Speech uses the same `Novolis.Avalonia.Speech` front as Read Aloud (`SpeechFront` + Windows secure store + optional Azure MP3). The studio launches without Azure. Speak / audiobook generation needs a saved Speech connection — the same store Read Aloud uses, or a one-time import from `NOVOLIS_AZURE_SPEECH_ENDPOINT` and `NOVOLIS_AZURE_SPEECH_KEY`.
@@ -39,6 +46,8 @@ dotnet test d:\novolis\novolis-apps\tests\BooksWriterStudio.Unit\BooksWriterStud
 |-------|----------------|
 | `Novolis.Avalonia.Markdown` | Shared source editor, Markdown preview and zoom controls |
 | `Novolis.Avalonia.Controls` / Studio / GraphicalProfile | Dialogs, window chrome, status feedback and theme |
+| `Novolis.Avalonia.Work` | Work list, start field, and the close-after-push choice |
+| `Novolis.Work.GitHub` | GitHub issues for the book and commit-message linking |
 | `Novolis.Manuscript*` | Catalog, vocabulary validation, chapter resequencing, metrics and print layout |
 | App host | DI composition, the current writer session, and UI commands for the active view |
 

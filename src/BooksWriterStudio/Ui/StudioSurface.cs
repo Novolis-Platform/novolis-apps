@@ -7,6 +7,7 @@ using Avalonia.Media;
 using BooksWriterStudio.Services;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Markdown;
+using Novolis.Avalonia.Work;
 
 namespace BooksWriterStudio.Ui;
 
@@ -37,6 +38,8 @@ internal sealed class StudioSurface : UserControl
     public bool HighlightCurrentLine { get; private set; }
     public string? ActiveMenu { get; set; }
     public string PushDraft => _pushDraft;
+    public WorkBoard Board { get; } = new();
+    public WorkCommitBar CommitBar { get; } = new();
 
     public void RestoreEditorView(bool showLineNumbers, bool highlightCurrentLine)
     {
@@ -77,6 +80,7 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? OpenPacketRequested;
     public event EventHandler? PushRequested;
     public event EventHandler? PushCommitRequested;
+    public event EventHandler? WorkRequested;
     public event EventHandler? DismissOverlayRequested;
     public event EventHandler? ChapterListViewChanged;
     public event EventHandler? EditorViewChanged;
@@ -632,6 +636,7 @@ internal sealed class StudioSurface : UserControl
         bar.Children.Add(MenuItem("Check", false, (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Index", ActiveMenu == "Index", (_, _) => IndexRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Send", false, (_, _) => SendRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Work", ActiveMenu == "Work", (_, _) => WorkRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Library", ActiveMenu == "Library", (_, _) => LibraryRequested?.Invoke(this, EventArgs.Empty)));
         return new Border
         {
@@ -677,6 +682,11 @@ internal sealed class StudioSurface : UserControl
     {
         if (model.PushOpen)
             return Dialog("Push changes", PushBody(model));
+        if (model.WorkOpen)
+        {
+            Detach(Board);
+            return Dialog("Work", Board);
+        }
         if (model.SendOpen && model.Packet is not null)
             return Dialog("Send", PacketBody(model.Packet));
         if (model.CheckOpen || model.MarginOpen)
@@ -687,6 +697,7 @@ internal sealed class StudioSurface : UserControl
     Control PushBody(PagePresentation model)
     {
         _pushDraft = model.PushMessage;
+        Detach(CommitBar);
         if (model.PushDone)
         {
             return new StackPanel
@@ -702,19 +713,15 @@ internal sealed class StudioSurface : UserControl
 
         var message = new TextBox { Text = model.PushMessage, MinWidth = 360 };
         message.TextChanged += (_, _) => _pushDraft = message.Text ?? string.Empty;
-        return new StackPanel
-        {
-            Spacing = 8,
-            Children =
-            {
-                Muted("Book"),
-                Title(model.PushBook),
-                Muted("Commit message"),
-                message,
-                Muted("One commit for this book, then push to origin."),
-                Primary("Commit and push", (_, _) => PushCommitRequested?.Invoke(this, EventArgs.Empty)),
-            },
-        };
+        var stack = new StackPanel { Spacing = 8 };
+        stack.Children.Add(Muted("Book"));
+        stack.Children.Add(Title(model.PushBook));
+        stack.Children.Add(Muted("Commit message"));
+        stack.Children.Add(message);
+        stack.Children.Add(CommitBar);
+        stack.Children.Add(Muted("One commit for this book, then push to origin."));
+        stack.Children.Add(Primary("Commit and push", (_, _) => PushCommitRequested?.Invoke(this, EventArgs.Empty)));
+        return stack;
     }
 
     static Control CheckBody(PagePresentation model)

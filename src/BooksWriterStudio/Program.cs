@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Avalonia;
 using BooksWriterStudio.Services;
+using BooksWriterStudio.Shell;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -66,6 +67,7 @@ internal static class Program
         services.AddTransient<BookContent>();
         services.AddSingleton<GitRepositoryService>();
         services.AddSingleton<BookChanges>();
+        services.AddSingleton<BookWork>();
         services.TryAddSingleton<IVoiceService, StudioDeviceVoice>();
         if (!OperatingSystem.IsWindows())
             services.TryAddSingleton<ISecureTokenStore, SessionSpeechStore>();
@@ -74,6 +76,7 @@ internal static class Program
         services.AddSingleton<IAudioPlayer, NaudioMp3Player>();
         services.AddSingleton<SpeechPreview>();
         services.AddSingleton<WriterSpeech>();
+        services.AddTransient<WriterShell>();
         services.AddTransient<MainWindow>();
     }
 

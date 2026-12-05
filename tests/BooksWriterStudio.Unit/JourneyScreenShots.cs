@@ -81,6 +81,7 @@ public sealed class JourneyScreenShots
             throw new InvalidOperationException("Chapter PDF raster produced no pages.");
         PdfViewerChecks.Verify(pages, sent);
         ChapterMenuChecks.Verify();
+        WorkBoardChecks.Verify();
 
         var editor = new MarkdownSourceEditor
         {

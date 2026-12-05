@@ -28,6 +28,7 @@ public sealed class CompositionRootTests
         await Assert.That(provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(MainWindow))).IsTrue();
         await Assert.That(provider.GetRequiredService<WriterLibrary>().StartupFolder).IsEqualTo(Path.GetTempPath());
         await Assert.That(provider.GetRequiredService<ChapterInsertionService>()).IsNotNull();
+        await Assert.That(provider.GetRequiredService<BookWork>()).IsNotNull();
     }
 
     [Test]

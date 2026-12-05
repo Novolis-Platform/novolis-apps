@@ -26,7 +26,11 @@
     <LibraryReference Include="Novolis.Avalonia.Mobile" />
     <LibraryReference Include="Novolis.Avalonia.Mobile.Desktop" />
     <LibraryReference Include="Novolis.Avalonia.Speech" />
+    <LibraryReference Include="Novolis.Avalonia.Work" />
     <LibraryReference Include="Novolis.IO.Git" />
+    <LibraryReference Include="Novolis.IO.GitHub" />
+    <LibraryReference Include="Novolis.Work.Abstractions" />
+    <LibraryReference Include="Novolis.Work.GitHub" />
     <LibraryReference Include="Novolis.IO.Paths" />
     <LibraryReference Include="Novolis.IO.Recovery" />
     <LibraryReference Include="Novolis.IO.Watching" />
