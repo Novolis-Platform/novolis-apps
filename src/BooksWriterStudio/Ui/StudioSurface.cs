@@ -685,7 +685,7 @@ internal sealed class StudioSurface : UserControl
         if (model.WorkOpen)
         {
             Detach(Board);
-            return Dialog("Work", Board);
+            return Dialog("Work", Board, 780, 760);
         }
         if (model.SendOpen && model.Packet is not null)
             return Dialog("Send", PacketBody(model.Packet));
@@ -778,7 +778,7 @@ internal sealed class StudioSurface : UserControl
         return stack;
     }
 
-    Control Dialog(string title, Control body)
+    Control Dialog(string title, Control body, double maxWidth = 560, double maxHeight = 640)
     {
         var panel = new StackPanel { Spacing = 10 };
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -794,8 +794,8 @@ internal sealed class StudioSurface : UserControl
             BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(16),
-            MaxWidth = 560,
-            MaxHeight = 640,
+            MaxWidth = maxWidth,
+            MaxHeight = maxHeight,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 64, 0, 0),

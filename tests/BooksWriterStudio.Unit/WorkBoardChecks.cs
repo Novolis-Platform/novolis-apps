@@ -66,6 +66,13 @@ internal static class WorkBoardChecks
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (starts != 1)
                 throw new InvalidOperationException("Start was not requested.");
+            var create = Find<Button>(surface, "WorkCreateProject");
+            if (create.IsEnabled)
+                throw new InvalidOperationException("A blank project title must not create a project.");
+            Find<TextBox>(surface, "WorkProjectTitle").Text = "Revision";
+            Dispatcher.UIThread.RunJobs();
+            if (!create.IsEnabled || surface.Board.DraftProjectTitle != "Revision")
+                throw new InvalidOperationException("The project field must use the trimmed title.");
 
             Find<Button>(surface, "WorkIssue-4").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();

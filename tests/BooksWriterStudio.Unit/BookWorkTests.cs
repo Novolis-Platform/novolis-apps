@@ -39,6 +39,43 @@ public sealed class BookWorkTests
     }
 
     [Test]
+    public async Task Library_tracks_projects_and_items_without_github()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "writer-work-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var work = new BookWork(new MemoryTokens(), new WriterSession()) { LibraryRoot = root };
+            await work.BindBookAsync("https://github.com/Ada/Harbor.git", "harbor", "Harbor");
+            await Assert.That(work.IsReady).IsTrue();
+            await Assert.That(work.CanSignIn).IsTrue();
+            await work.RefreshAsync();
+            await Assert.That(work.Projects.Count).IsEqualTo(1);
+            await Assert.That(work.Projects[0].Title).IsEqualTo("Harbor");
+
+            var project = await work.CreateProjectAsync("Revision");
+            var item = await work.StartAsync("Check the quay", null);
+            await work.AddNoteAsync("Look at the lamp.");
+            await work.CloseActiveAsync();
+            await Assert.That(work.ClosedIssues.Count).IsEqualTo(1);
+            await Assert.That(work.Notes[0].Body).IsEqualTo("Look at the lamp.");
+            await Assert.That(work.PrepareCommit(project.Id.Value, "Chapter")).IsEqualTo("Chapter\n\nWork 1.");
+
+            var again = new BookWork(new MemoryTokens(), new WriterSession()) { LibraryRoot = root };
+            await again.BindBookAsync("https://github.com/Ada/Harbor.git", "harbor", "Harbor");
+            await again.SelectProjectAsync(project.Id.Value);
+            await Assert.That(again.OpenIssues.Count).IsEqualTo(0);
+            await Assert.That(again.ClosedIssues[0].Id).IsEqualTo(item.Id);
+            await Assert.That(again.ClosedIssues[0].Title).IsEqualTo("Check the quay");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task Missing_remote_cannot_start_sign_in()
     {
         var work = new BookWork(new MemoryTokens(), new WriterSession());

@@ -16,6 +16,11 @@ internal sealed class WorkScreen
         _shell.Surface.WorkRequested += (_, _) => _ = OpenAsync();
         _shell.Surface.Board.SignInRequested += (_, _) => _ = SignInAsync();
         _shell.Surface.Board.StartRequested += (_, _) => _ = StartAsync();
+        _shell.Surface.Board.CreateProjectRequested += (_, _) => _ = CreateProjectAsync();
+        _shell.Surface.Board.ProjectRequested += (_, _) => _ = SelectProjectAsync();
+        _shell.Surface.Board.CloseIssueRequested += (_, _) => _ = CloseAsync();
+        _shell.Surface.Board.ReopenIssueRequested += (_, _) => _ = ReopenAsync();
+        _shell.Surface.Board.AddNoteRequested += (_, _) => _ = AddNoteAsync();
     }
 
     public async Task OpenAsync()
@@ -29,6 +34,7 @@ internal sealed class WorkScreen
 
         var repo = _shell.Books.Location.RepoRoot;
         var remote = string.IsNullOrWhiteSpace(repo) ? null : await Task.Run(() => LibrarySelection.RemoteLabel(repo));
+        _shell.WorkItems.LibraryRoot = repo;
         try
         {
             await _shell.WorkItems.BindBookAsync(remote, book.Id, book.Title);
@@ -56,6 +62,7 @@ internal sealed class WorkScreen
         _signIn = new CancellationTokenSource();
         var repo = _shell.Books.Location.RepoRoot;
         var remote = string.IsNullOrWhiteSpace(repo) ? null : await Task.Run(() => LibrarySelection.RemoteLabel(repo));
+        _shell.WorkItems.LibraryRoot = repo;
         try
         {
             var signIn = await _shell.WorkItems.BeginSignInAsync(_signIn.Token);
@@ -95,6 +102,83 @@ internal sealed class WorkScreen
         }
     }
 
+    public async Task CreateProjectAsync()
+    {
+        var title = _shell.Surface.Board.DraftProjectTitle;
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+        try
+        {
+            var created = await _shell.WorkItems.CreateProjectAsync(title);
+            _shell.Surface.Board.ClearProjectDraft();
+            Present();
+            _shell.Feedback.Flash($"Project {created.Title}.");
+        }
+        catch (Exception ex)
+        {
+            _shell.Feedback.FlashError(ex.Message);
+        }
+    }
+
+    public async Task SelectProjectAsync()
+    {
+        var id = _shell.Surface.Board.ChosenProjectId;
+        if (string.IsNullOrWhiteSpace(id))
+            return;
+        try
+        {
+            await _shell.WorkItems.SelectProjectAsync(id);
+            Present();
+        }
+        catch (Exception ex)
+        {
+            _shell.Feedback.FlashError(ex.Message);
+        }
+    }
+
+    public async Task CloseAsync()
+    {
+        try
+        {
+            await _shell.WorkItems.CloseActiveAsync();
+            Present();
+        }
+        catch (Exception ex)
+        {
+            _shell.Feedback.FlashError(ex.Message);
+        }
+    }
+
+    public async Task ReopenAsync()
+    {
+        try
+        {
+            await _shell.WorkItems.ReopenActiveAsync();
+            Present();
+        }
+        catch (Exception ex)
+        {
+            _shell.Feedback.FlashError(ex.Message);
+        }
+    }
+
+    public async Task AddNoteAsync()
+    {
+        var note = _shell.Surface.Board.DraftNote;
+        if (string.IsNullOrWhiteSpace(note))
+            return;
+        try
+        {
+            await _shell.WorkItems.AddNoteAsync(note);
+            _shell.Surface.Board.ClearNote();
+            Present();
+        }
+        catch (Exception ex)
+        {
+            _shell.Feedback.FlashError(ex.Message);
+        }
+    }
+
     public void Present()
     {
         var work = _shell.WorkItems;
@@ -105,7 +189,12 @@ internal sealed class WorkScreen
             CanSignIn = work.CanSignIn,
             SigningIn = work.IsSigningIn,
             Status = work.Status,
+            Notice = work.Notice,
+            Projects = work.Projects,
+            ProjectId = work.Tracker.ProjectId,
             Issues = work.OpenIssues,
+            ClosedIssues = work.ClosedIssues,
+            Notes = work.Notes,
             Templates = work.Templates,
         });
         _shell.Pages.Show();

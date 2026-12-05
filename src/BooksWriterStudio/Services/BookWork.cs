@@ -24,9 +24,13 @@ internal sealed class BookWork
     CancellationTokenSource? _signIn;
     GitHubWorkSession? _gitSession;
     IIssueTemplateCatalog? _catalog;
+    LibraryWorkStore? _library;
+    string? _openedRoot;
+    string? _boundBookId;
     string? _boundToken;
     string? _bookKey;
     string? _displayName;
+    bool _linkGitHub;
 
     public BookWork(
         ISecureTokenStore tokens,
@@ -39,6 +43,7 @@ internal sealed class BookWork
         _session = session;
         _deviceAuth = deviceAuth ?? new GitHubDeviceAuth();
         _injected = issues is not null;
+        _linkGitHub = _injected;
         _injectedCatalog = templates;
         _catalog = templates;
         Issues = issues;
@@ -54,6 +59,18 @@ internal sealed class BookWork
     public bool IsSigningIn { get; private set; }
 
     public string Status { get; private set; } = "Sign in to track work on GitHub.";
+
+    /// <summary>Library checkout that owns <c>.novolis/writer-work/ledger.json</c>.</summary>
+    public string? LibraryRoot { get; set; }
+
+    /// <summary>Why GitHub issues are not the tracker, when sign-in still succeeded.</summary>
+    public string? Notice { get; private set; }
+
+    public IReadOnlyList<WorkProject> Projects { get; private set; } = [];
+
+    public IReadOnlyList<WorkIssue> ClosedIssues { get; private set; } = [];
+
+    public IReadOnlyList<WorkComment> Notes { get; private set; } = [];
 
     public string? Owner { get; private set; }
 
@@ -80,6 +97,7 @@ internal sealed class BookWork
         if (string.IsNullOrWhiteSpace(bookId))
         {
             RememberRemote(remoteUrl);
+            _boundBookId = null;
             UseSignedOut("Enter a book first.");
             return;
         }
@@ -94,10 +112,19 @@ internal sealed class BookWork
             return;
         }
 
+        AttachLibrary(bookId, bookTitle);
         var token = await _tokens.GetAsync(SecureTokenKeys.GitHubOAuthAccessToken, cancellationToken)
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(Owner))
         {
+            if (_library is not null)
+            {
+                ReadyLocal(bookId, string.IsNullOrWhiteSpace(Owner)
+                    ? "Tracking work in this library."
+                    : "Tracking work in this library. Sign in to connect GitHub.");
+                return;
+            }
+
             UseSignedOut(string.IsNullOrWhiteSpace(Owner)
                 ? "This library has no GitHub remote."
                 : "Sign in to track work on GitHub.");
@@ -157,13 +184,61 @@ internal sealed class BookWork
         if (!IsReady || ProjectId is null)
         {
             OpenIssues = [];
+            ClosedIssues = [];
+            Projects = [];
+            Notes = [];
             if (!_injected)
                 Templates = [];
             return;
         }
 
+        if (_library is not null)
+            Projects = await _library.ListAsync(cancellationToken).ConfigureAwait(false);
         OpenIssues = await Tracker.RefreshAsync(ProjectId.Value, cancellationToken).ConfigureAwait(false);
+        ClosedIssues = Issues is null
+            ? []
+            : await Issues.ListByProjectAsync(ProjectId.Value, WorkIssueState.Closed, cancellationToken).ConfigureAwait(false);
+        Notes = Tracker.Active is null || Issues is null
+            ? []
+            : await Issues.ListCommentsAsync(Tracker.Active.Id, cancellationToken).ConfigureAwait(false);
         Templates = await ReadTemplatesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SelectProjectAsync(string projectId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        if (!IsReady)
+            throw new InvalidOperationException("Open a book before choosing a project.");
+        ProjectId = new WorkProjectId(projectId);
+        Tracker.Clear();
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WorkProject> CreateProjectAsync(string title, CancellationToken cancellationToken = default)
+    {
+        if (_library is null)
+            throw new InvalidOperationException("Open a library before creating a project.");
+        var created = await _library.CreateAsync(title, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await SelectProjectAsync(created.Id.Value, cancellationToken).ConfigureAwait(false);
+        return created;
+    }
+
+    public async Task CloseActiveAsync(CancellationToken cancellationToken = default)
+    {
+        await SetActiveStateAsync(WorkIssueState.Closed, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ReopenActiveAsync(CancellationToken cancellationToken = default)
+    {
+        await SetActiveStateAsync(WorkIssueState.Open, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task AddNoteAsync(string body, CancellationToken cancellationToken = default)
+    {
+        if (Tracker.Active is null || Issues is null)
+            throw new InvalidOperationException("Choose a work item before adding a note.");
+        await Issues.AddCommentAsync(Tracker.Active.Id, body, cancellationToken).ConfigureAwait(false);
+        Notes = await Issues.ListCommentsAsync(Tracker.Active.Id, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<WorkIssue> StartAsync(string title, string? templateId, CancellationToken cancellationToken = default)
@@ -172,7 +247,7 @@ internal sealed class BookWork
             throw new InvalidOperationException("Sign in with GitHub to start a work item.");
         var created = await Tracker.StartAsync(ProjectId.Value, title, templateId: templateId, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        OpenIssues = await Tracker.RefreshAsync(ProjectId.Value, cancellationToken).ConfigureAwait(false);
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
         return created;
     }
 
@@ -203,6 +278,12 @@ internal sealed class BookWork
 
     async Task BindTokenAsync(string token, string bookId, string? bookTitle, CancellationToken cancellationToken)
     {
+        if (_library is not null)
+        {
+            await RememberGitHubAsync(token, bookId, bookTitle, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var registrations = Registrations(bookId, bookTitle);
         var bookKey = string.Join('\n', registrations.Select(item => item.Id).OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
         if (Issues is not null
@@ -301,8 +382,100 @@ internal sealed class BookWork
         Name = null;
     }
 
+    void AttachLibrary(string bookId, string? bookTitle)
+    {
+        _boundBookId = bookId.Trim();
+        if (string.IsNullOrWhiteSpace(LibraryRoot))
+            return;
+
+        if (_library is null || !string.Equals(_openedRoot, LibraryRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            _library = LibraryWorkStore.Open(LibraryRoot);
+            _openedRoot = LibraryRoot;
+            _linkGitHub = false;
+        }
+
+        _library.EnsureProject(_boundBookId, string.IsNullOrWhiteSpace(bookTitle) ? _boundBookId : bookTitle.Trim());
+        foreach (var book in EnumerateBooks())
+        {
+            if (string.IsNullOrWhiteSpace(book.Id))
+                continue;
+            var title = string.IsNullOrWhiteSpace(book.Title) ? book.Id : book.Title;
+            _library.EnsureProject(book.Id, title, book.Subtitle);
+        }
+    }
+
+    void ReadyLocal(string bookId, string status)
+    {
+        if (_library is null)
+            return;
+        if (!ReferenceEquals(Issues, _library))
+            Tracker.Attach(_library);
+        Issues = _library;
+        _linkGitHub = false;
+        _catalog = null;
+        ProjectId = ProjectIdFor(bookId);
+        IsReady = true;
+        CanSignIn = string.IsNullOrWhiteSpace(_displayName) && !string.IsNullOrWhiteSpace(Owner);
+        Status = status;
+    }
+
+    async Task RememberGitHubAsync(string token, string bookId, string? bookTitle, CancellationToken cancellationToken)
+    {
+        Notice = null;
+        try
+        {
+            if (_gitSession is not null)
+                await _gitSession.DisposeAsync().ConfigureAwait(false);
+            var session = await GitHubWorkSession.CreateAsync(token, "Novolis.BooksWriterStudio", cancellationToken)
+                .ConfigureAwait(false);
+            _gitSession = session;
+            _displayName = session.DisplayName;
+            _boundToken = token;
+            var options = new GitHubWorkOptions(Owner!, Name!, Registrations(bookId, bookTitle), id => MembershipLabel(id.Value));
+            var labels = new GitHubWorkLabelStore(session, options);
+            var projects = new GitHubWorkProjectStore(session, options, labels);
+            var templates = new GitHubIssueTemplateCatalog(session, options);
+            var issues = new GitHubWorkIssueStore(session, options, projects, templates, labels);
+            await issues.ListByProjectAsync(ProjectIdFor(bookId), WorkIssueState.Open, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Notice = GitHubNotice(ex);
+            if (_gitSession is null)
+                _displayName = null;
+        }
+
+        var status = string.IsNullOrWhiteSpace(_displayName) ? "Tracking work in this library." : _displayName;
+        ReadyLocal(bookId, status);
+    }
+
+    async Task SetActiveStateAsync(WorkIssueState state, CancellationToken cancellationToken)
+    {
+        if (Tracker.Active is null || Issues is null)
+            throw new InvalidOperationException("Choose a work item first.");
+        var updated = await Issues.SetStateAsync(Tracker.Active.Id, state, cancellationToken).ConfigureAwait(false);
+        Tracker.Select(updated);
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    static string GitHubNotice(Exception ex) =>
+        ex.Message.Contains("Resource not accessible by integration", StringComparison.OrdinalIgnoreCase)
+            ? "GitHub is connected, but this app cannot read issues or projects for the library. Work stays in the library."
+            : "GitHub did not return work. Work stays in the library.";
+
     void UseSignedOut(string status)
     {
+        Notice = null;
+        _displayName = null;
+        if (_library is not null && _boundBookId is not null)
+        {
+            _gitSession = null;
+            _boundToken = null;
+            ReadyLocal(_boundBookId, status);
+            return;
+        }
+
         if (!_injected)
             Tracker.Attach(_stub);
         Issues = _injected ? Issues : null;
@@ -317,10 +490,21 @@ internal sealed class BookWork
         CanSignIn = !_injected && !string.IsNullOrWhiteSpace(Owner);
         Status = status;
         OpenIssues = [];
+        ClosedIssues = [];
+        Projects = [];
+        Notes = [];
     }
 
-    string Link(string text, WorkIssueId id, bool close) =>
-        GitHubWorkCommitLink.Apply(text, id, close, Owner, Name);
+    string Link(string text, WorkIssueId id, bool close)
+    {
+        if (_linkGitHub)
+            return GitHubWorkCommitLink.Apply(text, id, close, Owner, Name);
+        var trailer = close ? $"Work {id.Value} done." : $"Work {id.Value}.";
+        var trimmed = (text ?? string.Empty).Trim();
+        if (trimmed.Contains(trailer, StringComparison.Ordinal))
+            return trimmed;
+        return trimmed.Length == 0 ? trailer : trimmed + "\n\n" + trailer;
+    }
 
     static string ResolveClientId()
     {
