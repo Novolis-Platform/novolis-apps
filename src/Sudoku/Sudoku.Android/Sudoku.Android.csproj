@@ -13,7 +13,6 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidFastDeployment Condition="'$(Configuration)' == 'Release'">false</AndroidFastDeployment>
     <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Release'">true</EmbedAssembliesIntoApk>
-    <RunAOTCompilation Condition="'$(Configuration)' == 'Release'">false</RunAOTCompilation>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sudoku.App\Sudoku.App.csproj" />
