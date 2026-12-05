@@ -79,7 +79,7 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
                 break;
             foreach (var issue in batch)
             {
-                if (issue.PullRequest is not null)
+                if (IsPullRequest(issue))
                     continue;
                 if (!Belongs(issue, project))
                     continue;
@@ -101,7 +101,7 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
         var issue = await ReadIssueAsync(response, cancellationToken).ConfigureAwait(false);
-        if (issue.PullRequest is not null)
+        if (IsPullRequest(issue))
             return null;
         var project = _projects.FirstOrDefault(item => Belongs(issue, item));
         return project is null ? null : ToIssue(issue, new WorkProjectId(project.Id));
