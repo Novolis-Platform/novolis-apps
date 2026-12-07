@@ -8,10 +8,10 @@ namespace BooksWriterStudio.Unit;
 public sealed class BookWorkTests
 {
     [Test]
-    public async Task Membership_label_matches_the_book_id()
+    public async Task Project_id_matches_the_book_id()
     {
-        await Assert.That(BookWork.MembershipLabel(" harbor ")).IsEqualTo("novel:harbor");
         await Assert.That(BookWork.ProjectIdFor("harbor").Value).IsEqualTo("harbor");
+        await Assert.That(BookWork.ProjectIdFor(" harbor ").Value).IsEqualTo("harbor");
     }
 
     [Test]

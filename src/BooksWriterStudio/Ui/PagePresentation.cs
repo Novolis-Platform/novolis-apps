@@ -1,8 +1,5 @@
-using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using BooksWriterStudio.Services;
-using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Work;
 
 namespace BooksWriterStudio.Ui;
 
@@ -34,7 +31,7 @@ internal sealed class PagePresentation
     public bool CheckOpen { get; init; }
     public bool SendOpen { get; init; }
     public bool PushOpen { get; init; }
-    public bool WorkOpen { get; init; }
+    public IReadOnlyList<WorkIssue> InProgressChrome { get; init; } = [];
     public bool PushDone { get; init; }
     public string PushBook { get; init; } = "";
     public string PushMessage { get; init; } = "";

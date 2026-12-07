@@ -8,6 +8,7 @@ using BooksWriterStudio.Services;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Markdown;
 using Novolis.Avalonia.Work;
+using Novolis.Work;
 
 namespace BooksWriterStudio.Ui;
 
@@ -29,6 +30,8 @@ internal sealed class StudioSurface : UserControl
     string _pushDraft = "";
     double _previewZoom = MarkdownZoom.Default;
     bool _syncZoom;
+    readonly HashSet<string> _inProgressExpanded = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _inProgressSeen = new(StringComparer.OrdinalIgnoreCase);
 
     public bool ShowPov { get; private set; } = true;
     public bool ShowLocation { get; private set; } = true;
@@ -84,6 +87,10 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? DismissOverlayRequested;
     public event EventHandler? ChapterListViewChanged;
     public event EventHandler? EditorViewChanged;
+    public event EventHandler? InProgressChromeToggled;
+    public event EventHandler? WorkBackRequested;
+    public event EventHandler<string>? WorkLinkRequested;
+    public event EventHandler<string>? WorkingUnpinRequested;
 
     public StudioSurface()
     {
@@ -193,13 +200,20 @@ internal sealed class StudioSurface : UserControl
         actions.Children.Add(push);
         var fullPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Full;
         var splitPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Split;
+        PruneInProgressExpanded(model.InProgressChrome);
+        EnsureWorkingExpanded(model.InProgressChrome);
+        var menu = BuildMenu();
+        // Working is a docked editor column — never a menu flyout / centered overlay.
+        var showWorking = model.InProgressChrome.Count > 0 && !model.ReferencesOpen && !splitPreview && !fullPreview;
         if (Content is not PageFrame frame)
         {
             Detach(_chapters);
-            frame = new PageFrame(BuildMenu(), _chapters);
+            frame = new PageFrame(menu, _chapters);
             Content = frame;
         }
-        var grid = frame.Begin(bar, model.ChaptersOpen, model.ReferencesOpen, splitPreview);
+        else
+            frame.SetMenu(menu);
+        var grid = frame.Begin(bar, model.ChaptersOpen, model.ReferencesOpen, splitPreview, showWorking);
         var column = 1;
         if (model.ChaptersOpen)
         {
@@ -280,6 +294,17 @@ internal sealed class StudioSurface : UserControl
                 BorderBrush = GraphicalProfile.BorderBrush,
                 BorderThickness = new Thickness(1, 0, 0, 0),
                 Child = side,
+            };
+            Grid.SetColumn(host, column);
+            grid.Children.Add(host);
+        }
+        else if (showWorking)
+        {
+            var host = new Border
+            {
+                BorderBrush = GraphicalProfile.BorderBrush,
+                BorderThickness = new Thickness(1, 0, 0, 0),
+                Child = WorkingSidePanel(model.InProgressChrome),
             };
             Grid.SetColumn(host, column);
             grid.Children.Add(host);
@@ -393,6 +418,28 @@ internal sealed class StudioSurface : UserControl
         };
         Grid.SetColumn(host, 1);
         root.Children.Add(host);
+        Present(root);
+    }
+
+    public void ShowWork(IReadOnlyList<WorkIssue> inProgressChrome)
+    {
+        _ = inProgressChrome;
+        _saveButton = null;
+        ActiveMenu = "Work";
+        var root = new DockPanel { LastChildFill = true };
+        Pin(BuildMenu(), Dock.Top);
+        var back = new Border
+        {
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Background = GraphicalProfile.SurfaceBrush,
+            Child = Quiet("Back to writing", (_, _) => WorkBackRequested?.Invoke(this, EventArgs.Empty)),
+        };
+        Pin(back, Dock.Top);
+        Detach(Board);
+        Board.VerticalAlignment = VerticalAlignment.Stretch;
+        Board.HorizontalAlignment = HorizontalAlignment.Stretch;
+        root.Children.Add(Board);
         Present(root);
     }
 
@@ -611,6 +658,7 @@ internal sealed class StudioSurface : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             Margin = new Thickness(8, 4),
+            VerticalAlignment = VerticalAlignment.Top,
         };
         var view = Quiet("View");
         view.Flyout = new Flyout
@@ -645,6 +693,148 @@ internal sealed class StudioSurface : UserControl
             Background = GraphicalProfile.SurfaceBrush,
             Child = bar,
         };
+    }
+
+    Control WorkingSidePanel(IReadOnlyList<WorkIssue> working)
+    {
+        var root = new DockPanel { LastChildFill = true };
+        var header = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
+        header.Children.Add(new TextBlock
+        {
+            Text = "Working",
+            FontWeight = FontWeight.SemiBold,
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = GraphicalProfile.TextBrush,
+        });
+        Pin(header, Dock.Top);
+        root.Children.Add(header);
+        var list = new StackPanel { Spacing = 12, Margin = new Thickness(12, 0, 12, 12) };
+        foreach (var issue in working)
+            list.Children.Add(WorkingSideCard(issue));
+        root.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = list,
+        });
+        return root;
+    }
+
+    Control WorkingSideCard(WorkIssue issue)
+    {
+        var id = issue.Id.Value;
+        var expanded = _inProgressExpanded.Contains(id);
+        var card = new Border
+        {
+            Background = GraphicalProfile.SurfaceBrush,
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 8),
+            Child = new StackPanel { Spacing = 8 },
+        };
+        var stack = (StackPanel)card.Child!;
+        var titleRow = new DockPanel();
+        var unpin = Quiet("Unpin", (_, _) => WorkingUnpinRequested?.Invoke(this, id));
+        Pin(unpin, Dock.Right);
+        titleRow.Children.Add(unpin);
+        var toggle = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"#{id}",
+                        FontSize = 12,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = GraphicalProfile.TextBrush,
+                    },
+                    new TextBlock
+                    {
+                        Text = issue.Title,
+                        FontSize = 12,
+                        Foreground = GraphicalProfile.TextBrush,
+                        Opacity = 0.78,
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                },
+            },
+        };
+        toggle.Click += (_, _) =>
+        {
+            ToggleInProgressChrome(id);
+            InProgressChromeToggled?.Invoke(this, EventArgs.Empty);
+        };
+        titleRow.Children.Add(toggle);
+        stack.Children.Add(titleRow);
+        if (expanded)
+            stack.Children.Add(IssueBodyPreview(issue.Body));
+        return card;
+    }
+
+    Control IssueBodyPreview(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+            return new TextBlock
+            {
+                Text = "(No description)",
+                Margin = new Thickness(0, 4),
+                FontSize = 12,
+                Foreground = GraphicalProfile.TextBrush,
+                Opacity = 0.62,
+            };
+
+        var theme = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light
+            ? MarkdownPreviewTheme.GitHubLight
+            : MarkdownPreviewTheme.StudioDark;
+        var rewritten = WorkIssueLinks.Rewrite(markdown, CurrentBookForLinks);
+        var source = rewritten.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var html = MarkdownPreviewHtml.ToBodyHtml(source, theme);
+        var pane = new MarkdownPreviewPane
+        {
+            PreviewTheme = theme,
+            DocumentBodyHtml = html,
+            SideMarginFraction = 0,
+            MinHeight = 220,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        pane.LinkClicked += (_, href) => WorkLinkRequested?.Invoke(this, href);
+        return pane;
+    }
+
+    /// <summary>Set by the shell before presenting the page so issue links resolve into the open book.</summary>
+    public Novolis.Manuscript.BookInfo? CurrentBookForLinks { get; set; }
+
+    void ToggleInProgressChrome(string issueId)
+    {
+        if (!_inProgressExpanded.Add(issueId))
+            _inProgressExpanded.Remove(issueId);
+    }
+
+    void PruneInProgressExpanded(IReadOnlyList<WorkIssue> issues)
+    {
+        var live = issues.Select(issue => issue.Id.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _inProgressExpanded.RemoveWhere(id => !live.Contains(id));
+        _inProgressSeen.RemoveWhere(id => !live.Contains(id));
+    }
+
+    void EnsureWorkingExpanded(IReadOnlyList<WorkIssue> issues)
+    {
+        // Expand newly pinned items once so the body (and book links) show beside the editor.
+        foreach (var issue in issues)
+        {
+            var id = issue.Id.Value;
+            if (_inProgressSeen.Add(id))
+                _inProgressExpanded.Add(id);
+        }
     }
 
     CheckBox ViewToggle(string label, bool on, Action<bool> set, bool editor)
@@ -682,11 +872,6 @@ internal sealed class StudioSurface : UserControl
     {
         if (model.PushOpen)
             return Dialog("Push changes", PushBody(model));
-        if (model.WorkOpen)
-        {
-            Detach(Board);
-            return Dialog("Work", Board, 780, 760);
-        }
         if (model.SendOpen && model.Packet is not null)
             return Dialog("Send", PacketBody(model.Packet));
         if (model.CheckOpen || model.MarginOpen)

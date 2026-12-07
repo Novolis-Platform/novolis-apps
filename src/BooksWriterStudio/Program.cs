@@ -10,6 +10,8 @@ using Novolis.Avalonia.Mobile;
 using Novolis.Avalonia.Mobile.Desktop;
 using Novolis.Avalonia.Speech;
 using Novolis.IO.Git;
+using Novolis.Logging.Agent;
+using Novolis.Logging.Core;
 using Novolis.Manuscript.Export.Audio;
 
 namespace BooksWriterStudio;
@@ -31,6 +33,7 @@ internal static class Program
             using var host = Host.CreateDefaultBuilder(args)
                 .ConfigureServices(services =>
                 {
+                    services.AddRemoteLogging();
                     AddWriterStudioServices(services, startupFolder);
                     if (OperatingSystem.IsWindows())
                         AddWriterStudioPlatformServices(services);
@@ -39,6 +42,7 @@ internal static class Program
 
             ApplicationHost = host;
             host.Start();
+            var logs = LoggingSurface.TryAttachFromEnvironment(host.Services.GetRequiredService<RemoteLogHub>());
 
             try
             {
@@ -46,6 +50,8 @@ internal static class Program
             }
             finally
             {
+                if (logs is not null)
+                    logs.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 host.StopAsync().GetAwaiter().GetResult();
             }
         }

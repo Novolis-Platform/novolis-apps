@@ -27,6 +27,8 @@
     <LibraryReference Include="Novolis.Avalonia.Mobile.Desktop" />
     <LibraryReference Include="Novolis.Avalonia.Speech" />
     <LibraryReference Include="Novolis.Avalonia.Work" />
+    <LibraryReference Include="Novolis.Logging.Core" />
+    <LibraryReference Include="Novolis.Logging.Agent" />
     <LibraryReference Include="Novolis.IO.Git" />
     <LibraryReference Include="Novolis.IO.GitHub" />
     <LibraryReference Include="Novolis.Work.Abstractions" />

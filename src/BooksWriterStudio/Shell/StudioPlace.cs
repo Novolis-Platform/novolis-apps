@@ -6,4 +6,5 @@ internal enum StudioPlace
     Page,
     Lookup,
     Index,
+    Work,
 }

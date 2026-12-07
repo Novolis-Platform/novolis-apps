@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Novolis.Avalonia.Mobile;
 using Novolis.IO.Git;
 using Novolis.IO.GitHub;
@@ -8,8 +10,8 @@ using Novolis.Work.GitHub;
 namespace BooksWriterStudio.Services;
 
 /// <summary>
-/// GitHub work for the open book. Membership is the same <c>novel:{bookId}</c> label Books Mobile uses.
-/// The commit links the active item, and the item is closed only after a successful push when the writer opts in.
+/// GitHub work for the open book. Membership is the Book hierarchy label and/or title prefix.
+/// Working pins live in the session (editor side panel). Issue open/closed is intrinsic GitHub state.
 /// </summary>
 internal sealed class BookWork
 {
@@ -17,6 +19,7 @@ internal sealed class BookWork
 
     readonly ISecureTokenStore _tokens;
     readonly WriterSession _session;
+    readonly ILogger<BookWork> _log;
     readonly GitHubDeviceAuth _deviceAuth;
     readonly bool _injected;
     readonly UnavailableWorkIssues _stub = new();
@@ -37,10 +40,12 @@ internal sealed class BookWork
         WriterSession session,
         IWorkIssueStore? issues = null,
         IIssueTemplateCatalog? templates = null,
-        GitHubDeviceAuth? deviceAuth = null)
+        GitHubDeviceAuth? deviceAuth = null,
+        ILogger<BookWork>? log = null)
     {
         _tokens = tokens;
         _session = session;
+        _log = log ?? NullLogger<BookWork>.Instance;
         _deviceAuth = deviceAuth ?? new GitHubDeviceAuth();
         _injected = issues is not null;
         _linkGitHub = _injected;
@@ -81,13 +86,42 @@ internal sealed class BookWork
 
     public IReadOnlyList<WorkIssue> OpenIssues { get; private set; } = [];
 
+    /// <summary>GitHub issue statuses for the open repository, in display order.</summary>
+    public IReadOnlyList<WorkIssueStatus> StatusOptions { get; private set; } = [];
+
+    /// <summary>Pins and GitHub In progress issues for the open book, shown beside the editor.</summary>
+    public IReadOnlyList<WorkIssue> WorkingChromeIssues =>
+        WorkEditorChrome.Issues(OpenIssues, Tracker.Working);
+
     public IReadOnlyList<IssueTemplate> Templates { get; private set; } = [];
+
+    /// <summary>Local library ledger shows the project picker; GitHub uses hierarchy labels + workflow state.</summary>
+    public bool UsesLocalProjectPicker => _library is not null && ReferenceEquals(Issues, _library);
+
+    /// <summary>Hierarchy candidates inferred from the manuscript domain (not stored locally).</summary>
+    public WorkHierarchyCandidates HierarchyCandidates => WorkHierarchyCatalog.Infer(_session);
+
+    /// <summary>Default hierarchy labels for the open book.</summary>
+    public (string? Universe, string? Series, string? Book) OpenBookHierarchy
+    {
+        get
+        {
+            var book = _session.SelectedBook;
+            if (book is null)
+                return (null, null, null);
+            var series = _session.SelectedSeries
+                ?? _session.Series.FirstOrDefault(entry =>
+                    entry.Books.Any(b => string.Equals(b.Id, book.Id, StringComparison.OrdinalIgnoreCase)));
+            return (
+                WorkHierarchyCatalog.UniverseLabelFor(series),
+                series is null ? null : WorkHierarchyCatalog.SeriesLabelFor(series),
+                WorkHierarchyCatalog.BookLabelFor(book, series));
+        }
+    }
 
     IWorkIssueStore? Issues { get; set; }
 
     WorkProjectId? ProjectId { get; set; }
-
-    public static string MembershipLabel(string bookId) => $"novel:{bookId.Trim()}";
 
     public static WorkProjectId ProjectIdFor(string bookId) => new(bookId.Trim());
 
@@ -185,16 +219,36 @@ internal sealed class BookWork
         _signIn?.Cancel();
     }
 
+    public async Task SyncForOpenBookAsync(
+        string? remoteUrl,
+        string bookId,
+        string? bookTitle,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await BindBookAsync(remoteUrl, bookId, bookTitle, cancellationToken).ConfigureAwait(false);
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Work sync failed book={BookId} remote={HasRemote}", bookId, !string.IsNullOrWhiteSpace(remoteUrl));
+            throw;
+        }
+    }
+
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (!IsReady || ProjectId is null)
         {
             OpenIssues = [];
             ClosedIssues = [];
+            StatusOptions = [];
             Projects = [];
             Notes = [];
             if (!_injected)
                 Templates = [];
+            LogChrome("not-ready");
             return;
         }
 
@@ -209,6 +263,50 @@ internal sealed class BookWork
             ? []
             : await Issues.ListCommentsAsync(Tracker.Active.Id, cancellationToken).ConfigureAwait(false);
         Templates = await ReadTemplatesAsync(cancellationToken).ConfigureAwait(false);
+        StatusOptions = Issues is null
+            ? []
+            : await Issues.ListStatusesAsync(cancellationToken).ConfigureAwait(false);
+        LogChrome("refresh");
+    }
+
+    void LogChrome(string reason)
+    {
+        var progress = OpenIssues.Where(WorkEditorChrome.IsInProgress).ToArray();
+        _log.LogInformation(
+            "Work {Reason} book={BookId} ready={Ready} source={Source} owner={Owner} repo={Repo} open={Open} closed={Closed} statuses={Statuses} inProgress={InProgress} pins={Pins} besideEditor={Beside} statusNote={StatusNote} notice={Notice} line={Line}",
+            reason,
+            _boundBookId,
+            IsReady,
+            _repoIssues is null ? "local" : "github",
+            Owner,
+            Name,
+            OpenIssues.Count,
+            ClosedIssues.Count,
+            StatusOptions.Count,
+            progress.Length,
+            Tracker.Working.Count,
+            WorkingChromeIssues.Count,
+            _repoIssues?.StatusDiagnostic,
+            Notice,
+            Status);
+        foreach (var issue in progress.Take(12))
+        {
+            _log.LogInformation(
+                "In progress #{Number} {Title} status={Status}",
+                issue.Id.Value,
+                issue.Title,
+                issue.Status?.Name);
+        }
+
+        if (OpenIssues.Count > 0 && progress.Length == 0)
+        {
+            var sample = OpenIssues[0];
+            _log.LogInformation(
+                "No In progress status on {Open} open issues. First #{Number} status={Status}",
+                OpenIssues.Count,
+                sample.Id.Value,
+                sample.Status?.Name ?? "(none)");
+        }
     }
 
     public async Task SelectProjectAsync(string projectId, CancellationToken cancellationToken = default)
@@ -240,6 +338,24 @@ internal sealed class BookWork
         await SetActiveStateAsync(WorkIssueState.Open, cancellationToken).ConfigureAwait(false);
     }
 
+    public void SelectPreview(WorkIssueId? id)
+    {
+        if (id is null)
+            return;
+        var issue = OpenIssues.FirstOrDefault(item => item.Id == id.Value)
+            ?? ClosedIssues.FirstOrDefault(item => item.Id == id.Value);
+        if (issue is not null)
+            Tracker.Select(issue);
+    }
+
+    public async Task SetStatusAsync(WorkIssueId id, string statusId, CancellationToken cancellationToken = default)
+    {
+        if (Issues is null)
+            throw new InvalidOperationException("Work is not ready.");
+        await Issues.SetStatusAsync(id, statusId, cancellationToken).ConfigureAwait(false);
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task AddNoteAsync(string body, CancellationToken cancellationToken = default)
     {
         if (Tracker.Active is null || Issues is null)
@@ -252,10 +368,74 @@ internal sealed class BookWork
     {
         if (!IsReady || ProjectId is null)
             throw new InvalidOperationException("Sign in with GitHub to start a work item.");
-        var created = await Tracker.StartAsync(ProjectId.Value, title, templateId: templateId, cancellationToken: cancellationToken)
+        var created = await Tracker.StartAsync(
+                ProjectId.Value,
+                title,
+                templateId: templateId,
+                labels: LabelsForNewIssue(),
+                cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
         return created;
+    }
+
+    public IReadOnlyList<WorkLabelSyncRow> BuildHierarchyUpsertPlan() =>
+        WorkHierarchyCatalog.UpsertPlan(HierarchyCandidates);
+
+    public async Task UpsertHierarchyLabelsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_repoIssues is null)
+            throw new InvalidOperationException("GitHub issues are not connected.");
+        var plan = BuildHierarchyUpsertPlan().Select(row => row.Label);
+        await _repoIssues.EnsureLabelsAsync(
+                plan.Where(label => !string.IsNullOrWhiteSpace(label)).Distinct(StringComparer.OrdinalIgnoreCase),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public void PinWorking(WorkIssueId id)
+    {
+        var issue = OpenIssues.FirstOrDefault(item => item.Id == id)
+            ?? throw new InvalidOperationException($"Work item '{id.Value}' was not found.");
+        Tracker.PinWorking(issue);
+    }
+
+    public void UnpinWorking(WorkIssueId id) => Tracker.UnpinWorking(id);
+
+    public async Task SetHierarchyAsync(
+        WorkIssueId id,
+        string? universeLabel,
+        string? seriesLabel,
+        string? bookLabel,
+        CancellationToken cancellationToken = default)
+    {
+        if (Issues is null)
+            throw new InvalidOperationException("Work is not ready.");
+        var issue = await Issues.GetAsync(id, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Work item '{id.Value}' was not found.");
+        var labels = new List<string>();
+        if (!string.IsNullOrWhiteSpace(universeLabel))
+            labels.Add(universeLabel.Trim());
+        if (!string.IsNullOrWhiteSpace(seriesLabel))
+            labels.Add(seriesLabel.Trim());
+        if (!string.IsNullOrWhiteSpace(bookLabel))
+            labels.Add(bookLabel.Trim());
+        // Keep unrelated labels (never re-add novel: or status:*).
+        foreach (var existing in issue.Labels)
+        {
+            if (existing.StartsWith("Universe - ", StringComparison.OrdinalIgnoreCase)
+                || existing.StartsWith("Series - ", StringComparison.OrdinalIgnoreCase)
+                || existing.StartsWith("Book:", StringComparison.OrdinalIgnoreCase)
+                || existing.StartsWith("Book ", StringComparison.OrdinalIgnoreCase)
+                || existing.StartsWith("novel:", StringComparison.OrdinalIgnoreCase)
+                || existing.StartsWith("status:", StringComparison.OrdinalIgnoreCase))
+                continue;
+            labels.Add(existing);
+        }
+
+        await Issues.SetLabelsAsync(id, labels.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), cancellationToken)
+            .ConfigureAwait(false);
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public string PrepareCommit(string bookId, string? message) =>
@@ -295,13 +475,23 @@ internal sealed class BookWork
             if (!seen.Add(book.Id))
                 continue;
             var title = string.IsNullOrWhiteSpace(book.Title) ? book.Id : book.Title;
-            list.Add(new GitHubWorkProjectRegistration(book.Id, title, book.Subtitle, MembershipLabel(book.Id)));
+            var series = _session.Series.FirstOrDefault(entry =>
+                entry.Books.Any(b => string.Equals(b.Id, book.Id, StringComparison.OrdinalIgnoreCase)));
+            list.Add(new GitHubWorkProjectRegistration(
+                book.Id,
+                title,
+                book.Subtitle,
+                WorkHierarchyCatalog.BookLabelFor(book, series)));
         }
 
         if (seen.Add(bookId.Trim()))
         {
             var title = string.IsNullOrWhiteSpace(bookTitle) ? bookId.Trim() : bookTitle.Trim();
-            list.Add(new GitHubWorkProjectRegistration(bookId.Trim(), title, null, MembershipLabel(bookId)));
+            list.Add(new GitHubWorkProjectRegistration(
+                bookId.Trim(),
+                title,
+                null,
+                WorkHierarchyCatalog.BookLabel(title, number: null)));
         }
 
         return list;
@@ -490,8 +680,19 @@ internal sealed class BookWork
         Status = status;
         OpenIssues = [];
         ClosedIssues = [];
+        StatusOptions = [];
         Projects = [];
         Notes = [];
+    }
+
+    IReadOnlyList<string> LabelsForNewIssue()
+    {
+        var (universe, series, book) = OpenBookHierarchy;
+        return new[] { universe, series, book }
+            .Where(label => !string.IsNullOrWhiteSpace(label))
+            .Select(label => label!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     string Link(string text, WorkIssueId id, bool close)

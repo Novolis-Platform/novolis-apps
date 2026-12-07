@@ -9,7 +9,7 @@ namespace BooksWriterStudio.Services;
 
 /// <summary>
 /// GitHub issues for one repository. An issue belongs to a book when it carries the
-/// <c>novel:</c> label or its title starts with the book title and a colon.
+/// Book hierarchy label, a legacy <c>novel:</c> label, or its title starts with the book title and a colon.
 /// </summary>
 internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
 {
@@ -23,6 +23,10 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
     readonly string _owner;
     readonly string _name;
     readonly IReadOnlyList<GitHubWorkProjectRegistration> _projects;
+    IReadOnlyList<WorkIssueStatus> _statusOptions = [];
+
+    /// <summary>Why GitHub issue statuses were not applied, when the last load failed.</summary>
+    public string? StatusDiagnostic { get; private set; }
 
     RepoIssueStore(HttpClient http, string owner, string name, IReadOnlyList<GitHubWorkProjectRegistration> projects)
     {
@@ -90,7 +94,26 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
                 break;
         }
 
-        return issues.OrderByDescending(issue => issue.UpdatedAt).ToArray();
+        return await AttachStatusesAsync(issues, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<WorkIssueStatus>> ListStatusesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_statusOptions.Count > 0)
+            return _statusOptions;
+        var snapshot = await GitHubIssueStatuses.TryLoadAsync(_http, _owner, _name, [], cancellationToken)
+            .ConfigureAwait(false);
+        _statusOptions = snapshot?.Options ?? [];
+        return _statusOptions;
+    }
+
+    public async Task<WorkIssue> SetStatusAsync(WorkIssueId id, string statusId, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(id.Value, out var number))
+            throw new InvalidOperationException($"Work item '{id.Value}' was not found.");
+        await GitHubIssueStatuses.SetAsync(_http, _owner, _name, number, statusId, cancellationToken)
+            .ConfigureAwait(false);
+        return await GetRequiredAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<WorkIssue?> GetAsync(WorkIssueId id, CancellationToken cancellationToken = default)
@@ -104,7 +127,11 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
         if (IsPullRequest(issue))
             return null;
         var project = _projects.FirstOrDefault(item => Belongs(issue, item));
-        return project is null ? null : ToIssue(issue, new WorkProjectId(project.Id));
+        if (project is null)
+            return null;
+        var attached = await AttachStatusesAsync([ToIssue(issue, new WorkProjectId(project.Id))], cancellationToken)
+            .ConfigureAwait(false);
+        return attached[0];
     }
 
     public async Task<WorkIssue> CreateAsync(CreateWorkIssueRequest request, CancellationToken cancellationToken = default)
@@ -112,15 +139,16 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
         var project = RequireProject(request.ProjectId);
         var title = Prefix(project.Title, request.Title);
         var labels = LabelsFor(project, request.Labels);
-        if (project.MembershipLabel is { } membership)
-            await EnsureLabelAsync(membership, cancellationToken).ConfigureAwait(false);
+        await EnsureLabelsAsync(labels, cancellationToken).ConfigureAwait(false);
         var payload = JsonSerializer.Serialize(new { title, body = request.Body, labels }, JsonOptions);
         using var response = await _http.PostAsync(
             $"https://api.github.com/repos/{_owner}/{_name}/issues",
             new StringContent(payload, Encoding.UTF8, "application/json"),
             cancellationToken).ConfigureAwait(false);
         var issue = await ReadIssueAsync(response, cancellationToken).ConfigureAwait(false);
-        return ToIssue(issue, request.ProjectId);
+        var created = await AttachStatusesAsync([ToIssue(issue, request.ProjectId)], cancellationToken)
+            .ConfigureAwait(false);
+        return created[0];
     }
 
     public async Task<WorkIssue> SetStateAsync(WorkIssueId id, WorkIssueState state, CancellationToken cancellationToken = default)
@@ -131,7 +159,9 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
             new StringContent(payload, Encoding.UTF8, "application/json"),
             cancellationToken).ConfigureAwait(false);
         var issue = await ReadIssueAsync(response, cancellationToken).ConfigureAwait(false);
-        return ToIssue(issue, ProjectOf(issue));
+        var updated = await AttachStatusesAsync([ToIssue(issue, ProjectOf(issue))], cancellationToken)
+            .ConfigureAwait(false);
+        return updated[0];
     }
 
     public async Task<WorkIssue> SetLabelsAsync(WorkIssueId id, IReadOnlyList<string> labels, CancellationToken cancellationToken = default)
@@ -142,7 +172,9 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
             new StringContent(payload, Encoding.UTF8, "application/json"),
             cancellationToken).ConfigureAwait(false);
         var issue = await ReadIssueAsync(response, cancellationToken).ConfigureAwait(false);
-        return ToIssue(issue, ProjectOf(issue));
+        var updated = await AttachStatusesAsync([ToIssue(issue, ProjectOf(issue))], cancellationToken)
+            .ConfigureAwait(false);
+        return updated[0];
     }
 
     public async Task<WorkComment> AddCommentAsync(WorkIssueId id, string body, CancellationToken cancellationToken = default)
@@ -169,6 +201,38 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+
+    async Task<IReadOnlyList<WorkIssue>> AttachStatusesAsync(
+        IReadOnlyList<WorkIssue> issues,
+        CancellationToken cancellationToken)
+    {
+        var ordered = issues.OrderByDescending(issue => issue.UpdatedAt).ToArray();
+        var numbers = new List<int>(ordered.Length);
+        foreach (var issue in ordered)
+        {
+            if (int.TryParse(issue.Id.Value, out var number))
+                numbers.Add(number);
+        }
+
+        string? failure = null;
+        var snapshot = await GitHubIssueStatuses.TryLoadAsync(
+                _http,
+                _owner,
+                _name,
+                numbers,
+                cancellationToken,
+                message => failure = message)
+            .ConfigureAwait(false);
+        StatusDiagnostic = snapshot is null ? failure ?? "Issue statuses were not returned." : null;
+        if (snapshot is null)
+            return ordered;
+        _statusOptions = snapshot.Options;
+        return ordered
+            .Select(issue => int.TryParse(issue.Id.Value, out var number) && snapshot.ByNumber.TryGetValue(number, out var status)
+                ? issue.WithStatus(status)
+                : issue)
+            .ToArray();
+    }
 
     async Task<WorkIssue> GetRequiredAsync(WorkIssueId id, CancellationToken cancellationToken) =>
         await GetAsync(id, cancellationToken).ConfigureAwait(false)
@@ -212,6 +276,12 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
     string IssueUri(string number) =>
         $"https://api.github.com/repos/{_owner}/{_name}/issues/{number}";
 
+    public async Task EnsureLabelsAsync(IEnumerable<string> names, CancellationToken cancellationToken = default)
+    {
+        foreach (var name in names.Where(static n => !string.IsNullOrWhiteSpace(n)))
+            await EnsureLabelAsync(name.Trim(), cancellationToken).ConfigureAwait(false);
+    }
+
     async Task EnsureLabelAsync(string name, CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(new { name }, JsonOptions);
@@ -226,10 +296,15 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
     static List<string> LabelsFor(GitHubWorkProjectRegistration project, IReadOnlyList<string> extra)
     {
         var labels = new List<string>();
-        if (!string.IsNullOrWhiteSpace(project.MembershipLabel))
+        // Membership is the Book hierarchy label (never novel: / status:*).
+        if (!string.IsNullOrWhiteSpace(project.MembershipLabel)
+            && !project.MembershipLabel.StartsWith("novel:", StringComparison.OrdinalIgnoreCase))
             labels.Add(project.MembershipLabel);
         foreach (var label in extra)
         {
+            if (label.StartsWith("novel:", StringComparison.OrdinalIgnoreCase)
+                || label.StartsWith("status:", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (!labels.Contains(label, StringComparer.OrdinalIgnoreCase))
                 labels.Add(label);
         }
@@ -242,6 +317,10 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
 
     static bool Belongs(IssueDto issue, GitHubWorkProjectRegistration project)
     {
+        if (!string.IsNullOrWhiteSpace(project.MembershipLabel)
+            && issue.Labels.Any(label => string.Equals(label.Name, project.MembershipLabel, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        // Legacy Books Mobile membership — read only, never written by Writer Studio.
         if (issue.Labels.Any(label => string.Equals(label.Name, "novel:" + project.Id, StringComparison.OrdinalIgnoreCase)))
             return true;
         var title = issue.Title?.Trim() ?? "";

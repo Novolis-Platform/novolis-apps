@@ -21,6 +21,8 @@ internal sealed class PagePresenter
         };
         _shell.Surface.CloseRequested += (_, _) =>
         {
+            if (_shell.View.Place == StudioPlace.Work)
+                _shell.Work.LeaveWorkPage();
             _shell.View.ReadAnything = false;
             _shell.Pdf.Clear();
             Show();
@@ -33,6 +35,12 @@ internal sealed class PagePresenter
         _shell.Surface.InsertChapterRequested += (_, where) => _ = _shell.Insertion.InsertAsync(where.Path, where.Before);
         _shell.Surface.LayoutRequested += (_, layout) => OpenPreview(layout, _shell.View.PreviewRender);
         _shell.Surface.RenderRequested += (_, render) => OpenPreview(_shell.View.PreviewLayout, render);
+        _shell.Surface.InProgressChromeToggled += (_, _) => Show();
+        _shell.Surface.WorkingUnpinRequested += (_, id) =>
+        {
+            _shell.WorkItems.UnpinWorking(new Novolis.Work.WorkIssueId(id));
+            Show();
+        };
     }
 
     public void OpenPreview(PreviewLayout layout, PreviewRender render)
@@ -52,9 +60,15 @@ internal sealed class PagePresenter
             return;
         }
 
+        if (_shell.View.Place == StudioPlace.Work)
+        {
+            _shell.Work.Present();
+            return;
+        }
+
         var view = _shell.View;
         view.Place = StudioPlace.Page;
-        _shell.Surface.ActiveMenu = view.WorkOpen ? "Work" : null;
+        _shell.Surface.ActiveMenu = null;
         var chapter = _shell.Session.SelectedChapter;
         string markdown = "";
         IReadOnlyList<byte[]> pages = [];
@@ -62,6 +76,7 @@ internal sealed class PagePresenter
         if (view.PreviewOpen)
             (markdown, pages, note) = Preview(chapter);
 
+        _shell.Surface.CurrentBookForLinks = _shell.Session.SelectedBook;
         _shell.Surface.ShowPage(new PagePresentation
         {
             ChapterLabel = chapter is null ? "Chapter" : chapter.Title,
@@ -87,7 +102,7 @@ internal sealed class PagePresenter
             CheckOpen = view.CheckOpen,
             SendOpen = view.SendOpen,
             PushOpen = view.PushOpen,
-            WorkOpen = view.WorkOpen,
+            InProgressChrome = _shell.WorkItems.WorkingChromeIssues,
             PushDone = view.PushDone,
             PushBook = _shell.Session.SelectedBook?.Title ?? "",
             PushMessage = string.IsNullOrWhiteSpace(view.PushMessage) ? _shell.Push.SuggestedMessage() : view.PushMessage,

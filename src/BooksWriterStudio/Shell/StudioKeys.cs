@@ -62,7 +62,14 @@ internal sealed class StudioKeys
             return;
         }
 
-        if (view.CheckOpen || view.SendOpen || view.PushOpen || view.WorkOpen)
+        if (view.Place == StudioPlace.Work)
+        {
+            _shell.Work.LeaveWorkPage();
+            e.Handled = true;
+            return;
+        }
+
+        if (view.CheckOpen || view.SendOpen || view.PushOpen)
         {
             _shell.Pages.Dismiss();
             e.Handled = true;

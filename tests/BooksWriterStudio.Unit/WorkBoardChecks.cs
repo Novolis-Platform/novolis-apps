@@ -32,7 +32,13 @@ internal static class WorkBoardChecks
                 CanSignIn = true,
                 Status = "Sign in to track work on GitHub.",
             });
-            surface.ShowPage(new PagePresentation { WorkOpen = true }, new TextBox());
+            surface.Board.Show(new WorkBoardState
+            {
+                PageLayout = true,
+                CanSignIn = true,
+                Status = "Sign in to track work on GitHub.",
+            });
+            surface.ShowWork([]);
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             if (Count(surface, "WorkStart") != 0)
@@ -43,12 +49,13 @@ internal static class WorkBoardChecks
 
             surface.Board.Show(new WorkBoardState
             {
+                PageLayout = true,
                 CanSignIn = true,
                 SigningIn = true,
                 Status = "Enter ABCD-EFGH on GitHub and approve access.",
                 UserCode = "ABCD-EFGH",
             });
-            surface.ShowPage(new PagePresentation { WorkOpen = true }, new TextBox());
+            surface.ShowWork([]);
             window.UpdateLayout();
             var deviceCode = Find<TextBox>(surface, "WorkDeviceCode");
             if (deviceCode.Text != "ABCD-EFGH" || !deviceCode.IsReadOnly)
@@ -58,13 +65,15 @@ internal static class WorkBoardChecks
 
             surface.Board.Show(new WorkBoardState
             {
+                PageLayout = true,
                 Tracker = tracker,
                 Authenticated = true,
                 Status = "Ada",
                 Issues = [quay, light],
+                InboxIssues = [quay, light],
                 Templates = [template],
             });
-            surface.ShowPage(new PagePresentation { WorkOpen = true }, new TextBox());
+            surface.ShowWork([]);
             window.UpdateLayout();
             var start = Find<Button>(surface, "WorkStart");
             if (start.IsEnabled)
@@ -86,8 +95,11 @@ internal static class WorkBoardChecks
 
             Find<Button>(surface, "WorkIssue-4").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Find<Button>(surface, "WorkLink-4").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
             if (tracker.Active?.Id.Value != "4")
-                throw new InvalidOperationException("Choosing a row must select that work item.");
+                throw new InvalidOperationException("Linking must select that work item.");
             Find<Button>(surface, "WorkStopLinking").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (tracker.Active is not null || tracker.CloseAfterPush)
                 throw new InvalidOperationException("Stop linking must clear the active item.");
@@ -95,6 +107,9 @@ internal static class WorkBoardChecks
             Dispatcher.UIThread.RunJobs();
 
             Find<Button>(surface, "WorkIssue-3").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Find<Button>(surface, "WorkLink-3").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             surface.CommitBar.Show(tracker);
             surface.ShowPage(new PagePresentation { PushOpen = true, PushMessage = "Draft" }, new TextBox());
             window.UpdateLayout();
@@ -118,11 +133,72 @@ internal static class WorkBoardChecks
             var unlinked = Find<CheckBox>(surface, "WorkCloseAfterPush");
             if (unlinked.IsEnabled || !Find<TextBlock>(surface, "WorkCommitHint").Text!.Contains("not linked", StringComparison.Ordinal))
                 throw new InvalidOperationException("A commit with no work item must say it is not linked.");
+
+            VerifySelection(surface, window);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    static void VerifySelection(StudioSurface surface, Window window)
+    {
+        var project = new WorkProjectId("calypso");
+        var inProgress = new WorkIssueStatus("st_progress", "In progress", "started", keepsOpen: true);
+        var todo = new WorkIssueStatus("st_todo", "Todo", "planned", keepsOpen: true);
+        var coffee = new WorkIssue(
+            new WorkIssueId("14"),
+            project,
+            "Coffee",
+            labels: ["Book: Calypso"],
+            status: inProgress);
+        var galley = new WorkIssue(new WorkIssueId("16"), project, "Galley");
+        var marker = new WorkIssue(new WorkIssueId("22"), project, "Marker", state: WorkIssueState.Closed);
+        if (coffee.Labels.Any(label => label.StartsWith("status:", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Issue status must not be stored as a label.");
+
+        surface.Board.Show(new WorkBoardState
+        {
+            PageLayout = true,
+            Authenticated = true,
+            Tracker = new WorkTracker(new IdleIssues()),
+            Issues = [galley],
+            Stages = [new WorkStageGroup("Todo", []), new WorkStageGroup("In progress", [coffee])],
+            StatusOptions = [todo, inProgress],
+            ClosedIssues = [marker],
+        });
+        surface.ShowWork([]);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var title = Find<TextBlock>(surface, "WorkPreviewTitle");
+        if (!title.Text!.Contains("#14", StringComparison.Ordinal))
+            throw new InvalidOperationException("An open In progress item must preview ahead of a closed item.");
+        if (Find<ComboBox>(surface, "WorkStage").SelectedItem is not WorkIssueStatus selected
+            || selected.Name != "In progress")
+            throw new InvalidOperationException("The preview stage must show the GitHub status.");
+
+        Find<Button>(surface, "WorkIssue-16").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        if (!Find<TextBlock>(surface, "WorkPreviewTitle").Text!.Contains("#16", StringComparison.Ordinal))
+            throw new InvalidOperationException("Choosing an open item must keep that preview.");
+
+        var expander = surface.GetVisualDescendants().OfType<Expander>().Single();
+        expander.IsExpanded = true;
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Find<Button>(surface, "WorkIssue-22").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        if (!Find<TextBlock>(surface, "WorkPreviewTitle").Text!.Contains("#22", StringComparison.Ordinal))
+            throw new InvalidOperationException("Choosing a closed item must preview that item.");
+
+        Find<Button>(surface, "WorkIssue-14").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        if (!Find<TextBlock>(surface, "WorkPreviewTitle").Text!.Contains("#14", StringComparison.Ordinal))
+            throw new InvalidOperationException("Returning to an open item must leave the closed preview.");
     }
 
     static T Find<T>(Control root, string name) where T : Control

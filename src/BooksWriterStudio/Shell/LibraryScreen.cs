@@ -31,6 +31,8 @@ internal sealed class LibraryScreen
             _shell.Speech.LoadWorkspaceVoice();
             if (enterLastBook && _shell.Books.PreferredChapter is { } chapter)
             {
+                _shell.WorkItems.LibraryRoot = _shell.Books.Location.RepoRoot;
+                await SyncWorkAsync();
                 await _shell.Editor.LoadAsync(chapter, skipSavePrompt: true);
                 return;
             }
@@ -44,6 +46,8 @@ internal sealed class LibraryScreen
         if (!await _shell.Editor.SaveIfNeededAsync() || _shell.Books.SelectBook(pick.SeriesId, pick.BookId) is null)
             return;
         _shell.Settings.Save();
+        _shell.WorkItems.LibraryRoot = _shell.Books.Location.RepoRoot;
+        await SyncWorkAsync();
         if (_shell.Books.PreferredChapter is { } chapter)
         {
             await _shell.Editor.LoadAsync(chapter, skipSavePrompt: true);
@@ -127,5 +131,22 @@ internal sealed class LibraryScreen
         LibrarySelection.CreateBook(_shell.Books.Location.RepoRoot, _shell.Books.Location.ManuscriptFolder, title);
         await OpenRootAsync(_shell.Books.Location.RepoRoot, enterLastBook: false);
         _shell.Feedback.Flash("Book created.");
+    }
+
+    async Task SyncWorkAsync()
+    {
+        var book = _shell.Session.SelectedBook;
+        if (book is null)
+            return;
+        var repo = _shell.Books.Location.RepoRoot;
+        var remote = string.IsNullOrWhiteSpace(repo) ? null : await Task.Run(() => LibrarySelection.RemoteLabel(repo));
+        try
+        {
+            await _shell.WorkItems.SyncForOpenBookAsync(remote, book.Id, book.Title);
+        }
+        catch
+        {
+            // Work panel and sign-in carry explicit errors; chrome stays empty.
+        }
     }
 }
