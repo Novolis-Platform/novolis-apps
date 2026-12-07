@@ -31,9 +31,15 @@ internal static class ChapterDraft
         return diskText[..originalCut] + snapshot;
     }
 
-    public static string ForReading(string source, bool includeDateline = true)
+    public static string ForReading(
+        string source,
+        bool includeDateline = true,
+        ReferencePointerCatalog? catalog = null)
     {
-        var chapter = BookPrintAssembler.FromChapterMarkdown(source.ReplaceLineEndings("\n"));
+        Func<ReferencePointerKind, string, string?>? names = catalog is null
+            ? null
+            : (kind, token) => catalog.Label(kind, token);
+        var chapter = BookPrintAssembler.FromChapterMarkdown(source.ReplaceLineEndings("\n"), names: names);
         chapter = chapter with { BodyMarkdown = WithoutAuthorBoxes(chapter.BodyMarkdown) };
         var book = new BookPrintDocument(chapter.Id, new BookPrintCover(chapter.Title, null, null, null, null), [chapter], false);
         return BookPrintAssembler.AssembleMarkdown(book, includePublicDateline: includeDateline);

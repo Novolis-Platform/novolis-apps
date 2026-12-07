@@ -13,7 +13,7 @@ internal static class IndexCatalog
         return lens switch
         {
             IndexLens.People => People(book, chapters),
-            IndexLens.Places => Places(chapters),
+            IndexLens.Places => Places(book, chapters),
             IndexLens.Time => Time(chapters),
             _ => Problems(book, chapters),
         };
@@ -80,42 +80,31 @@ internal static class IndexCatalog
     static List<StudioIndexRow> People(BookInfo book, List<ChapterFacts> chapters)
     {
         var rows = new List<StudioIndexRow>();
-        CharacterSliceReport? report = null;
-        try
+        var catalog = ReferencePointerCatalog.Load(ReferencePointerCatalog.ContainersFor(book));
+        var people = new Dictionary<string, (string Label, HashSet<string> Pov, HashSet<string> Appear)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chapter in chapters)
         {
-            report = ManuscriptCharacterSlices.Build(book);
-        }
-        catch
-        {
-            report = null;
+            foreach (var token in ReferencePointerCatalog.CharacterPointers(chapter.Meta.Pov))
+                NotePerson(people, catalog, token, chapter, pov: true);
+            foreach (var token in ReferencePointerCatalog.CharacterPointers(chapter.Meta.Characters))
+                NotePerson(people, catalog, token, chapter, pov: false);
         }
 
-        if (report is not null)
+        foreach (var pair in people.OrderBy(p => p.Value.Label, StringComparer.OrdinalIgnoreCase))
         {
-            foreach (var pair in report.Characters.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            rows.Add(new StudioIndexRow(
+                pair.Value.Label,
+                $"POV in {pair.Value.Pov.Count.ToString(CultureInfo.InvariantCulture)} · appears in {pair.Value.Appear.Count.ToString(CultureInfo.InvariantCulture)}",
+                null));
+            foreach (var chapter in chapters)
             {
-                var appearances = pair.Value.Pov.Concat(pair.Value.Characters)
-                    .Select(static appearance => appearance.FileName)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count();
-                var pov = pair.Value.Pov
-                    .Select(static appearance => appearance.FileName)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count();
-                rows.Add(new StudioIndexRow(
-                    pair.Key,
-                    $"POV in {pov.ToString(CultureInfo.InvariantCulture)} · appears in {appearances.ToString(CultureInfo.InvariantCulture)}",
-                    null));
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var appearance in pair.Value.Pov.Concat(pair.Value.Characters))
-                {
-                    if (!seen.Add(appearance.FileName + "\n" + pair.Key))
-                        continue;
-                    rows.Add(new StudioIndexRow(
-                        appearance.Title,
-                        appearance.PovNames.Contains(pair.Key, StringComparer.OrdinalIgnoreCase) ? "POV" : "Appears",
-                        ChapterId(chapters, appearance.FileName)));
-                }
+                var pov = ReferencePointerCatalog.CharacterPointers(chapter.Meta.Pov)
+                    .Any(token => catalog.Identity(ReferencePointerKind.Character, token).Equals(pair.Key, StringComparison.OrdinalIgnoreCase));
+                var appears = ReferencePointerCatalog.CharacterPointers(chapter.Meta.Characters)
+                    .Any(token => catalog.Identity(ReferencePointerKind.Character, token).Equals(pair.Key, StringComparison.OrdinalIgnoreCase));
+                if (!pov && !appears)
+                    continue;
+                rows.Add(new StudioIndexRow(chapter.Title, pov ? "POV" : "Appears", chapter.Id));
             }
         }
 
@@ -124,23 +113,22 @@ internal static class IndexCatalog
         return rows;
     }
 
-    static List<StudioIndexRow> Places(List<ChapterFacts> chapters)
+    static List<StudioIndexRow> Places(BookInfo book, List<ChapterFacts> chapters)
     {
         var rows = new List<StudioIndexRow>();
-        foreach (var group in chapters
-                     .Where(c => !string.IsNullOrWhiteSpace(c.Meta.Location))
-                     .GroupBy(c => c.Meta.Location!.Trim(), StringComparer.OrdinalIgnoreCase))
+        var catalog = ReferencePointerCatalog.Load(ReferencePointerCatalog.ContainersFor(book));
+        foreach (var group in GroupPlaces(chapters, catalog, ReferencePointerKind.Location, static meta => ReferencePointerCatalog.PlacePointers(meta.Location)))
         {
-            var titles = string.Join(", ", group.Select(c => c.Title));
-            rows.Add(new StudioIndexRow(group.Key, titles, group.First().Id));
+            var titles = string.Join(", ", group.Chapters.Select(c => c.Title));
+            rows.Add(new StudioIndexRow(group.Label, titles, group.Chapters[0].Id));
         }
 
-        foreach (var system in chapters
-                     .Where(c => !string.IsNullOrWhiteSpace(c.Meta.System))
-                     .GroupBy(c => c.Meta.System!.Trim(), StringComparer.OrdinalIgnoreCase))
-        {
-            rows.Add(new StudioIndexRow(system.Key, "System", system.First().Id));
-        }
+        foreach (var group in GroupPlaces(
+            chapters,
+            catalog,
+            ReferencePointerKind.System,
+            static meta => ReferencePointerCatalog.PlacePointers(meta.System).Concat(ReferencePointerCatalog.RoutePointers(meta.EnRoute))))
+            rows.Add(new StudioIndexRow(group.Label, "System", group.Chapters[0].Id));
 
         if (rows.Count == 0)
             rows.Add(new StudioIndexRow("Places", "No locations in the datelines yet", null));
@@ -175,6 +163,45 @@ internal static class IndexCatalog
         if (rows.Count == 0)
             rows.Add(new StudioIndexRow("Time", "No chapters", null));
         return rows;
+    }
+
+    static void NotePerson(
+        Dictionary<string, (string Label, HashSet<string> Pov, HashSet<string> Appear)> people,
+        ReferencePointerCatalog catalog,
+        string token,
+        ChapterFacts chapter,
+        bool pov)
+    {
+        var key = catalog.Identity(ReferencePointerKind.Character, token);
+        if (!people.TryGetValue(key, out var row))
+            row = (catalog.Label(ReferencePointerKind.Character, token), new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        row.Appear.Add(chapter.Id);
+        if (pov)
+            row.Pov.Add(chapter.Id);
+        people[key] = row;
+    }
+
+    static List<(string Label, List<ChapterFacts> Chapters)> GroupPlaces(
+        List<ChapterFacts> chapters,
+        ReferencePointerCatalog catalog,
+        ReferencePointerKind kind,
+        Func<ManuscriptChapterMetadata, IEnumerable<string>> tokens)
+    {
+        var groups = new Dictionary<string, (string Label, List<ChapterFacts> Chapters)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chapter in chapters)
+        {
+            foreach (var token in tokens(chapter.Meta))
+            {
+                var key = catalog.Identity(kind, token);
+                if (!groups.TryGetValue(key, out var row))
+                    row = (catalog.Label(kind, token), []);
+                if (!row.Chapters.Contains(chapter))
+                    row.Chapters.Add(chapter);
+                groups[key] = row;
+            }
+        }
+
+        return groups.Values.ToList();
     }
 
     static string? ChapterId(List<ChapterFacts> chapters, string fileName) =>

@@ -42,16 +42,17 @@ public sealed class MainView : UserControl
     readonly IScreenWakeLock _wakeLock;
     readonly AuthoringWorkspace _workspace;
     readonly Control _authPanel;
-    readonly Control _chrome;
+    readonly Border _chrome;
     readonly TextBlock _statusShell = BooksTheme.Muted(string.Empty, 13);
     readonly TextBlock _chromeTitle = BooksTheme.Body("Library", 16);
+    readonly TextBlock _wordmark = BooksTheme.BrandWordmark();
     readonly Button _backButton;
     readonly Button _menuButton;
     readonly TextBox _userCode;
     readonly Button _copyCode;
     readonly Button _signIn;
     readonly DockPanel _chapterHost;
-    readonly StackPanel _chapterTopBar;
+    readonly Grid _chapterTopBar;
     readonly Border _chapterBottomBar;
     readonly Button _listenButton;
     readonly Button _undoButton;
@@ -117,9 +118,9 @@ public sealed class MainView : UserControl
         _copyCode.Click += async (_, _) => await CopyUserCodeAsync(selectAll: true);
 
         _authPanel = BuildAuthPanel();
-        _backButton = BooksTheme.Button("←", BooksButtonKind.Quiet);
+        _backButton = BooksTheme.Button("Back", BooksButtonKind.Quiet);
         _backButton.HorizontalAlignment = HorizontalAlignment.Left;
-        _backButton.Width = 48;
+        _backButton.MinHeight = 44;
         _backButton.Click += (_, _) => Dispatcher.UIThread.Post(GoBack);
 
         _menuButton = BooksTheme.Button("Menu", BooksButtonKind.Secondary);
@@ -161,13 +162,20 @@ public sealed class MainView : UserControl
             e.Handled = false;
         };
 
-        _chapterTopBar = new StackPanel
+        _prevChapterButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _nextChapterButton.HorizontalAlignment = HorizontalAlignment.Right;
+        _chapterMeta.HorizontalAlignment = HorizontalAlignment.Center;
+        _chapterMeta.VerticalAlignment = VerticalAlignment.Center;
+        _chapterTopBar = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
             Margin = new Thickness(12, 8, 12, 4),
-            Children = { _prevChapterButton, _chapterMeta, _nextChapterButton },
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,*"),
         };
+        Grid.SetColumn(_chapterMeta, 1);
+        Grid.SetColumn(_nextChapterButton, 2);
+        _chapterTopBar.Children.Add(_prevChapterButton);
+        _chapterTopBar.Children.Add(_chapterMeta);
+        _chapterTopBar.Children.Add(_nextChapterButton);
         var actionRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -197,6 +205,8 @@ public sealed class MainView : UserControl
 
         _chrome = BuildChrome();
         _statusShell.Margin = new Thickness(16, 8);
+        _softKeyboard = new SoftKeyboardAvoidance(this, EnsureEditorCaretVisible);
+        _softKeyboard.SafeAreaChanged += (_, _) => ApplySystemBars();
         _workspace = new AuthoringWorkspace
         {
             ForceMode = true,
@@ -212,9 +222,6 @@ public sealed class MainView : UserControl
         _draftHintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         _draftHintTimer.Tick += (_, _) => DraftHintTick();
         _draftHintTimer.Start();
-
-        // Squish for soft keyboard; never overlay. Keep caret in the visible editor.
-        _softKeyboard = new SoftKeyboardAvoidance(this, EnsureEditorCaretVisible);
 
         _session.Changed += (_, _) => Dispatcher.UIThread.Post(OnSessionChanged);
         _speech.Changed += (_, _) => Dispatcher.UIThread.Post(OnSpeechChanged);
@@ -296,7 +303,7 @@ public sealed class MainView : UserControl
         };
     }
 
-    Control BuildChrome()
+    Border BuildChrome()
     {
         var row = new Grid
         {
@@ -314,12 +321,14 @@ public sealed class MainView : UserControl
             Children =
             {
                 _backButton,
-                BooksTheme.BrandWordmark(),
+                _wordmark,
             },
         };
         _chromeTitle.VerticalAlignment = VerticalAlignment.Center;
         _chromeTitle.FontFamily = GraphicalProfile.BodyFont;
         _chromeTitle.FontWeight = FontWeight.SemiBold;
+        _chromeTitle.TextWrapping = TextWrapping.NoWrap;
+        _chromeTitle.TextTrimming = TextTrimming.CharacterEllipsis;
         _chromeTitle.Margin = new Thickness(8, 0);
         var right = new StackPanel
         {
@@ -335,7 +344,22 @@ public sealed class MainView : UserControl
         row.Children.Add(left);
         row.Children.Add(_chromeTitle);
         row.Children.Add(right);
-        return row;
+        return new Border
+        {
+            Background = GraphicalProfile.SurfaceBrush,
+            Child = row,
+        };
+    }
+
+    /// <summary>
+    /// Keeps the status-bar and gesture areas inside the header and the status line.
+    /// The page between them uses the full width and height.
+    /// </summary>
+    void ApplySystemBars()
+    {
+        var safe = _softKeyboard?.SafeArea ?? default;
+        _chrome.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
+        _statusShell.Margin = new Thickness(16 + safe.Left, 4, 16 + safe.Right, safe.Bottom);
     }
 
     MenuFlyout BuildMenuFlyout()
@@ -523,7 +547,7 @@ public sealed class MainView : UserControl
 
             if (!File.Exists(chapter.FilePath))
             {
-                SetStatus($"Missing file: {chapter.FilePath}");
+                SetStatus("That chapter isn't on the phone.");
                 return;
             }
 
@@ -540,12 +564,11 @@ public sealed class MainView : UserControl
             ReplaceEditor(text);
             ApplyChapterMode();
             RenderCurrentScreen();
-            var unit = _session.IsReviewMode ? "selection" : "chapter";
-            SetStatus($"Reading {unit} · {chapter.Title}");
+            SetStatus(string.Empty);
         }
         catch (Exception ex)
         {
-            SetStatus($"Could not open: {ex.Message}");
+            SetStatus(Shown(ex, "Could not open that chapter."));
         }
     }
 
@@ -600,9 +623,7 @@ public sealed class MainView : UserControl
         _chapterMode = _chapterMode == ChapterMode.Read ? ChapterMode.Edit : ChapterMode.Read;
         ApplyChapterMode();
         RefreshChrome();
-        SetStatus(_chapterMode == ChapterMode.Read
-            ? $"Reading · {_chapterTitle}"
-            : $"Editing · {_chapterTitle}");
+        SetStatus(_chapterMode == ChapterMode.Read ? string.Empty : "Editing");
         if (_chapterMode == ChapterMode.Edit)
             Dispatcher.UIThread.Post(FocusEditorInput, DispatcherPriority.Input);
     }
@@ -751,7 +772,7 @@ public sealed class MainView : UserControl
         }
         catch (Exception ex)
         {
-            SetStatus($"Save failed: {ex.Message}");
+            SetStatus(Shown(ex, "Save failed."));
         }
     }
 
@@ -852,16 +873,14 @@ public sealed class MainView : UserControl
         _backButton.IsEnabled = true;
         _menuButton.IsVisible = true;
         _menuButton.IsEnabled = true;
+        _wordmark.IsVisible = _screen is Screen.Library or Screen.Auth;
         var dirty = HasPendingChanges() ? " · draft" : string.Empty;
-        var mode = _screen == Screen.Chapter
-            ? (_chapterMode == ChapterMode.Read ? " · read" : " · edit")
-            : string.Empty;
         var unit = _session.IsReviewMode ? "Selection" : "Chapter";
         _chromeTitle.Text = _screen switch
         {
             Screen.Library => _session.IsReviewMode ? "Review" : "Your books",
             Screen.Book => _openBook?.Title ?? (_session.IsReviewMode ? "Archive" : "Book"),
-            Screen.Chapter => $"{_chapterTitle ?? unit}{mode}{dirty}",
+            Screen.Chapter => $"{_chapterTitle ?? unit}{dirty}",
             Screen.ReadAnything => "Read anything",
             Screen.PasteSelection => "Paste selection",
             _ => "Books",
@@ -1067,13 +1086,13 @@ public sealed class MainView : UserControl
 
         _undoButton.IsEnabled = pending && !_speech.IsSpeaking;
         _undoButton.Opacity = pending ? 1 : 0.45;
-        _undoButton.IsVisible = pending || _chapterMode == ChapterMode.Edit;
-        _saveButton.IsVisible = true;
+        _undoButton.IsVisible = pending;
+        _saveButton.IsVisible = pending;
         _listenButton.IsEnabled = true;
 
         var idx = CurrentChapterIndex();
         var count = _openBook?.Chapters.Count ?? 0;
-        _chapterMeta.Text = idx >= 0 && count > 0 ? $"{idx + 1} / {count}" : string.Empty;
+        _chapterMeta.Text = idx >= 0 && count > 0 ? $"{idx + 1} of {count}" : string.Empty;
         _prevChapterButton.IsEnabled = idx > 0 && !pending;
         _nextChapterButton.IsEnabled = idx >= 0 && idx < count - 1 && !pending;
         _prevChapterButton.Opacity = _prevChapterButton.IsEnabled ? 1 : 0.4;
@@ -1130,7 +1149,7 @@ public sealed class MainView : UserControl
         }
         catch (Exception ex)
         {
-            SetStatus(ex.Message);
+            SetStatus(Shown(ex, "Listening stopped."));
         }
         finally
         {
@@ -1177,7 +1196,7 @@ public sealed class MainView : UserControl
         }
         catch (Exception ex)
         {
-            SetStatus(ex.Message);
+            SetStatus(Shown(ex, "Listening stopped."));
         }
         finally
         {
@@ -1236,10 +1255,24 @@ public sealed class MainView : UserControl
         _statusShell.Text = text ?? string.Empty;
     }
 
+    static string Shown(Exception ex, string fallback) =>
+        ex is UnauthorizedAccessException
+            ? "That file was saved by an older install, so this one can't open it."
+            : string.IsNullOrWhiteSpace(ex.Message) ? fallback : ex.Message;
+
     async Task SignInAsync()
     {
-        await _session.SignInAsync();
-        OnSessionChanged();
+        EnsureWake();
+        try
+        {
+            await _session.SignInAsync();
+            OnSessionChanged();
+        }
+        finally
+        {
+            if (!_speech.IsSpeaking)
+                ReleaseWake();
+        }
     }
 
     async Task SignOutAsync()
@@ -1287,7 +1320,27 @@ public sealed class MainView : UserControl
         FlushEditorToDisk();
         if (!string.IsNullOrWhiteSpace(_loadedPath) && _editor is not null)
             _baselineText = _editor.Text ?? string.Empty;
-        await _session.SaveCommitPushAsync();
+        var draft = _openChapter?.Title ?? _openBook?.Title;
+        var link = _openBook is null || _session.IsReviewMode
+            ? new BooksWorkService.CommitLink(string.IsNullOrWhiteSpace(draft) ? null : draft, null, false)
+            : await _work.LinkCommitAsync(_openBook.Id, draft);
+        var result = await _session.SaveCommitPushAsync(link.Message);
+        if (result is { Ok: true, FileCount: > 0 } && link.Close && link.IssueId is { } issueId)
+        {
+            try
+            {
+                await _work.CloseIssueAsync(issueId);
+                _work.SetCloseAfterPush(_openBook!.Id, false);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Pushed, but the work item stayed open. {ex.Message}");
+                UpdateChapterActions();
+                RefreshChrome();
+                return;
+            }
+        }
+
         UpdateChapterActions();
         RefreshChrome();
         SetStatus(_session.Status);
@@ -1326,7 +1379,7 @@ public sealed class MainView : UserControl
         }
         catch (Exception ex)
         {
-            SetStatus(ex.Message);
+            SetStatus(Shown(ex, "That didn't finish."));
         }
         finally
         {

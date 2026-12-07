@@ -15,6 +15,10 @@ internal sealed class BookContent(WriterSession session, SpellService spell)
     public int ChapterWords { get; private set; }
     public int BookWords => session.SelectedBook is null ? 0 : _otherChapterWords + ChapterWords;
     public ManuscriptChapterMetadata Metadata { get; private set; } = new();
+
+    /// <summary>Quote block under the heading. Not part of <see cref="Metadata"/>.</summary>
+    public string InfoBox { get; private set; } = "";
+
     public IReadOnlyList<string> Issues { get; private set; } = [];
 
     public void LoadDictionary(string? path) => spell.TryLoad(path);
@@ -23,7 +27,9 @@ internal sealed class BookContent(WriterSession session, SpellService spell)
     {
         session.EditorText = source;
         session.MarkDirty();
-        Metadata = ChapterDraft.Open(source).Meta;
+        var read = ManuscriptMetadata.Read(source.ReplaceLineEndings("\n"));
+        Metadata = read.Meta;
+        InfoBox = read.InfoBox;
         Issues = ChapterSourceValidation.Validate(source);
         ChapterWords = ManuscriptMetadata.CountWords(source);
     }
@@ -99,12 +105,13 @@ internal sealed class BookContent(WriterSession session, SpellService spell)
     public string PacketMarkdown(IEnumerable<ChapterInfo> chapters, bool includeDateline)
     {
         var builder = new StringBuilder();
+        var catalog = ChapterReferences.Open(session);
         foreach (var chapter in chapters)
         {
             if (session.SelectedChapter?.FilePath == chapter.FilePath)
-                builder.AppendLine(ChapterDraft.ForReading(session.EditorText, includeDateline));
+                builder.AppendLine(ChapterDraft.ForReading(session.EditorText, includeDateline, catalog));
             else if (File.Exists(chapter.FilePath))
-                builder.AppendLine(ChapterDraft.ForReading(File.ReadAllText(chapter.FilePath), includeDateline));
+                builder.AppendLine(ChapterDraft.ForReading(File.ReadAllText(chapter.FilePath), includeDateline, catalog));
             builder.AppendLine();
         }
         var markdown = builder.ToString().Trim();

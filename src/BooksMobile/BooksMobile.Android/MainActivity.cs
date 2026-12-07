@@ -12,8 +12,9 @@ namespace BooksMobile.Android;
     MainLauncher = true,
     Icon = "@mipmap/ic_launcher",
     RoundIcon = "@mipmap/ic_launcher",
+    LaunchMode = LaunchMode.SingleTask,
     WindowSoftInputMode = SoftInput.AdjustResize,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public class MainActivity : AvaloniaMainActivity
 {
     public static MainActivity? Current { get; private set; }

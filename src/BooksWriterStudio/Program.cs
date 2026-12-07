@@ -42,7 +42,16 @@ internal static class Program
 
             ApplicationHost = host;
             host.Start();
-            var logs = LoggingSurface.TryAttachFromEnvironment(host.Services.GetRequiredService<RemoteLogHub>());
+            LoggingSurface? logs = null;
+            try
+            {
+                logs = LoggingSurface.TryAttachFromEnvironment(host.Services.GetRequiredService<RemoteLogHub>());
+            }
+            catch (Exception ex)
+            {
+                // A busy logging port is not a reason to skip the window.
+                System.Diagnostics.Trace.TraceWarning($"Logging surface did not attach: {ex.Message}");
+            }
 
             try
             {

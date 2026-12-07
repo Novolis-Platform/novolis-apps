@@ -178,6 +178,26 @@ public sealed class BookWorkTests
         await Assert.That(store.CloseAttempts).IsEqualTo(2);
     }
 
+    [Test]
+    public async Task Commit_links_the_books_in_progress_issue_without_a_manual_choice()
+    {
+        var store = new ScriptedIssues();
+        store.Seed(new WorkIssue(
+            new WorkIssueId("14"),
+            BookWork.ProjectIdFor("harbor"),
+            "Coffee",
+            status: new WorkIssueStatus("S", "In progress", "started", keepsOpen: true)));
+        var work = new BookWork(new MemoryTokens(), new WriterSession(), store);
+        await work.BindBookAsync("git@github.com:Ada/Harbor.git", "harbor", "Harbor");
+        await work.RefreshAsync();
+        await Assert.That(work.Tracker.Active!.Id.Value).IsEqualTo("14");
+        await Assert.That(work.PrepareCommit("harbor", "Chapter")).IsEqualTo("Chapter\n\n#14");
+        await Assert.That(work.PrepareCommit("headland", "Chapter")).IsEqualTo("Chapter");
+
+        work.Tracker.Clear();
+        await Assert.That(work.PrepareCommit("harbor", "Chapter")).IsEqualTo("Chapter");
+    }
+
     sealed class MemoryTokens : ISecureTokenStore
     {
         public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) =>
@@ -210,6 +230,8 @@ public sealed class BookWorkTests
                 .ToArray();
             return Task.FromResult(list);
         }
+
+        public void Seed(WorkIssue issue) => _issues[issue.Id.Value] = issue;
 
         public Task<WorkIssue?> GetAsync(WorkIssueId id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_issues.TryGetValue(id.Value, out var issue) ? issue : null);

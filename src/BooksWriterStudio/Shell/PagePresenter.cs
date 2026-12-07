@@ -81,7 +81,7 @@ internal sealed class PagePresenter
         {
             ChapterLabel = chapter is null ? "Chapter" : chapter.Title,
             Title = string.IsNullOrWhiteSpace(_shell.Content.Metadata.Title) ? chapter?.Title ?? "" : _shell.Content.Metadata.Title,
-            Dateline = ChapterDraft.Dateline(_shell.Content.Metadata),
+            Dateline = ChapterReferences.Dateline(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox),
             Dirty = _shell.Session.IsDirty,
             ChaptersOpen = !view.FocusMode,
             ShowPov = _shell.Surface.ShowPov,
@@ -97,12 +97,16 @@ internal sealed class PagePresenter
             PreviewPages = pages,
             PreviewNote = note,
             ReferencesOpen = view.RefsOpen && !view.PreviewOpen && !view.FocusMode,
-            References = view.RefsOpen ? _shell.Reading.Hits(_shell.Reading.PassageQuery()) : [],
+            References = view.RefsOpen
+                ? ChapterReferences.Hits(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox)
+                : [],
+            ReferenceReading = view.RefsOpen ? _shell.Reading.OpenReading : null,
             CanPush = view.CanPush,
             CheckOpen = view.CheckOpen,
             SendOpen = view.SendOpen,
             PushOpen = view.PushOpen,
             InProgressChrome = _shell.WorkItems.WorkingChromeIssues,
+            IssueActivity = _shell.WorkItems.Activity,
             PushDone = view.PushDone,
             PushBook = _shell.Session.SelectedBook?.Title ?? "",
             PushMessage = string.IsNullOrWhiteSpace(view.PushMessage) ? _shell.Push.SuggestedMessage() : view.PushMessage,
@@ -174,7 +178,7 @@ internal sealed class PagePresenter
         {
             try
             {
-                var print = ChapterDraft.ForReading(source, _shell.View.PrintSettings.IncludePublicDateline);
+                var print = ChapterDraft.ForReading(source, _shell.View.PrintSettings.IncludePublicDateline, ChapterReferences.Open(_shell.Session));
                 return ("", _shell.Pdf.Pages(print, heading), null);
             }
             catch (Exception ex)
@@ -183,7 +187,7 @@ internal sealed class PagePresenter
             }
         }
 
-        var markdown = ChapterDraft.ForReading(source, includeDateline: false);
+        var markdown = ChapterDraft.ForReading(source, includeDateline: false, ChapterReferences.Open(_shell.Session));
         if (string.IsNullOrWhiteSpace(_shell.Content.Metadata.Title))
             markdown = $"# {heading}\n\n{markdown}";
         return (markdown, [], null);

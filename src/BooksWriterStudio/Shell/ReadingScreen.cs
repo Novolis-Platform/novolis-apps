@@ -20,12 +20,30 @@ internal sealed class ReadingScreen
 
     public ReadAnythingPane Pane { get; }
 
+    /// <summary>Sheet shown in the chapter references column. Empty until a row is chosen.</summary>
+    public string? OpenReading { get; private set; }
+
+    public void ClearReading() => OpenReading = null;
+
     public void Wire()
     {
         _shell.Surface.SpeakRequested += async (_, _) => await SpeakAsync();
         _shell.Surface.LookupRequested += (_, _) => ToggleReferences();
         _shell.Surface.LookupQueryRequested += (_, query) => ShowLookup(query);
-        _shell.Surface.ReferenceChosen += (_, hit) => ShowLookup(_query, ReferenceLookup.Read(hit.FilePath));
+        _shell.Surface.ReferenceChosen += (_, hit) =>
+        {
+            if (string.IsNullOrWhiteSpace(hit.FilePath))
+                return;
+            var sheet = ReferenceLookup.Read(hit.FilePath);
+            if (_shell.View.Place == StudioPlace.Page && _shell.View.RefsOpen)
+            {
+                OpenReading = sheet;
+                _shell.Pages.Show();
+                return;
+            }
+
+            ShowLookup(_query, sheet);
+        };
         _shell.Surface.ReadAnythingRequested += (_, _) => SetReadAnything(true);
         Pane.CloseRequested += (_, _) => SetReadAnything(false);
         Pane.SpeakRequested += async (_, _) => await SpeakAsync();
@@ -33,7 +51,7 @@ internal sealed class ReadingScreen
         {
             _refs.Stop();
             if (_shell.View.RefsOpen && _shell.View.Place == StudioPlace.Page)
-                _shell.Surface.UpdateReferences(Hits(PassageQuery()), null);
+                _shell.Surface.UpdateReferences(ChapterHits(), OpenReading);
         };
         _shell.Surface.IndexRequested += (_, _) => ShowIndex();
         _shell.Surface.LensRequested += (_, lens) =>
@@ -89,10 +107,13 @@ internal sealed class ReadingScreen
         }
 
         _shell.View.RefsOpen = !_shell.View.RefsOpen;
+        if (!_shell.View.RefsOpen)
+            ClearReading();
         if (_shell.View.RefsOpen)
         {
             _shell.View.PreviewOpen = false;
             _shell.Pages.DismissOverlays();
+            ChapterReferences.EnsureStubs(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox);
         }
 
         _shell.Pages.Show();
@@ -108,6 +129,9 @@ internal sealed class ReadingScreen
 
     public IReadOnlyList<ReferenceHit> Hits(string query) =>
         string.IsNullOrWhiteSpace(query) ? [] : ReferenceLookup.Search(_shell.Session.SelectedBook, query);
+
+    public IReadOnlyList<ReferenceHit> ChapterHits() =>
+        ChapterReferences.Hits(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox);
 
     public string PassageQuery()
     {

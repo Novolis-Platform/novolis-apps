@@ -93,6 +93,10 @@ internal sealed class BookWork
     public IReadOnlyList<WorkIssue> WorkingChromeIssues =>
         WorkEditorChrome.Issues(OpenIssues, Tracker.Working);
 
+    /// <summary>Checks and releases for the issues beside the editor, keyed by issue id.</summary>
+    public IReadOnlyDictionary<string, WorkIssueActivity> Activity { get; private set; } =
+        new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyList<IssueTemplate> Templates { get; private set; } = [];
 
     /// <summary>Local library ledger shows the project picker; GitHub uses hierarchy labels + workflow state.</summary>
@@ -246,6 +250,7 @@ internal sealed class BookWork
             StatusOptions = [];
             Projects = [];
             Notes = [];
+            Activity = new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
             if (!_injected)
                 Templates = [];
             LogChrome("not-ready");
@@ -266,7 +271,32 @@ internal sealed class BookWork
         StatusOptions = Issues is null
             ? []
             : await Issues.ListStatusesAsync(cancellationToken).ConfigureAwait(false);
+        await LoadActivityAsync(cancellationToken).ConfigureAwait(false);
         LogChrome("refresh");
+    }
+
+    async Task LoadActivityAsync(CancellationToken cancellationToken)
+    {
+        if (Issues is null)
+        {
+            Activity = new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
+            return;
+        }
+
+        var map = new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
+        foreach (var issue in WorkingChromeIssues.Take(6))
+        {
+            try
+            {
+                map[issue.Id.Value] = await Issues.ActivityAsync(issue.Id, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                map[issue.Id.Value] = WorkIssueActivity.None;
+            }
+        }
+
+        Activity = map;
     }
 
     void LogChrome(string reason)

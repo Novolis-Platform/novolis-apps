@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -31,6 +32,8 @@ internal sealed class StudioSurface : UserControl
     double _previewZoom = MarkdownZoom.Default;
     bool _syncZoom;
     readonly HashSet<string> _inProgressExpanded = new(StringComparer.OrdinalIgnoreCase);
+    IReadOnlyDictionary<string, WorkIssueActivity> _issueActivity =
+        new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _inProgressSeen = new(StringComparer.OrdinalIgnoreCase);
 
     public bool ShowPov { get; private set; } = true;
@@ -184,6 +187,7 @@ internal sealed class StudioSurface : UserControl
         ShowLocation = model.ShowLocation;
         ShowDate = model.ShowDate;
         ShowStatusMeta = model.ShowStatusMeta;
+        _issueActivity = model.IssueActivity;
 
         var (bar, actions) = Bar(model.ChapterLabel);
         actions.Children.Add(Choice("Preview", model.PreviewOpen, (_, _) => PreviewRequested?.Invoke(this, EventArgs.Empty)));
@@ -283,7 +287,7 @@ internal sealed class StudioSurface : UserControl
         {
             var side = new DockPanel { LastChildFill = true };
             var tools = new StackPanel { Margin = new Thickness(12, 8, 12, 0) };
-            tools.Children.Add(Muted("This passage"));
+            tools.Children.Add(Muted("This chapter"));
             Pin(tools, Dock.Top);
             side.Children.Add(tools);
             _refsList = new StackPanel { Margin = new Thickness(12, 4, 12, 12), Spacing = 4 };
@@ -776,8 +780,45 @@ internal sealed class StudioSurface : UserControl
         titleRow.Children.Add(toggle);
         stack.Children.Add(titleRow);
         if (expanded)
+        {
             stack.Children.Add(IssueBodyPreview(issue.Body));
+            stack.Children.Add(ActivityBlock(_issueActivity.TryGetValue(id, out var activity) ? activity : WorkIssueActivity.None));
+        }
+
         return card;
+    }
+
+    Control ActivityBlock(WorkIssueActivity activity)
+    {
+        var stack = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+        stack.Children.Add(Muted("CI"));
+        if (activity.Checks.Count == 0)
+            stack.Children.Add(Muted("No associated runs."));
+        foreach (var check in activity.Checks)
+            stack.Children.Add(ActivityLink($"{check.Name} — {check.Conclusion}", check.Url));
+        stack.Children.Add(Muted("Releases"));
+        if (activity.Releases.Count == 0)
+            stack.Children.Add(Muted("No associated releases."));
+        foreach (var release in activity.Releases)
+            stack.Children.Add(ActivityLink(release.Title, release.Url));
+        return stack;
+    }
+
+    Control ActivityLink(string label, string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return Muted(label);
+        var button = Quiet(label, (_, _) => OpenExternal(url));
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.Padding = new Thickness(0, 2);
+        return button;
+    }
+
+    static void OpenExternal(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            return;
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
     Control IssueBodyPreview(string? markdown)
@@ -1002,7 +1043,7 @@ internal sealed class StudioSurface : UserControl
     {
         list.Children.Clear();
         if (hits.Count == 0)
-            list.Children.Add(Muted("Nothing in the references matches this passage."));
+            list.Children.Add(Muted("This chapter's frontmatter does not point at a reference."));
         foreach (var hit in hits)
         {
             var button = new Button

@@ -241,7 +241,7 @@ public sealed class BooksMobileSession
         NotifyChanged();
     }
 
-    public async Task SaveCommitPushAsync(
+    public async Task<MirrorPushResult?> SaveCommitPushAsync(
         string? message = null,
         CancellationToken cancellationToken = default)
     {
@@ -250,7 +250,7 @@ public sealed class BooksMobileSession
             Status = "Saved on disk (local workspace — use git in the repo folder to commit/push).";
             NotifyChanged();
             await Task.CompletedTask.ConfigureAwait(false);
-            return;
+            return new MirrorPushResult(true, Status, fileCount: 0);
         }
 
         EnsureMirror();
@@ -264,11 +264,12 @@ public sealed class BooksMobileSession
         if (result.RequiresReauthentication)
         {
             await RequireReauthenticationAsync(result.Message, cancellationToken).ConfigureAwait(false);
-            return;
+            return result;
         }
 
         Status = result.Message;
         NotifyChanged();
+        return result;
     }
 
     public void NoteDirtyPaths(IEnumerable<string> relativePaths)

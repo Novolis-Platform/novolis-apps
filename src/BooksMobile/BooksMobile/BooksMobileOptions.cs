@@ -80,8 +80,8 @@ public sealed class BooksMobileOptions
             return;
 
         var modePath = ModeFilePath(paths);
-        if (File.Exists(modePath)
-            && Enum.TryParse<WorkspaceMode>(File.ReadAllText(modePath).Trim(), ignoreCase: true, out var mode))
+        if (TryReadText(modePath, out var modeText)
+            && Enum.TryParse<WorkspaceMode>(modeText.Trim(), ignoreCase: true, out var mode))
         {
             ApplyMode(mode);
         }
@@ -128,9 +128,9 @@ public sealed class BooksMobileOptions
 
         foreach (var path in CandidateClientIdFiles(paths))
         {
-            if (!File.Exists(path))
+            if (!TryReadText(path, out var text))
                 continue;
-            var text = File.ReadAllText(path).Trim();
+            text = text.Trim();
             if (!string.IsNullOrWhiteSpace(text))
                 return text;
         }
@@ -151,6 +151,23 @@ public sealed class BooksMobileOptions
 
     static string ModeFilePath(IAppDataPaths paths) =>
         Path.Combine(paths.RootDirectory, "workspace-mode.txt");
+
+    static bool TryReadText(string path, out string text)
+    {
+        text = "";
+        try
+        {
+            if (!File.Exists(path))
+                return false;
+
+            text = File.ReadAllText(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     static string NormalizePrefix(string prefix)
     {

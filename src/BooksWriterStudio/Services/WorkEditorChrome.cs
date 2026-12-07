@@ -25,10 +25,5 @@ internal static class WorkEditorChrome
         return list;
     }
 
-    public static bool IsInProgress(WorkIssue issue) =>
-        issue.State == WorkIssueState.Open
-        && issue.Status is { KeepsOpen: true } status
-        && (status.Name.Equals("In progress", StringComparison.OrdinalIgnoreCase)
-            || (status.CategoryKey.Equals("started", StringComparison.OrdinalIgnoreCase)
-                && status.Name.Contains("progress", StringComparison.OrdinalIgnoreCase)));
+    public static bool IsInProgress(WorkIssue issue) => WorkActiveIssue.IsInProgress(issue);
 }

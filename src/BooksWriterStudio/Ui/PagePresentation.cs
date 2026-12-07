@@ -32,6 +32,8 @@ internal sealed class PagePresentation
     public bool SendOpen { get; init; }
     public bool PushOpen { get; init; }
     public IReadOnlyList<WorkIssue> InProgressChrome { get; init; } = [];
+    public IReadOnlyDictionary<string, WorkIssueActivity> IssueActivity { get; init; } =
+        new Dictionary<string, WorkIssueActivity>();
     public bool PushDone { get; init; }
     public string PushBook { get; init; } = "";
     public string PushMessage { get; init; } = "";

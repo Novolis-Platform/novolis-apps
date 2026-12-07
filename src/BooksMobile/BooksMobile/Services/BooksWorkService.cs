@@ -16,6 +16,10 @@ public sealed class BooksWorkService
     readonly BooksMobileOptions _options;
     readonly ISecureTokenStore _tokens;
 
+    readonly Dictionary<string, string> _chosen = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _suppressed = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, bool> _closeAfterPush = new(StringComparer.OrdinalIgnoreCase);
+
     GitHubWorkSession? _workSession;
     GitHubWorkIssueStore? _issues;
     GitHubIssueTemplateCatalog? _templates;
@@ -117,6 +121,64 @@ public sealed class BooksWorkService
             .ConfigureAwait(false);
     }
 
+    /// <summary>Lists closed issues for the current novel/book.</summary>
+    public async Task<IReadOnlyList<WorkIssue>> ListClosedIssuesAsync(
+        string bookId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            return [];
+        return await _issues
+            .ListByProjectAsync(ProjectIdForBook(bookId), WorkIssueState.Closed, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>GitHub issue statuses for the repository.</summary>
+    public async Task<IReadOnlyList<WorkIssueStatus>> ListStatusesAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            return [];
+        return await _issues.ListStatusesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sets the GitHub issue status.</summary>
+    public async Task SetStatusAsync(WorkIssueId id, string statusId, CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            throw new InvalidOperationException("Sign in with GitHub to update work issues.");
+        await _issues.SetStatusAsync(id, statusId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Comments on an issue.</summary>
+    public async Task<IReadOnlyList<WorkComment>> ListNotesAsync(WorkIssueId id, CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            return [];
+        return await _issues.ListCommentsAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Adds a comment.</summary>
+    public async Task AddNoteAsync(WorkIssueId id, string body, CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            throw new InvalidOperationException("Sign in with GitHub to update work issues.");
+        await _issues.AddCommentAsync(id, body, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Checks and releases associated with the issue.</summary>
+    public async Task<WorkIssueActivity> ActivityAsync(WorkIssueId id, CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            return WorkIssueActivity.None;
+        return await _issues.ActivityAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Closes an issue.</summary>
     public async Task CloseIssueAsync(WorkIssueId id, CancellationToken cancellationToken = default)
     {
@@ -125,6 +187,69 @@ public sealed class BooksWorkService
             throw new InvalidOperationException("Sign in with GitHub to update work issues.");
         await _issues.SetStateAsync(id, WorkIssueState.Closed, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Reopens an issue.</summary>
+    public async Task ReopenIssueAsync(WorkIssueId id, CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (_issues is null)
+            throw new InvalidOperationException("Sign in with GitHub to update work issues.");
+        await _issues.SetStateAsync(id, WorkIssueState.Open, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Pins this open issue as the one commits from the book mention.</summary>
+    public void ChooseForCommits(string bookId, string issueId)
+    {
+        _suppressed.Remove(bookId);
+        _chosen[bookId] = issueId;
+    }
+
+    /// <summary>Turns commit linking for the book on or off.</summary>
+    public void SetCommitLink(string bookId, bool enabled)
+    {
+        if (enabled)
+            _suppressed.Remove(bookId);
+        else
+            _suppressed.Add(bookId);
+    }
+
+    /// <summary>Whether commits from the book mention its active issue.</summary>
+    public bool CommitLinkEnabled(string bookId) => !_suppressed.Contains(bookId);
+
+    /// <summary>Whether the next successful push should close the linked issue.</summary>
+    public bool CloseAfterPush(string bookId) =>
+        _closeAfterPush.TryGetValue(bookId, out var close) && close;
+
+    /// <summary>Sets the close-after-push choice for the book.</summary>
+    public void SetCloseAfterPush(string bookId, bool close) => _closeAfterPush[bookId] = close;
+
+    /// <summary>The issue a commit from this book should mention.</summary>
+    public WorkIssue? ActiveFor(string bookId, IReadOnlyList<WorkIssue> open) =>
+        WorkActiveIssue.ForCommit(
+            open,
+            _chosen.TryGetValue(bookId, out var id) ? id : null,
+            _suppressed.Contains(bookId));
+
+    /// <summary>Commit message with the book's active issue attached. Does not close the issue itself.</summary>
+    public async Task<CommitLink> LinkCommitAsync(
+        string bookId,
+        string? message,
+        CancellationToken cancellationToken = default)
+    {
+        var text = (message ?? string.Empty).Trim();
+        if (!IsAvailable || string.IsNullOrWhiteSpace(bookId))
+            return new CommitLink(string.IsNullOrWhiteSpace(text) ? null : text, null, false);
+        var open = await ListOpenIssuesAsync(bookId, cancellationToken).ConfigureAwait(false);
+        var issue = ActiveFor(bookId, open);
+        if (issue is null)
+            return new CommitLink(string.IsNullOrWhiteSpace(text) ? null : text, null, false);
+        var close = CloseAfterPush(bookId);
+        var linked = GitHubWorkCommitLink.Apply(text, issue.Id, close, _options.RepoOwner, _options.RepoName);
+        return new CommitLink(linked, issue.Id, close);
+    }
+
+    /// <summary>A commit message and the issue it should close after a successful push.</summary>
+    public readonly record struct CommitLink(string? Message, WorkIssueId? IssueId, bool Close);
 
     GitHubWorkOptions BuildOptions()
     {

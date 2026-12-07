@@ -107,6 +107,22 @@ internal sealed class RepoIssueStore : IWorkIssueStore, IDisposable
         return _statusOptions;
     }
 
+    public async Task<WorkIssueActivity> ActivityAsync(WorkIssueId id, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(id.Value, out var number))
+            return WorkIssueActivity.None;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            return await GitHubIssueActivity.TryLoadAsync(_http, _owner, _name, number, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return WorkIssueActivity.None;
+        }
+    }
+
     public async Task<WorkIssue> SetStatusAsync(WorkIssueId id, string statusId, CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(id.Value, out var number))

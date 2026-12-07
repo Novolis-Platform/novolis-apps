@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using BooksWriterStudio.Services;
 using BooksWriterStudio.Ui;
 using Novolis.Avalonia.Controls;
 using Novolis.Avalonia.Markdown;
@@ -97,6 +98,8 @@ internal sealed class ChapterEditor
         _shell.Session.SelectChapter(chapter);
         _shell.Settings.Settings.LastChapterId = chapter.Id;
         LoadSource(diskText, source);
+        _shell.Reading.ClearReading();
+        ChapterReferences.EnsureStubs(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox);
         _shell.Session.FileWatcher.Watch(chapter.FilePath);
         _shell.Pages.Show();
         _shell.Push.Refresh();
