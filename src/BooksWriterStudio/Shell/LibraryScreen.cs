@@ -62,7 +62,7 @@ internal sealed class LibraryScreen
     public void Show()
     {
         _shell.View.Place = StudioPlace.Library;
-        _shell.Surface.ActiveMenu = "Library";
+        _shell.Surface.ActiveMenu = "Books";
         _shell.Feedback.SetStatus(string.Empty);
         var books = new List<LibraryBookRow>();
         foreach (var series in _shell.Session.Series)

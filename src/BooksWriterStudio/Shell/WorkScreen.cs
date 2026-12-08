@@ -39,7 +39,6 @@ internal sealed class WorkScreen
         _shell.Surface.Board.UnpinWorkingRequested += (_, _) => UnpinWorking();
         _shell.Surface.Board.HierarchyChanged += (_, _) => _ = ApplyHierarchyAsync();
         _shell.Surface.Board.StatusChangeRequested += (_, statusId) => _ = SetStatusAsync(statusId);
-        _shell.Surface.WorkLinkRequested += (_, href) => OpenWorkLink(href);
     }
 
     public async Task ToggleAsync()
@@ -236,30 +235,6 @@ internal sealed class WorkScreen
         Present();
     }
 
-    void OpenWorkLink(string href)
-    {
-        var book = _shell.Session.SelectedBook;
-        if (book is null)
-            return;
-        if (!WorkIssueLinks.TryResolveTarget(book, href, out var kind, out var path))
-        {
-            _shell.Feedback.FlashWarning("No chapter or reference matches that link in this book.");
-            return;
-        }
-
-        if (kind == "chapter")
-        {
-            var chapter = book.Chapters.FirstOrDefault(c =>
-                string.Equals(c.FilePath, path, StringComparison.OrdinalIgnoreCase));
-            if (chapter is not null)
-                _ = _shell.Editor.LoadAsync(chapter, skipSavePrompt: false);
-            return;
-        }
-
-        if (kind == "reference")
-            _shell.Reading.ShowLookup(Path.GetFileNameWithoutExtension(path), ReferenceLookup.Read(path));
-    }
-
     async Task ApplyHierarchyAsync()
     {
         var previewId = _shell.Surface.Board.PreviewIssueId;
@@ -306,7 +281,7 @@ internal sealed class WorkScreen
         var unstaged = WorkStageGroups.Unstaged(open, stages, pinned);
         var candidates = work.HierarchyCandidates;
         var (universe, series, bookLabel) = work.OpenBookHierarchy;
-        _shell.Surface.ActiveMenu = "Work";
+        _shell.Surface.ActiveMenu = "Issues";
         _shell.Surface.Board.Show(new WorkBoardState
         {
             Tracker = work.Tracker,

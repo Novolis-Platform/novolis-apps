@@ -11,6 +11,19 @@ internal sealed class PagePresenter
 
     public void Wire()
     {
+        _shell.Surface.ColumnsResized += (_, widths) =>
+        {
+            if (widths.Rail >= 160)
+                _shell.Settings.Settings.NavColumnWidth = widths.Rail;
+            if (widths.Tool >= 220)
+                _shell.Settings.Settings.ContextColumnWidth = widths.Tool;
+            _shell.Settings.Save();
+        };
+        _shell.Surface.IssueSelectionChanged += (_, _) =>
+        {
+            if (_shell.Session.SelectedBook is not null)
+                Show();
+        };
         _shell.Surface.PreviewRequested += (_, _) => TogglePreview();
         _shell.Surface.CheckRequested += (_, _) => OpenCheck();
         _shell.Surface.DismissOverlayRequested += (_, _) => Dismiss();
@@ -30,12 +43,23 @@ internal sealed class PagePresenter
         _shell.Surface.ChapterChosen += async (_, path) =>
         {
             if (_shell.Session.SelectedBook?.Chapters.FirstOrDefault(c => c.FilePath == path) is { } chapter)
-                await _shell.Editor.LoadAsync(chapter, skipSavePrompt: false);
+                await _shell.Editor.LoadAsync(chapter, skipSavePrompt: false, returnToDraft: false);
+        };
+        _shell.Surface.JourneyFactRequested += (_, text) =>
+        {
+            _shell.View.JourneyFact = text;
+            _shell.Editor.UpdateStatus();
+        };
+        _shell.Surface.JourneyChapterRequested += async (_, index) =>
+        {
+            var chapters = _shell.Session.SelectedBook?.Chapters;
+            if (chapters is null || index < 0 || index >= chapters.Count)
+                return;
+            await _shell.Editor.LoadAsync(chapters[index], skipSavePrompt: false, returnToDraft: false);
         };
         _shell.Surface.InsertChapterRequested += (_, where) => _ = _shell.Insertion.InsertAsync(where.Path, where.Before);
         _shell.Surface.LayoutRequested += (_, layout) => OpenPreview(layout, _shell.View.PreviewRender);
         _shell.Surface.RenderRequested += (_, render) => OpenPreview(_shell.View.PreviewLayout, render);
-        _shell.Surface.InProgressChromeToggled += (_, _) => Show();
         _shell.Surface.WorkingUnpinRequested += (_, id) =>
         {
             _shell.WorkItems.UnpinWorking(new Novolis.Work.WorkIssueId(id));
@@ -47,8 +71,8 @@ internal sealed class PagePresenter
     {
         _shell.View.PreviewLayout = layout;
         _shell.View.PreviewRender = render;
-        _shell.View.PreviewOpen = true;
-        _shell.View.RefsOpen = false;
+        _shell.View.Room = EditorRoom.Reader;
+        _shell.View.JourneyFact = "";
         Show();
     }
 
@@ -70,13 +94,16 @@ internal sealed class PagePresenter
         view.Place = StudioPlace.Page;
         _shell.Surface.ActiveMenu = null;
         var chapter = _shell.Session.SelectedChapter;
+        var room = view.FocusMode ? EditorRoom.Draft : view.Room;
         string markdown = "";
         IReadOnlyList<byte[]> pages = [];
         string? note = null;
-        if (view.PreviewOpen)
+        if (room == EditorRoom.Reader)
             (markdown, pages, note) = Preview(chapter);
 
-        _shell.Surface.CurrentBookForLinks = _shell.Session.SelectedBook;
+        var book = _shell.Session.SelectedBook;
+        var canon = room == EditorRoom.Canon;
+        _shell.Surface.ActiveMenu = canon ? "Canon" : null;
         _shell.Surface.ShowPage(new PagePresentation
         {
             ChapterLabel = chapter is null ? "Chapter" : chapter.Title,
@@ -84,23 +111,33 @@ internal sealed class PagePresenter
             Dateline = ChapterReferences.Dateline(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox),
             Dirty = _shell.Session.IsDirty,
             ChaptersOpen = !view.FocusMode,
+            PreviewLayout = view.PreviewLayout,
             ShowPov = _shell.Surface.ShowPov,
             ShowLocation = _shell.Surface.ShowLocation,
             ShowDate = _shell.Surface.ShowDate,
             ShowStatusMeta = _shell.Surface.ShowStatusMeta,
             Chapters = _shell.Content.ChapterLines(chapter),
             MarginNotes = view.CheckOpen ? _shell.Content.ChapterNotes() : [],
-            PreviewOpen = view.PreviewOpen && !view.FocusMode,
-            PreviewLayout = view.PreviewLayout,
+            CanonHasProblems = view.CheckOpen && book is not null && IndexCatalog.HasOpenProblems(book),
+            Room = room,
             PreviewRender = view.PreviewRender,
             PreviewMarkdown = markdown,
             PreviewPages = pages,
             PreviewNote = note,
-            ReferencesOpen = view.RefsOpen && !view.PreviewOpen && !view.FocusMode,
-            References = view.RefsOpen
-                ? ChapterReferences.Hits(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox)
-                : [],
-            ReferenceReading = view.RefsOpen ? _shell.Reading.OpenReading : null,
+            ChartNeighbors = view.ChartNeighbors,
+            Chart = room == EditorRoom.Journey || (canon && _shell.Reading.Lens == IndexLens.Chart)
+                ? JourneyChartSource.For(_shell.Session, view.ChartNeighbors)
+                : null,
+            CanonLens = _shell.Reading.Lens,
+            CanonRows = canon && book is not null ? _shell.Reading.Rows(book) : [],
+            CanonReading = canon ? _shell.Reading.CanonReading : null,
+            References = view.FocusMode
+                ? []
+                : ChapterReferences.Hits(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox),
+            OpenReferencePath = room == EditorRoom.ChapterPage ? _shell.Reading.OpenPath : null,
+            ReferenceReading = room == EditorRoom.ChapterPage ? _shell.Reading.OpenReading : null,
+            RailWidth = _shell.Settings.Settings.NavColumnWidth,
+            ToolWidth = _shell.Settings.Settings.ContextColumnWidth,
             CanPush = view.CanPush,
             CheckOpen = view.CheckOpen,
             SendOpen = view.SendOpen,
@@ -108,7 +145,7 @@ internal sealed class PagePresenter
             InProgressChrome = _shell.WorkItems.WorkingChromeIssues,
             IssueActivity = _shell.WorkItems.Activity,
             PushDone = view.PushDone,
-            PushBook = _shell.Session.SelectedBook?.Title ?? "",
+            PushBook = book?.Title ?? "",
             PushMessage = string.IsNullOrWhiteSpace(view.PushMessage) ? _shell.Push.SuggestedMessage() : view.PushMessage,
             Packet = view.SendOpen ? _shell.Packet.Current() : null,
         }, _shell.Editor.Control);
@@ -123,12 +160,10 @@ internal sealed class PagePresenter
             return;
         }
 
-        _shell.View.PreviewOpen = !_shell.View.PreviewOpen;
-        if (_shell.View.PreviewOpen)
-        {
-            _shell.View.RefsOpen = false;
+        _shell.View.Room = _shell.View.Room == EditorRoom.Reader ? EditorRoom.Draft : EditorRoom.Reader;
+        _shell.View.JourneyFact = "";
+        if (_shell.View.Room == EditorRoom.Reader)
             DismissOverlays();
-        }
 
         Show();
     }
@@ -138,6 +173,12 @@ internal sealed class PagePresenter
         if (_shell.View.ReadAnything)
             return;
         _shell.View.FocusMode = !_shell.View.FocusMode;
+        if (_shell.View.FocusMode)
+        {
+            _shell.View.Room = EditorRoom.Draft;
+            _shell.View.JourneyFact = "";
+        }
+
         Show();
         _shell.Feedback.Flash(_shell.View.FocusMode ? "Focus mode on" : "Focus mode off");
     }

@@ -11,7 +11,8 @@ internal sealed class StudioViewState
     public PreviewLayout PreviewLayout { get; set; } = PreviewLayout.Split;
     public PreviewRender PreviewRender { get; set; } = PreviewRender.Markdown;
     public bool FocusMode { get; set; }
-    public bool PreviewOpen { get; set; }
+    public EditorRoom Room { get; set; } = EditorRoom.Draft;
+    public string JourneyFact { get; set; } = "";
     public bool CheckOpen { get; set; }
     public bool SendOpen { get; set; }
     public bool PushOpen { get; set; }
@@ -19,7 +20,7 @@ internal sealed class StudioViewState
     public bool CanPush { get; set; }
     public string PushMessage { get; set; } = "";
     public bool WorkOpen { get; set; }
-    public bool RefsOpen { get; set; }
+    public bool ChartNeighbors { get; set; }
     public bool ReadAnything { get; set; }
     public ManuscriptPrintSettings PrintSettings { get; set; } = new();
     public int StatusRequest { get; set; }

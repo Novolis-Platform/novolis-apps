@@ -22,7 +22,7 @@ internal static class PdfViewerChecks
             {
                 surface.ShowPage(new PagePresentation
                 {
-                    PreviewOpen = true, PreviewRender = PreviewRender.Pdf,
+                    Room = EditorRoom.Reader, PreviewRender = PreviewRender.Pdf,
                     PreviewLayout = layout, PreviewPages = pages, ChaptersOpen = true,
                 }, editor);
                 VerifyClick(null);
@@ -41,7 +41,7 @@ internal static class PdfViewerChecks
             surface.ShowPage(new PagePresentation { SendOpen = true, Packet = packet }, editor);
             VerifyClick(packetPath);
 
-            surface.ShowPage(new PagePresentation { PreviewOpen = true, PreviewRender = PreviewRender.Markdown }, editor);
+            surface.ShowPage(new PagePresentation { Room = EditorRoom.Reader, PreviewRender = PreviewRender.Markdown }, editor);
             if (SaveButtons().Length != 0)
                 throw new InvalidOperationException("The Markdown preview offered to save a PDF.");
             surface.ShowPacket(new PacketPresentation());

@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using BooksWriterStudio.Ui;
 using Novolis.Avalonia.Controls;
 
 namespace BooksWriterStudio.Shell;
@@ -26,7 +27,7 @@ internal sealed class StudioKeys
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.R)
         {
-            _shell.Reading.ToggleReferences();
+            _shell.Reading.ToggleChapterPage();
             e.Handled = true;
             return;
         }
@@ -76,10 +77,10 @@ internal sealed class StudioKeys
             return;
         }
 
-        if (view.PreviewOpen || view.RefsOpen)
+        if (view.Room != EditorRoom.Draft)
         {
-            view.PreviewOpen = false;
-            view.RefsOpen = false;
+            view.Room = EditorRoom.Draft;
+            view.JourneyFact = "";
             _shell.Pages.Show();
             e.Handled = true;
             return;
@@ -104,6 +105,6 @@ internal sealed class StudioKeys
             book.Chapters,
             ch => $"{ch.Id} — {ch.Title}");
         if (chapter is not null)
-            await _shell.Editor.LoadAsync(chapter, skipSavePrompt: false);
+            await _shell.Editor.LoadAsync(chapter, skipSavePrompt: false, returnToDraft: false);
     }
 }

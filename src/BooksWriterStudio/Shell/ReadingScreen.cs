@@ -9,8 +9,9 @@ internal sealed class ReadingScreen
 {
     readonly WriterShell _shell;
     readonly DispatcherTimer _refs = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    IndexLens _lens = IndexLens.Problems;
+    IndexLens _lens = IndexLens.People;
     string _query = "";
+    string? _canonPage;
 
     public ReadingScreen(WriterShell shell)
     {
@@ -20,29 +21,54 @@ internal sealed class ReadingScreen
 
     public ReadAnythingPane Pane { get; }
 
-    /// <summary>Sheet shown in the chapter references column. Empty until a row is chosen.</summary>
+    /// <summary>Chapter page open in the editor's room. Empty until a name is chosen.</summary>
+    public string? OpenPath { get; private set; }
+
     public string? OpenReading { get; private set; }
 
-    public void ClearReading() => OpenReading = null;
+    public IndexLens Lens => _lens;
+
+    public string? CanonReading { get; private set; }
+
+    public void ClearReading()
+    {
+        OpenPath = null;
+        OpenReading = null;
+    }
 
     public void Wire()
     {
         _shell.Surface.SpeakRequested += async (_, _) => await SpeakAsync();
-        _shell.Surface.LookupRequested += (_, _) => ToggleReferences();
+        _shell.Surface.LookupRequested += (_, _) => ToggleChapterPage();
+        _shell.Surface.ChartRequested += (_, _) => ToggleJourney();
+        _shell.Surface.CanonProblemsRequested += (_, _) =>
+        {
+            _lens = IndexLens.Problems;
+            ShowIndex();
+        };
+        _shell.Surface.ChartNeighborsRequested += (_, _) =>
+        {
+            _shell.View.ChartNeighbors = !_shell.View.ChartNeighbors;
+            _shell.Pages.Show();
+        };
         _shell.Surface.LookupQueryRequested += (_, query) => ShowLookup(query);
         _shell.Surface.ReferenceChosen += (_, hit) =>
         {
             if (string.IsNullOrWhiteSpace(hit.FilePath))
                 return;
-            var sheet = ReferenceLookup.Read(hit.FilePath);
-            if (_shell.View.Place == StudioPlace.Page && _shell.View.RefsOpen)
+            var sheet = ReferenceLookup.ReadForPreview(hit.FilePath);
+            if (_shell.View.Place == StudioPlace.Lookup)
             {
-                OpenReading = sheet;
-                _shell.Pages.Show();
+                ShowLookup(_query, sheet);
                 return;
             }
 
-            ShowLookup(_query, sheet);
+            OpenPath = hit.FilePath;
+            OpenReading = sheet;
+            _shell.View.Room = EditorRoom.ChapterPage;
+            _shell.View.JourneyFact = "";
+            _shell.View.Place = StudioPlace.Page;
+            _shell.Pages.Show();
         };
         _shell.Surface.ReadAnythingRequested += (_, _) => SetReadAnything(true);
         Pane.CloseRequested += (_, _) => SetReadAnything(false);
@@ -50,22 +76,48 @@ internal sealed class ReadingScreen
         _refs.Tick += (_, _) =>
         {
             _refs.Stop();
-            if (_shell.View.RefsOpen && _shell.View.Place == StudioPlace.Page)
-                _shell.Surface.UpdateReferences(ChapterHits(), OpenReading);
+            if (_shell.View.Place == StudioPlace.Page && !_shell.View.FocusMode)
+                _shell.Surface.UpdateReferences(ChapterHits(), OpenPath);
         };
-        _shell.Surface.IndexRequested += (_, _) => ShowIndex();
+        _shell.Surface.IndexRequested += (_, _) =>
+        {
+            if (_shell.View.Room == EditorRoom.Canon)
+            {
+                _shell.View.Room = EditorRoom.Draft;
+                _shell.Pages.Show();
+                return;
+            }
+
+            _lens = IndexLens.People;
+            _canonPage = null;
+            CanonReading = null;
+            ShowIndex();
+        };
         _shell.Surface.LensRequested += (_, lens) =>
         {
             _lens = lens;
+            _canonPage = null;
+            CanonReading = null;
             ShowIndex();
         };
-        _shell.Surface.IndexRowChosen += async (_, row) =>
+        _shell.Surface.DatesSkewed += (_, request) => SkewDates(request);
+        _shell.Surface.IndexRowChosen += (_, row) =>
         {
-            if (row.ChapterId is not null && _shell.Session.SelectedBook?.Chapters.FirstOrDefault(c => c.Id == row.ChapterId) is { } chapter)
+            if (string.IsNullOrWhiteSpace(row.PagePath))
+                return;
+            if (string.Equals(_canonPage, row.PagePath, StringComparison.OrdinalIgnoreCase))
             {
-                _shell.View.CheckOpen = _lens == IndexLens.Problems;
-                await _shell.Editor.LoadAsync(chapter, skipSavePrompt: false);
+                _canonPage = null;
+                CanonReading = null;
             }
+            else
+            {
+                _canonPage = row.PagePath;
+                CanonReading = ReferenceLookup.ReadForPreview(row.PagePath);
+            }
+
+            _shell.View.Room = EditorRoom.Canon;
+            _shell.Pages.Show();
         };
     }
 
@@ -98,7 +150,7 @@ internal sealed class ReadingScreen
             ShowLookup(_query);
     }
 
-    public void ToggleReferences()
+    public void ToggleChapterPage()
     {
         if (_shell.Session.SelectedBook is null)
         {
@@ -106,14 +158,41 @@ internal sealed class ReadingScreen
             return;
         }
 
-        _shell.View.RefsOpen = !_shell.View.RefsOpen;
-        if (!_shell.View.RefsOpen)
-            ClearReading();
-        if (_shell.View.RefsOpen)
+        if (_shell.View.Room == EditorRoom.ChapterPage)
         {
-            _shell.View.PreviewOpen = false;
+            _shell.View.Room = EditorRoom.Draft;
+            ClearReading();
+            _shell.Pages.Show();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(OpenReading))
+            return;
+
+        _shell.View.Room = EditorRoom.ChapterPage;
+        _shell.View.JourneyFact = "";
+        _shell.Pages.DismissOverlays();
+        _shell.Pages.Show();
+    }
+
+    public void ToggleJourney()
+    {
+        if (_shell.Session.SelectedBook is null)
+        {
+            _shell.Feedback.FlashWarning("Enter a book first.");
+            return;
+        }
+
+        if (_shell.View.Room == EditorRoom.Journey)
+        {
+            _shell.View.Room = EditorRoom.Draft;
+            _shell.View.JourneyFact = "";
+        }
+        else
+        {
+            _shell.View.Room = EditorRoom.Journey;
+            _shell.View.JourneyFact = "";
             _shell.Pages.DismissOverlays();
-            ChapterReferences.EnsureStubs(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox);
         }
 
         _shell.Pages.Show();
@@ -121,7 +200,7 @@ internal sealed class ReadingScreen
 
     public void Schedule()
     {
-        if (!_shell.View.RefsOpen || _shell.View.Place != StudioPlace.Page)
+        if (_shell.View.Place != StudioPlace.Page || _shell.View.FocusMode)
             return;
         _refs.Stop();
         _refs.Start();
@@ -167,6 +246,72 @@ internal sealed class ReadingScreen
         }, readAnything ? Pane : null);
     }
 
+    void SkewDates(DateSkewRequest request)
+    {
+        var book = _shell.Session.SelectedBook;
+        if (book is null || request.Days == 0)
+            return;
+        var start = -1;
+        for (var i = 0; i < book.Chapters.Count; i++)
+        {
+            if (book.Chapters[i].Id == request.ChapterId)
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start < 0)
+            return;
+        if (request.BeforeChapter && start == 0)
+        {
+            _shell.Feedback.Flash("Nothing sits before this chapter.");
+            return;
+        }
+
+        var from = request.BeforeChapter ? 0 : start;
+        var until = request.BeforeChapter ? start : book.Chapters.Count;
+        _shell.Session.FileWatcher.Stop();
+        try
+        {
+            for (var i = from; i < until; i++)
+            {
+                var chapter = book.Chapters[i];
+                var open = string.Equals(_shell.Session.SelectedChapter?.FilePath, chapter.FilePath, StringComparison.OrdinalIgnoreCase);
+                var source = open ? _shell.Session.EditorText : File.ReadAllText(chapter.FilePath);
+                var next = FtlTransit.ShiftFrontmatter(source, request.Days);
+                if (next == source)
+                    continue;
+                File.WriteAllText(chapter.FilePath, next);
+                if (open)
+                    _shell.Editor.LoadSource(next, next);
+            }
+        }
+        finally
+        {
+            if (_shell.Session.SelectedChapter is { } current)
+                _shell.Session.FileWatcher.Watch(current.FilePath);
+        }
+
+        var count = Math.Abs(request.Days);
+        var word = count == 1 ? "day" : "days";
+        var number = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var direction = request.Days > 0 ? "forward " : "back ";
+        var where = request.BeforeChapter
+            ? "Earlier chapters moved " + direction + number + " " + word + ". This chapter stayed."
+            : "This chapter and later dates moved " + direction + number + " " + word + ".";
+        _shell.Feedback.Flash(where);
+        ShowIndex();
+    }
+
+    public IReadOnlyList<StudioIndexRow> Rows(BookInfo book)
+    {
+        IReadOnlyList<string>? unplaced = null;
+        if (_lens == IndexLens.Places && _shell.Session.SelectedChapter is not null)
+            unplaced = JourneyChartSource.For(_shell.Session, neighbors: false).Unplaced;
+        return IndexCatalog.Build(book, _lens, unplaced);
+    }
+
     public void ShowIndex()
     {
         if (_shell.Session.SelectedBook is null)
@@ -175,11 +320,10 @@ internal sealed class ReadingScreen
             return;
         }
 
-        var rows = IndexCatalog.Build(_shell.Session.SelectedBook, _lens);
-        _shell.View.Place = StudioPlace.Index;
-        _shell.Surface.ActiveMenu = "Index";
+        _shell.View.Room = EditorRoom.Canon;
+        _shell.View.Place = StudioPlace.Page;
         _shell.Pages.DismissOverlays();
-        _shell.Surface.ShowIndex(_shell.Session.SelectedBook.Title, _lens, rows);
+        _shell.Pages.Show();
     }
 
     public void StopTimer() => _refs.Stop();

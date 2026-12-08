@@ -44,7 +44,7 @@ internal static class ChapterReferences
             hits.Add(new ReferenceHit(
                 reference.Label,
                 reference.Kind.ToString(),
-                reference.Resolved ? reference.Token : "Unresolved",
+                reference.Resolved ? "" : "No page yet",
                 reference.FilePath ?? ""));
         }
 

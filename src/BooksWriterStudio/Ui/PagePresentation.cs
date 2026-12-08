@@ -18,15 +18,23 @@ internal sealed class PagePresentation
     public bool ShowLocation { get; init; } = true;
     public bool ShowDate { get; init; } = true;
     public bool ShowStatusMeta { get; init; }
-    public bool PreviewOpen { get; init; }
+    public EditorRoom Room { get; init; } = EditorRoom.Draft;
     public PreviewLayout PreviewLayout { get; init; } = PreviewLayout.Split;
     public PreviewRender PreviewRender { get; init; } = PreviewRender.Markdown;
     public string PreviewMarkdown { get; init; } = "";
     public IReadOnlyList<byte[]> PreviewPages { get; init; } = [];
     public string? PreviewNote { get; init; }
-    public bool ReferencesOpen { get; init; }
+    public bool ChartNeighbors { get; init; }
+    public JourneyChartModel? Chart { get; init; }
     public IReadOnlyList<ReferenceHit> References { get; init; } = [];
+    public string? OpenReferencePath { get; init; }
     public string? ReferenceReading { get; init; }
+    public bool CanonHasProblems { get; init; }
+    public IndexLens CanonLens { get; init; } = IndexLens.People;
+    public IReadOnlyList<StudioIndexRow> CanonRows { get; init; } = [];
+    public string? CanonReading { get; init; }
+    public double RailWidth { get; init; } = 260;
+    public double ToolWidth { get; init; } = 420;
     public bool CanPush { get; init; }
     public bool CheckOpen { get; init; }
     public bool SendOpen { get; init; }

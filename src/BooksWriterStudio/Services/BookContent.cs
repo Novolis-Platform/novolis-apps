@@ -72,11 +72,10 @@ internal sealed class BookContent(WriterSession session, SpellService spell)
                 meta = saved.Metadata;
             }
             var when = string.Join(" · ", new[] { meta.Date, meta.Time }.Where(part => !string.IsNullOrWhiteSpace(part)));
-            var numbered = ChapterInsertionService.IsNumberedChapter(chapter);
-            var label = numbered ? (++number).ToString("00") : chapter.Kind == ChapterKind.Appendix ? $"A{++appendix:00}" : "";
+            var label = ChapterNumbering.Label(chapter, ref number, ref appendix);
             rows.Add(new ChapterLine(label, string.IsNullOrWhiteSpace(meta.Title) ? chapter.Title : meta.Title,
                 chapter.Id, active, meta.Pov ?? "", meta.Location ?? "", when.Length == 0 ? "No date" : when,
-                meta.Status ?? "", chapter.FilePath, numbered));
+                meta.Status ?? "", chapter.FilePath, ChapterInsertionService.IsNumberedChapter(chapter)));
         }
         return rows;
     }

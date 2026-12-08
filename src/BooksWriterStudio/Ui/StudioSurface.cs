@@ -8,6 +8,7 @@ using Avalonia.Media;
 using BooksWriterStudio.Services;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Markdown;
+using Novolis.Avalonia.StarMap;
 using Novolis.Avalonia.Work;
 using Novolis.Work;
 
@@ -31,10 +32,8 @@ internal sealed class StudioSurface : UserControl
     string _pushDraft = "";
     double _previewZoom = MarkdownZoom.Default;
     bool _syncZoom;
-    readonly HashSet<string> _inProgressExpanded = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyDictionary<string, WorkIssueActivity> _issueActivity =
         new Dictionary<string, WorkIssueActivity>(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> _inProgressSeen = new(StringComparer.OrdinalIgnoreCase);
 
     public bool ShowPov { get; private set; } = true;
     public bool ShowLocation { get; private set; } = true;
@@ -59,6 +58,8 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? PreviewRequested;
     public event EventHandler? SpeakRequested;
     public event EventHandler? LookupRequested;
+    public event EventHandler? ChartRequested;
+    public event EventHandler? ChartNeighborsRequested;
     public event EventHandler? CheckRequested;
     public event EventHandler? SendRequested;
     public event EventHandler? IndexRequested;
@@ -90,10 +91,17 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? DismissOverlayRequested;
     public event EventHandler? ChapterListViewChanged;
     public event EventHandler? EditorViewChanged;
-    public event EventHandler? InProgressChromeToggled;
     public event EventHandler? WorkBackRequested;
-    public event EventHandler<string>? WorkLinkRequested;
     public event EventHandler<string>? WorkingUnpinRequested;
+    public event EventHandler<string>? JourneyFactRequested;
+    public event EventHandler<int>? JourneyChapterRequested;
+    public event EventHandler? CanonProblemsRequested;
+    public event EventHandler<ColumnWidths>? ColumnsResized;
+    public event EventHandler? IssueSelectionChanged;
+    public event EventHandler<DateSkewRequest>? DatesSkewed;
+
+    string? _openIssueId;
+    double _issueHeight = 200;
 
     public StudioSurface()
     {
@@ -101,6 +109,7 @@ internal sealed class StudioSurface : UserControl
         _pdf = PdfViewer(packetPath: null);
         _chapters.ChapterChosen += (_, id) => ChapterChosen?.Invoke(this, id);
         _chapters.InsertRequested += (_, where) => InsertChapterRequested?.Invoke(this, where);
+        _chapters.ColumnsButton.Flyout = new Flyout { Content = ColumnsMenu() };
         _markdown.ZoomScaleChanged += (_, scale) => SetPreviewZoom(scale);
         _pdf.ZoomChanged += (_, scale) => SetPreviewZoom(scale);
     }
@@ -117,11 +126,11 @@ internal sealed class StudioSurface : UserControl
             _pushButton.IsVisible = canPush && !dirty;
     }
 
-    public void UpdateReferences(IReadOnlyList<ReferenceHit> hits, string? reading)
+    public void UpdateReferences(IReadOnlyList<ReferenceHit> hits, string? openPath)
     {
         if (_refsList is null)
             return;
-        FillReferences(_refsList, hits, reading);
+        FillReferences(_refsList, hits, openPath);
     }
 
     public void ShowLibrary(LibraryPresentation model)
@@ -133,7 +142,7 @@ internal sealed class StudioSurface : UserControl
             stack.Children.Add(Title("Choose a repo"));
             stack.Children.Add(Muted("Local checkout. The remote shows once the repo is open."));
             stack.Children.Add(Primary("Choose repo", (_, _) => ChooseRepoRequested?.Invoke(this, EventArgs.Empty)));
-            Present(stack);
+            Present(new ScrollViewer { Content = stack });
             return;
         }
 
@@ -148,7 +157,7 @@ internal sealed class StudioSurface : UserControl
             stack.Children.Add(Title("Where are the manuscripts?"));
             stack.Children.Add(Muted("src is not in this repo."));
             stack.Children.Add(Primary("Choose folder", (_, _) => ChooseFolderRequested?.Invoke(this, EventArgs.Empty)));
-            Present(stack);
+            Present(new ScrollViewer { Content = stack });
             return;
         }
 
@@ -190,35 +199,41 @@ internal sealed class StudioSurface : UserControl
         _issueActivity = model.IssueActivity;
 
         var (bar, actions) = Bar(model.ChapterLabel);
-        actions.Children.Add(Choice("Preview", model.PreviewOpen, (_, _) => PreviewRequested?.Invoke(this, EventArgs.Empty)));
-        actions.Children.Add(Quiet("Speak", (_, _) => SpeakRequested?.Invoke(this, EventArgs.Empty)));
-        actions.Children.Add(Choice("References", model.ReferencesOpen, (_, _) => LookupRequested?.Invoke(this, EventArgs.Empty)));
+        actions.Children.Add(Choice("Reader view", model.Room == EditorRoom.Reader, (_, _) => PreviewRequested?.Invoke(this, EventArgs.Empty)));
+        actions.Children.Add(Choice("Journey", model.Room == EditorRoom.Journey, (_, _) => ChartRequested?.Invoke(this, EventArgs.Empty)));
+        actions.Children.Add(Choice("Chapter pages", model.Room == EditorRoom.ChapterPage, (_, _) => LookupRequested?.Invoke(this, EventArgs.Empty)));
+        actions.Children.Add(Quiet("Read aloud", (_, _) => SpeakRequested?.Invoke(this, EventArgs.Empty)));
         var save = model.Dirty
             ? Primary("Save", (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty))
             : Quiet("Save", (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty));
         _saveButton = save;
         actions.Children.Add(save);
-        var push = Quiet("Push changes", (_, _) => PushRequested?.Invoke(this, EventArgs.Empty));
+        var push = Quiet("Commit", (_, _) => PushRequested?.Invoke(this, EventArgs.Empty));
         push.IsVisible = model.CanPush && !model.Dirty;
         _pushButton = push;
         actions.Children.Add(push);
-        var fullPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Full;
-        var splitPreview = model.PreviewOpen && model.PreviewLayout == PreviewLayout.Split;
-        PruneInProgressExpanded(model.InProgressChrome);
-        EnsureWorkingExpanded(model.InProgressChrome);
         var menu = BuildMenu();
-        // Working is a docked editor column — never a menu flyout / centered overlay.
-        var showWorking = model.InProgressChrome.Count > 0 && !model.ReferencesOpen && !splitPreview && !fullPreview;
         if (Content is not PageFrame frame)
         {
             Detach(_chapters);
             frame = new PageFrame(menu, _chapters);
+            frame.ColumnsResized += (_, widths) => ColumnsResized?.Invoke(this, widths);
             Content = frame;
         }
         else
             frame.SetMenu(menu);
-        var grid = frame.Begin(bar, model.ChaptersOpen, model.ReferencesOpen, splitPreview, showWorking);
-        var column = 1;
+        var fullReader = model.Room == EditorRoom.Reader && model.PreviewLayout == PreviewLayout.Full;
+        var draftOpen = !fullReader;
+        var tool = model.Room switch
+        {
+            EditorRoom.Reader => PageFrame.ToolWidth.Half,
+            EditorRoom.Journey => PageFrame.ToolWidth.Half,
+            EditorRoom.Canon => PageFrame.ToolWidth.Half,
+            EditorRoom.ChapterPage when !string.IsNullOrWhiteSpace(model.ReferenceReading) => PageFrame.ToolWidth.Half,
+            EditorRoom.ChapterPage => PageFrame.ToolWidth.Names,
+            _ => PageFrame.ToolWidth.None,
+        };
+        var slots = frame.Begin(bar, model.ChaptersOpen, draftOpen, tool != PageFrame.ToolWidth.None, model.RailWidth, model.ToolWidth);
         if (model.ChaptersOpen)
         {
             _chapters.Show(
@@ -229,92 +244,269 @@ internal sealed class StudioSurface : UserControl
                 model.ShowStatusMeta);
         }
 
-        if (!fullPreview)
+        Detach(editor);
+        if (draftOpen)
         {
-            var body = new DockPanel { LastChildFill = true, Margin = new Thickness(16, 12) };
-            var title = new TextBlock
-            {
-                Text = model.Title,
-                FontSize = 16,
-                Foreground = GraphicalProfile.TextBrush,
-            };
-            Pin(title, Dock.Top);
-            body.Children.Add(title);
-            var dateline = new TextBlock
-            {
-                Text = model.Dateline,
-                Foreground = GraphicalProfile.TextBrush,
-                Opacity = 0.62,
-                FontSize = 12,
-                Margin = new Thickness(0, 2, 0, 10),
-            };
-            Pin(dateline, Dock.Top);
-            body.Children.Add(dateline);
-            Adopt(editor, body);
-            Grid.SetColumn(body, column++);
-            grid.Children.Add(body);
+            var draft = DraftColumn(model, editor);
+            Grid.SetColumn(draft, slots.Draft);
+            frame.Columns.Children.Add(draft);
         }
 
-        if (splitPreview || fullPreview)
-        {
-            var preview = new DockPanel { LastChildFill = true };
-            var tools = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Margin = new Thickness(8, 6),
-            };
-            tools.Children.Add(Choice("Split", model.PreviewLayout == PreviewLayout.Split, (_, _) => LayoutRequested?.Invoke(this, PreviewLayout.Split)));
-            tools.Children.Add(Choice("Full", model.PreviewLayout == PreviewLayout.Full, (_, _) => LayoutRequested?.Invoke(this, PreviewLayout.Full)));
-            tools.Children.Add(Choice("Markdown", model.PreviewRender == PreviewRender.Markdown, (_, _) => RenderRequested?.Invoke(this, PreviewRender.Markdown)));
-            tools.Children.Add(Choice("PDF", model.PreviewRender == PreviewRender.Pdf, (_, _) => RenderRequested?.Invoke(this, PreviewRender.Pdf)));
-            tools.Children.Add(ZoomTools());
-            Pin(tools, Dock.Top);
-            preview.Children.Add(tools);
-            preview.Children.Add(model.PreviewRender == PreviewRender.Pdf
-                ? LivePdf(model.PreviewPages, model.PreviewNote)
-                : MarkdownView(model.PreviewMarkdown));
-            var host = new Border
-            {
-                BorderBrush = GraphicalProfile.BorderBrush,
-                BorderThickness = new Thickness(1, 0, 0, 0),
-                Child = preview,
-            };
-            Grid.SetColumn(host, column);
-            grid.Children.Add(host);
-        }
-        else if (model.ReferencesOpen)
-        {
-            var side = new DockPanel { LastChildFill = true };
-            var tools = new StackPanel { Margin = new Thickness(12, 8, 12, 0) };
-            tools.Children.Add(Muted("This chapter"));
-            Pin(tools, Dock.Top);
-            side.Children.Add(tools);
-            _refsList = new StackPanel { Margin = new Thickness(12, 4, 12, 12), Spacing = 4 };
-            FillReferences(_refsList, model.References, model.ReferenceReading);
-            side.Children.Add(new ScrollViewer { Content = _refsList });
-            var host = new Border
-            {
-                BorderBrush = GraphicalProfile.BorderBrush,
-                BorderThickness = new Thickness(1, 0, 0, 0),
-                Child = side,
-            };
-            Grid.SetColumn(host, column);
-            grid.Children.Add(host);
-        }
-        else if (showWorking)
+        if (tool != PageFrame.ToolWidth.None)
         {
             var host = new Border
             {
                 BorderBrush = GraphicalProfile.BorderBrush,
                 BorderThickness = new Thickness(1, 0, 0, 0),
-                Child = WorkingSidePanel(model.InProgressChrome),
+                Child = Beside(model),
             };
-            Grid.SetColumn(host, column);
-            grid.Children.Add(host);
+            Grid.SetColumn(host, slots.Tool);
+            frame.Columns.Children.Add(host);
         }
 
         frame.ShowOverlay(Overlay(model));
+    }
+
+    Control Beside(PagePresentation model)
+    {
+        if (model.Room == EditorRoom.Reader)
+            return ReaderRoom(model);
+        if (model.Room == EditorRoom.Canon)
+            return CanonRoom(model);
+        if (model.Room == EditorRoom.Journey)
+            return model.Chart is { } chart
+                ? JourneyRoom(chart, model.ChartNeighbors)
+                : new TextBlock
+                {
+                    Text = "No journey yet.",
+                    Margin = new Thickness(16),
+                    Foreground = GraphicalProfile.TextBrush,
+                };
+        return ChapterPagesColumn(model);
+    }
+
+    Control DraftColumn(PagePresentation model, Control editor)
+    {
+        var draft = DraftRoom(model, editor);
+        if (model.InProgressChrome.Count == 0)
+            return draft;
+        var open = model.InProgressChrome.FirstOrDefault(issue => issue.Id.Value == _openIssueId);
+        if (open is null)
+        {
+            _openIssueId = null;
+            var dock = new DockPanel { LastChildFill = true };
+            var titles = IssueTitles(model);
+            Pin(titles, Dock.Bottom);
+            dock.Children.Add(titles);
+            dock.Children.Add(draft);
+            return dock;
+        }
+
+        var grid = new Grid
+        {
+            RowDefinitions = new RowDefinitions($"*,6,{Math.Clamp(_issueHeight, 96, 520)}"),
+        };
+        grid.RowDefinitions[2].MinHeight = 96;
+        grid.RowDefinitions[2].MaxHeight = 520;
+        Grid.SetRow(draft, 0);
+        var split = new GridSplitter
+        {
+            Height = 6,
+            ResizeDirection = GridResizeDirection.Rows,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = GraphicalProfile.BorderBrush,
+        };
+        split.PointerReleased += (_, _) =>
+        {
+            if (grid.RowDefinitions[2].Height.IsAbsolute)
+                _issueHeight = grid.RowDefinitions[2].Height.Value;
+        };
+        Grid.SetRow(split, 1);
+        var issue = IssueStrip(model, open);
+        Grid.SetRow(issue, 2);
+        grid.Children.Add(draft);
+        grid.Children.Add(split);
+        grid.Children.Add(issue);
+        return grid;
+    }
+
+    Control IssueTitles(PagePresentation model)
+    {
+        var titles = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4) };
+        foreach (var issue in model.InProgressChrome)
+        {
+            var id = issue.Id.Value;
+            var label = "#" + id + " " + issue.Title;
+            titles.Children.Add(Choice(label, id == _openIssueId, (_, _) => SelectIssue(id)));
+        }
+
+        return new Border
+        {
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Background = GraphicalProfile.SurfaceBrush,
+            Child = titles,
+        };
+    }
+
+    Control IssueStrip(PagePresentation model, WorkIssue open)
+    {
+        var root = new DockPanel { LastChildFill = true };
+        var titles = IssueTitles(model);
+        Pin(titles, Dock.Top);
+        root.Children.Add(titles);
+        var unpin = Quiet("Unpin", (_, _) => WorkingUnpinRequested?.Invoke(this, open.Id.Value));
+        unpin.HorizontalAlignment = HorizontalAlignment.Left;
+        unpin.Margin = new Thickness(8, 0, 8, 4);
+        Pin(unpin, Dock.Bottom);
+        root.Children.Add(unpin);
+        var activity = _issueActivity.TryGetValue(open.Id.Value, out var found) ? found : WorkIssueActivity.None;
+        var theme = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light
+            ? MarkdownPreviewTheme.GitHubLight
+            : MarkdownPreviewTheme.StudioDark;
+        var preview = new MarkdownPreviewPane
+        {
+            PreviewTheme = theme,
+            SideMarginFraction = 0,
+            Markdown = IssueMarkdown(open, activity),
+        };
+        preview.LinkClicked += (_, link) => OpenLink(link);
+        root.Children.Add(preview);
+        return root;
+    }
+
+    static string IssueMarkdown(WorkIssue open, WorkIssueActivity activity)
+    {
+        var text = string.IsNullOrWhiteSpace(open.Body)
+            ? "No instructions on this issue."
+            : open.Body.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var links = new List<string>();
+        foreach (var check in activity.Checks)
+            links.Add(LinkLine($"{check.Name} — {check.Conclusion}", check.Url));
+        foreach (var release in activity.Releases)
+            links.Add(LinkLine(release.Title, release.Url));
+        if (links.Count == 0)
+            return text;
+        return text + "\n\n" + string.Join("\n", links);
+    }
+
+    static string LinkLine(string label, string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return label;
+        var safe = label.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal);
+        return $"[{safe}]({url})";
+    }
+
+    static void OpenLink(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            return;
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri)
+        {
+            UseShellExecute = true,
+            CreateNoWindow = true,
+        });
+    }
+
+    void SelectIssue(string id)
+    {
+        _openIssueId = string.Equals(_openIssueId, id, StringComparison.Ordinal) ? null : id;
+        IssueSelectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    Control DraftRoom(PagePresentation model, Control editor)
+    {
+        var body = new DockPanel { LastChildFill = true, Margin = new Thickness(16, 12) };
+        var title = new TextBlock
+        {
+            Text = model.Title,
+            FontSize = 16,
+            Foreground = GraphicalProfile.TextBrush,
+        };
+        Pin(title, Dock.Top);
+        body.Children.Add(title);
+        var dateline = new TextBlock
+        {
+            Text = model.Dateline,
+            Foreground = GraphicalProfile.TextBrush,
+            Opacity = 0.62,
+            FontSize = 12,
+            Margin = new Thickness(0, 2, 0, 10),
+        };
+        Pin(dateline, Dock.Top);
+        body.Children.Add(dateline);
+        Adopt(editor, body);
+        return body;
+    }
+
+    Control ReaderRoom(PagePresentation model)
+    {
+        var preview = new DockPanel { LastChildFill = true };
+        var tools = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(8, 6),
+        };
+        tools.Children.Add(Choice("Split", model.PreviewLayout == PreviewLayout.Split, (_, _) => LayoutRequested?.Invoke(this, PreviewLayout.Split)));
+        tools.Children.Add(Choice("Full", model.PreviewLayout == PreviewLayout.Full, (_, _) => LayoutRequested?.Invoke(this, PreviewLayout.Full)));
+        tools.Children.Add(Choice("Markdown", model.PreviewRender == PreviewRender.Markdown, (_, _) => RenderRequested?.Invoke(this, PreviewRender.Markdown)));
+        tools.Children.Add(Choice("PDF", model.PreviewRender == PreviewRender.Pdf, (_, _) => RenderRequested?.Invoke(this, PreviewRender.Pdf)));
+        tools.Children.Add(ZoomTools());
+        Pin(tools, Dock.Top);
+        preview.Children.Add(tools);
+        preview.Children.Add(model.PreviewRender == PreviewRender.Pdf
+            ? LivePdf(model.PreviewPages, model.PreviewNote)
+            : MarkdownView(model.PreviewMarkdown));
+        return preview;
+    }
+
+    Control ChapterPageRoom(string? reading)
+    {
+        if (string.IsNullOrWhiteSpace(reading))
+            return new TextBlock
+            {
+                Text = "Choose a chapter page.",
+                Margin = new Thickness(16),
+                Foreground = GraphicalProfile.TextBrush,
+            };
+        return MarkdownView(reading);
+    }
+
+    Control ChapterPagesColumn(PagePresentation model)
+    {
+        var root = new DockPanel { LastChildFill = true };
+        var names = new StackPanel { Margin = new Thickness(12, 8, 12, 8), Spacing = 8 };
+        names.Children.Add(Muted("Chapter pages"));
+        _refsList = new StackPanel { Spacing = 2 };
+        FillReferences(_refsList, model.References, model.OpenReferencePath);
+        names.Children.Add(_refsList);
+        var list = new ScrollViewer
+        {
+            Content = names,
+            MaxHeight = string.IsNullOrWhiteSpace(model.ReferenceReading) ? double.PositiveInfinity : 220,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        };
+        Pin(list, Dock.Top);
+        root.Children.Add(list);
+        if (!string.IsNullOrWhiteSpace(model.ReferenceReading))
+            root.Children.Add(ChapterPageRoom(model.ReferenceReading));
+        return root;
+    }
+
+    Control ColumnsMenu()
+    {
+        var menu = new StackPanel { Spacing = 6, MinWidth = 180 };
+        menu.Children.Add(Muted("Chapter list"));
+        menu.Children.Add(ViewToggle("Point of view", ShowPov, value => ShowPov = value, editor: false));
+        menu.Children.Add(ViewToggle("Place", ShowLocation, value => ShowLocation = value, editor: false));
+        menu.Children.Add(ViewToggle("Date", ShowDate, value => ShowDate = value, editor: false));
+        menu.Children.Add(ViewToggle("Status", ShowStatusMeta, value => ShowStatusMeta = value, editor: false));
+        menu.Children.Add(Muted("Draft"));
+        menu.Children.Add(ViewToggle("Line numbers", ShowLineNumbers, value => ShowLineNumbers = value, editor: true));
+        menu.Children.Add(ViewToggle("Current line", HighlightCurrentLine, value => HighlightCurrentLine = value, editor: true));
+        return menu;
     }
 
     public void ShowPreview(PreviewPresentation model, Control? source)
@@ -429,9 +621,8 @@ internal sealed class StudioSurface : UserControl
     {
         _ = inProgressChrome;
         _saveButton = null;
-        ActiveMenu = "Work";
+        ActiveMenu = "Issues";
         var root = new DockPanel { LastChildFill = true };
-        Pin(BuildMenu(), Dock.Top);
         var back = new Border
         {
             BorderBrush = GraphicalProfile.BorderBrush,
@@ -450,6 +641,7 @@ internal sealed class StudioSurface : UserControl
     public void ShowIndex(string bookTitle, IndexLens lens, IReadOnlyList<StudioIndexRow> rows)
     {
         _saveButton = null;
+        ActiveMenu = "Canon";
         var root = new DockPanel { LastChildFill = true };
         var (bar, actions) = Bar(bookTitle);
         actions.Children.Add(Choice("Problems", lens == IndexLens.Problems, (_, _) => LensRequested?.Invoke(this, IndexLens.Problems)));
@@ -490,7 +682,7 @@ internal sealed class StudioSurface : UserControl
     {
         _saveButton = null;
         var root = new DockPanel { LastChildFill = true };
-        var (bar, actions) = Bar($"Send {model.BookTitle}");
+        var (bar, actions) = Bar($"Export {model.BookTitle}");
         actions.Children.Add(Quiet("Close", (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty)));
         Pin(bar, Dock.Top);
         root.Children.Add(bar);
@@ -664,32 +856,11 @@ internal sealed class StudioSurface : UserControl
             Margin = new Thickness(8, 4),
             VerticalAlignment = VerticalAlignment.Top,
         };
-        var view = Quiet("View");
-        view.Flyout = new Flyout
-        {
-            Content = new StackPanel
-            {
-                Spacing = 6,
-                MinWidth = 180,
-                Children =
-                {
-                    Muted("Chapter list"),
-                    ViewToggle("Point of view", ShowPov, value => ShowPov = value, editor: false),
-                    ViewToggle("Location", ShowLocation, value => ShowLocation = value, editor: false),
-                    ViewToggle("Date", ShowDate, value => ShowDate = value, editor: false),
-                    ViewToggle("Status", ShowStatusMeta, value => ShowStatusMeta = value, editor: false),
-                    Muted("Editor"),
-                    ViewToggle("Line numbers", ShowLineNumbers, value => ShowLineNumbers = value, editor: true),
-                    ViewToggle("Line highlight", HighlightCurrentLine, value => HighlightCurrentLine = value, editor: true),
-                },
-            },
-        };
-        bar.Children.Add(view);
-        bar.Children.Add(MenuItem("Check", false, (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty)));
-        bar.Children.Add(MenuItem("Index", ActiveMenu == "Index", (_, _) => IndexRequested?.Invoke(this, EventArgs.Empty)));
-        bar.Children.Add(MenuItem("Send", false, (_, _) => SendRequested?.Invoke(this, EventArgs.Empty)));
-        bar.Children.Add(MenuItem("Work", ActiveMenu == "Work", (_, _) => WorkRequested?.Invoke(this, EventArgs.Empty)));
-        bar.Children.Add(MenuItem("Library", ActiveMenu == "Library", (_, _) => LibraryRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Margin notes", false, (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Canon", ActiveMenu == "Canon", (_, _) => IndexRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Export", false, (_, _) => SendRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Issues", ActiveMenu == "Issues", (_, _) => WorkRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Books", ActiveMenu == "Books", (_, _) => LibraryRequested?.Invoke(this, EventArgs.Empty)));
         return new Border
         {
             BorderBrush = GraphicalProfile.BorderBrush,
@@ -697,185 +868,6 @@ internal sealed class StudioSurface : UserControl
             Background = GraphicalProfile.SurfaceBrush,
             Child = bar,
         };
-    }
-
-    Control WorkingSidePanel(IReadOnlyList<WorkIssue> working)
-    {
-        var root = new DockPanel { LastChildFill = true };
-        var header = new DockPanel { Margin = new Thickness(12, 10, 12, 8) };
-        header.Children.Add(new TextBlock
-        {
-            Text = "Working",
-            FontWeight = FontWeight.SemiBold,
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = GraphicalProfile.TextBrush,
-        });
-        Pin(header, Dock.Top);
-        root.Children.Add(header);
-        var list = new StackPanel { Spacing = 12, Margin = new Thickness(12, 0, 12, 12) };
-        foreach (var issue in working)
-            list.Children.Add(WorkingSideCard(issue));
-        root.Children.Add(new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Content = list,
-        });
-        return root;
-    }
-
-    Control WorkingSideCard(WorkIssue issue)
-    {
-        var id = issue.Id.Value;
-        var expanded = _inProgressExpanded.Contains(id);
-        var card = new Border
-        {
-            Background = GraphicalProfile.SurfaceBrush,
-            BorderBrush = GraphicalProfile.BorderBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(10, 8),
-            Child = new StackPanel { Spacing = 8 },
-        };
-        var stack = (StackPanel)card.Child!;
-        var titleRow = new DockPanel();
-        var unpin = Quiet("Unpin", (_, _) => WorkingUnpinRequested?.Invoke(this, id));
-        Pin(unpin, Dock.Right);
-        titleRow.Children.Add(unpin);
-        var toggle = new Button
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Content = new StackPanel
-            {
-                Spacing = 2,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = $"#{id}",
-                        FontSize = 12,
-                        FontWeight = FontWeight.SemiBold,
-                        Foreground = GraphicalProfile.TextBrush,
-                    },
-                    new TextBlock
-                    {
-                        Text = issue.Title,
-                        FontSize = 12,
-                        Foreground = GraphicalProfile.TextBrush,
-                        Opacity = 0.78,
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                },
-            },
-        };
-        toggle.Click += (_, _) =>
-        {
-            ToggleInProgressChrome(id);
-            InProgressChromeToggled?.Invoke(this, EventArgs.Empty);
-        };
-        titleRow.Children.Add(toggle);
-        stack.Children.Add(titleRow);
-        if (expanded)
-        {
-            stack.Children.Add(IssueBodyPreview(issue.Body));
-            stack.Children.Add(ActivityBlock(_issueActivity.TryGetValue(id, out var activity) ? activity : WorkIssueActivity.None));
-        }
-
-        return card;
-    }
-
-    Control ActivityBlock(WorkIssueActivity activity)
-    {
-        var stack = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
-        stack.Children.Add(Muted("CI"));
-        if (activity.Checks.Count == 0)
-            stack.Children.Add(Muted("No associated runs."));
-        foreach (var check in activity.Checks)
-            stack.Children.Add(ActivityLink($"{check.Name} — {check.Conclusion}", check.Url));
-        stack.Children.Add(Muted("Releases"));
-        if (activity.Releases.Count == 0)
-            stack.Children.Add(Muted("No associated releases."));
-        foreach (var release in activity.Releases)
-            stack.Children.Add(ActivityLink(release.Title, release.Url));
-        return stack;
-    }
-
-    Control ActivityLink(string label, string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-            return Muted(label);
-        var button = Quiet(label, (_, _) => OpenExternal(url));
-        button.HorizontalAlignment = HorizontalAlignment.Left;
-        button.Padding = new Thickness(0, 2);
-        return button;
-    }
-
-    static void OpenExternal(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
-            return;
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-    }
-
-    Control IssueBodyPreview(string? markdown)
-    {
-        if (string.IsNullOrWhiteSpace(markdown))
-            return new TextBlock
-            {
-                Text = "(No description)",
-                Margin = new Thickness(0, 4),
-                FontSize = 12,
-                Foreground = GraphicalProfile.TextBrush,
-                Opacity = 0.62,
-            };
-
-        var theme = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light
-            ? MarkdownPreviewTheme.GitHubLight
-            : MarkdownPreviewTheme.StudioDark;
-        var rewritten = WorkIssueLinks.Rewrite(markdown, CurrentBookForLinks);
-        var source = rewritten.Replace("\r\n", "\n", StringComparison.Ordinal);
-        var html = MarkdownPreviewHtml.ToBodyHtml(source, theme);
-        var pane = new MarkdownPreviewPane
-        {
-            PreviewTheme = theme,
-            DocumentBodyHtml = html,
-            SideMarginFraction = 0,
-            MinHeight = 220,
-            Margin = new Thickness(0, 2, 0, 0),
-        };
-        pane.LinkClicked += (_, href) => WorkLinkRequested?.Invoke(this, href);
-        return pane;
-    }
-
-    /// <summary>Set by the shell before presenting the page so issue links resolve into the open book.</summary>
-    public Novolis.Manuscript.BookInfo? CurrentBookForLinks { get; set; }
-
-    void ToggleInProgressChrome(string issueId)
-    {
-        if (!_inProgressExpanded.Add(issueId))
-            _inProgressExpanded.Remove(issueId);
-    }
-
-    void PruneInProgressExpanded(IReadOnlyList<WorkIssue> issues)
-    {
-        var live = issues.Select(issue => issue.Id.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _inProgressExpanded.RemoveWhere(id => !live.Contains(id));
-        _inProgressSeen.RemoveWhere(id => !live.Contains(id));
-    }
-
-    void EnsureWorkingExpanded(IReadOnlyList<WorkIssue> issues)
-    {
-        // Expand newly pinned items once so the body (and book links) show beside the editor.
-        foreach (var issue in issues)
-        {
-            var id = issue.Id.Value;
-            if (_inProgressSeen.Add(id))
-                _inProgressExpanded.Add(id);
-        }
     }
 
     CheckBox ViewToggle(string label, bool on, Action<bool> set, bool editor)
@@ -912,11 +904,11 @@ internal sealed class StudioSurface : UserControl
     Control? Overlay(PagePresentation model)
     {
         if (model.PushOpen)
-            return Dialog("Push changes", PushBody(model));
+            return Dialog("Commit", PushBody(model));
         if (model.SendOpen && model.Packet is not null)
-            return Dialog("Send", PacketBody(model.Packet));
+            return Dialog("Export", PacketBody(model.Packet));
         if (model.CheckOpen || model.MarginOpen)
-            return Dialog("Check", CheckBody(model));
+            return Dialog("Margin notes", CheckBody(model));
         return null;
     }
 
@@ -950,7 +942,7 @@ internal sealed class StudioSurface : UserControl
         return stack;
     }
 
-    static Control CheckBody(PagePresentation model)
+    Control CheckBody(PagePresentation model)
     {
         var stack = new StackPanel { Spacing = 8 };
         stack.Children.Add(Title(model.ChapterLabel));
@@ -958,6 +950,8 @@ internal sealed class StudioSurface : UserControl
             stack.Children.Add(Muted("Nothing waiting in this chapter."));
         foreach (var note in model.MarginNotes)
             stack.Children.Add(Body(note));
+        if (model.CanonHasProblems)
+            stack.Children.Add(Quiet("Canon, Problems", (_, _) => CanonProblemsRequested?.Invoke(this, EventArgs.Empty)));
         return stack;
     }
 
@@ -1039,25 +1033,31 @@ internal sealed class StudioSurface : UserControl
         return scrim;
     }
 
-    void FillReferences(StackPanel list, IReadOnlyList<ReferenceHit> hits, string? reading)
+    void FillReferences(StackPanel list, IReadOnlyList<ReferenceHit> hits, string? openPath)
     {
         list.Children.Clear();
         if (hits.Count == 0)
-            list.Children.Add(Muted("This chapter's frontmatter does not point at a reference."));
+            list.Children.Add(Muted("No pages on this chapter."));
         foreach (var hit in hits)
         {
+            var open = !string.IsNullOrWhiteSpace(openPath)
+                && string.Equals(hit.FilePath, openPath, StringComparison.OrdinalIgnoreCase);
             var button = new Button
             {
-                Background = Brushes.Transparent,
+                Background = open ? GraphicalProfile.RaisedBrush : Brushes.Transparent,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Content = new StackPanel
                 {
                     Children =
                     {
-                        new TextBlock { Text = hit.Title, Foreground = GraphicalProfile.TextBrush },
-                        new TextBlock { Text = hit.SetTitle, Foreground = GraphicalProfile.MutedBrush, FontSize = 11 },
-                        new TextBlock { Text = hit.Excerpt, Foreground = GraphicalProfile.TextBrush, TextWrapping = TextWrapping.Wrap, FontSize = 12 },
+                        new TextBlock { Text = hit.Title, Foreground = GraphicalProfile.TextBrush, TextWrapping = TextWrapping.Wrap },
+                        new TextBlock
+                        {
+                            Text = string.IsNullOrWhiteSpace(hit.Excerpt) ? hit.SetTitle : hit.SetTitle + " · " + hit.Excerpt,
+                            Foreground = GraphicalProfile.MutedBrush,
+                            FontSize = 11,
+                        },
                     },
                 },
             };
@@ -1065,10 +1065,6 @@ internal sealed class StudioSurface : UserControl
             button.Click += (_, _) => ReferenceChosen?.Invoke(this, chosen);
             list.Children.Add(button);
         }
-
-        if (!string.IsNullOrWhiteSpace(reading))
-            list.Children.Add(Body(reading));
-        list.Children.Add(Quiet("Read a file outside the library", (_, _) => ReadAnythingRequested?.Invoke(this, EventArgs.Empty)));
     }
 
     static (Grid Bar, StackPanel Actions) Bar(string label)
@@ -1096,7 +1092,335 @@ internal sealed class StudioSurface : UserControl
         return (bar, actions);
     }
 
+    Control DateSkew(string chapterId, int suggestedDays)
+    {
+        var stack = new StackPanel { Spacing = 6 };
+        if (suggestedDays > 0)
+        {
+            var number = suggestedDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var word = suggestedDays == 1 ? "day" : "days";
+            var keep = Sentence("Keep this date. Move earlier chapters back " + number + " " + word + ".");
+            keep.Background = GraphicalProfile.RaisedBrush;
+            keep.Click += (_, _) => DatesSkewed?.Invoke(this, new DateSkewRequest(chapterId, -suggestedDays, BeforeChapter: true));
+            var shift = Sentence("Move this chapter and later dates forward " + number + " " + word + ".");
+            shift.Click += (_, _) => DatesSkewed?.Invoke(this, new DateSkewRequest(chapterId, suggestedDays, BeforeChapter: false));
+            stack.Children.Add(keep);
+            stack.Children.Add(shift);
+        }
+
+        stack.Children.Add(Nudge(chapterId, suggestedDays > 0));
+        return stack;
+    }
+
+    Control Nudge(string chapterId, bool besideRepair)
+    {
+        var before = besideRepair;
+        var count = new TextBox
+        {
+            Text = "1",
+            Width = 48,
+            MinHeight = 28,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        var earlierChapters = Scope("Chapters before this");
+        var thisChapter = Scope("This chapter and after");
+        var caption = new TextBlock
+        {
+            Foreground = GraphicalProfile.MutedBrush,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        void ShowScope()
+        {
+            earlierChapters.Background = before ? GraphicalProfile.RaisedBrush : Brushes.Transparent;
+            thisChapter.Background = before ? Brushes.Transparent : GraphicalProfile.RaisedBrush;
+            caption.Text = before
+                ? "Only chapters before this one change. This date stays."
+                : "This chapter and every later date change, including a birthday.";
+        }
+
+        earlierChapters.Click += (_, _) =>
+        {
+            before = true;
+            ShowScope();
+        };
+        thisChapter.Click += (_, _) =>
+        {
+            before = false;
+            ShowScope();
+        };
+        ShowScope();
+
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = besideRepair ? "Nudge by hand" : "Move",
+            Foreground = GraphicalProfile.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+        });
+        row.Children.Add(count);
+        row.Children.Add(earlierChapters);
+        row.Children.Add(thisChapter);
+        row.Children.Add(Quiet("Earlier", (_, _) => Skew(chapterId, count, forward: false, before)));
+        row.Children.Add(Quiet("Later", (_, _) => Skew(chapterId, count, forward: true, before)));
+
+        return new StackPanel
+        {
+            Spacing = 4,
+            Children = { row, caption },
+        };
+    }
+
+    static Button Scope(string label)
+    {
+        var button = Labeled(label, Brushes.Transparent, GraphicalProfile.TextBrush);
+        button.BorderBrush = GraphicalProfile.BorderBrush;
+        button.BorderThickness = new Thickness(1);
+        return button;
+    }
+
+    static Button Sentence(string label)
+    {
+        return new Button
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 6),
+            Content = new TextBlock
+            {
+                Text = label,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = GraphicalProfile.TextBrush,
+                FontFamily = GraphicalProfile.BodyFont,
+            },
+        };
+    }
+
+    void Skew(string chapterId, TextBox count, bool forward, bool before)
+    {
+        if (!int.TryParse(count.Text?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var days) || days == 0)
+            return;
+        var magnitude = Math.Abs(days);
+        DatesSkewed?.Invoke(this, new DateSkewRequest(chapterId, forward ? magnitude : -magnitude, before));
+    }
+
     static void Pin(Control control, Dock dock) => DockPanel.SetDock(control, dock);
+
+    Control CanonRoom(PagePresentation model)
+    {
+        var room = new DockPanel { LastChildFill = true };
+        var tools = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(12, 8, 12, 0),
+        };
+        tools.Children.Add(Choice("People", model.CanonLens == IndexLens.People, (_, _) => LensRequested?.Invoke(this, IndexLens.People)));
+        tools.Children.Add(Choice("Places", model.CanonLens == IndexLens.Places, (_, _) => LensRequested?.Invoke(this, IndexLens.Places)));
+        tools.Children.Add(Choice("Time", model.CanonLens == IndexLens.Time, (_, _) => LensRequested?.Invoke(this, IndexLens.Time)));
+        tools.Children.Add(Choice("Chart", model.CanonLens == IndexLens.Chart, (_, _) => LensRequested?.Invoke(this, IndexLens.Chart)));
+        tools.Children.Add(Choice("Problems", model.CanonLens == IndexLens.Problems, (_, _) => LensRequested?.Invoke(this, IndexLens.Problems)));
+        Pin(tools, Dock.Top);
+        room.Children.Add(tools);
+
+        if (model.CanonLens == IndexLens.Chart)
+        {
+            room.Children.Add(model.Chart is { } chart ? ChartPage(chart, model.ChartNeighbors) : Body("No journey yet."));
+            return room;
+        }
+
+        var list = new StackPanel();
+        foreach (var row in model.CanonRows)
+        {
+            if (!string.IsNullOrWhiteSpace(row.PagePath))
+            {
+                var button = new Button
+                {
+                    Background = Brushes.Transparent,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Content = new StackPanel
+                    {
+                        Margin = new Thickness(12, 8),
+                        Children =
+                        {
+                            new TextBlock { Text = row.Title, Foreground = GraphicalProfile.TextBrush, FontSize = 14, TextWrapping = TextWrapping.Wrap },
+                            new TextBlock { Text = row.Detail, Foreground = GraphicalProfile.MutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+                        },
+                    },
+                };
+                var chosen = row;
+                button.Click += (_, _) => IndexRowChosen?.Invoke(this, chosen);
+                list.Children.Add(button);
+                continue;
+            }
+
+            var block = new StackPanel { Margin = new Thickness(12, 8), Spacing = 4 };
+            block.Children.Add(new TextBlock { Text = row.Title, Foreground = GraphicalProfile.TextBrush, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(row.Detail))
+                block.Children.Add(new TextBlock { Text = row.Detail, Foreground = GraphicalProfile.MutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            if (row.Skewable && row.ChapterId is { } chapterId)
+                block.Children.Add(DateSkew(chapterId, row.SkewDays));
+
+            list.Children.Add(block);
+        }
+
+        if (string.IsNullOrWhiteSpace(model.CanonReading))
+        {
+            room.Children.Add(new ScrollViewer { Content = list });
+            return room;
+        }
+
+        var names = new ScrollViewer { Content = list, MaxHeight = 220 };
+        Pin(names, Dock.Top);
+        room.Children.Add(names);
+        room.Children.Add(new ScrollViewer
+        {
+            Content = new TextBlock
+            {
+                Text = model.CanonReading,
+                Foreground = GraphicalProfile.TextBrush,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                Margin = new Thickness(12),
+            },
+        });
+        return room;
+    }
+
+    Control ChartPage(JourneyChartModel chart, bool neighbors)
+    {
+        var page = new DockPanel { LastChildFill = true };
+        var hops = new StackPanel { Margin = new Thickness(12, 8, 12, 12), Spacing = 6 };
+        if (chart.Legs.Count == 0)
+            hops.Children.Add(Muted("No hops through this chapter."));
+        foreach (var leg in chart.Legs)
+        {
+            var when = string.IsNullOrWhiteSpace(leg.Date) ? leg.ChapterTitle : leg.Date + " · " + leg.ChapterTitle;
+            hops.Children.Add(new TextBlock
+            {
+                Text = when,
+                Foreground = GraphicalProfile.TextBrush,
+                FontSize = 13,
+            });
+            hops.Children.Add(Muted(leg.FromName + " → " + leg.ToName));
+        }
+
+        var list = new ScrollViewer { Content = hops, MaxHeight = 220 };
+        Pin(list, Dock.Bottom);
+        page.Children.Add(list);
+        page.Children.Add(JourneyRoom(chart, neighbors));
+        return page;
+    }
+
+    Control JourneyRoom(JourneyChartModel chart, bool neighbors)
+    {
+        var map = new StarMapControl { ShowLabels = true };
+        map.ShipBrush = Brushes.Transparent;
+        map.ShipRingPen = new Pen(new SolidColorBrush(Color.Parse("#ff6b35")), 2.2);
+        map.SetMap(MapPoints(chart), Legs(chart));
+        if (chart.HereId is not null)
+            map.SetShipMarker(chart.HereX, chart.HereY);
+        map.StarSelected += id => JourneyFactRequested?.Invoke(this, chart.AboutStar(id));
+        map.EdgeSelected += id =>
+        {
+            JourneyFactRequested?.Invoke(this, chart.AboutLeg(id));
+            foreach (var leg in chart.Legs)
+            {
+                if (!string.Equals(leg.Id, id, StringComparison.Ordinal))
+                    continue;
+                JourneyChapterRequested?.Invoke(this, leg.ChapterIndex);
+                break;
+            }
+        };
+        FitOnce(map);
+
+        var room = new DockPanel { LastChildFill = true };
+        var tools = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(12, 8, 12, 0),
+        };
+        tools.Children.Add(Choice("Neighbors", neighbors, (_, _) => ChartNeighborsRequested?.Invoke(this, EventArgs.Empty)));
+        if (HereName(chart) is { } here)
+        {
+            tools.Children.Add(new TextBlock
+            {
+                Text = here + " · here",
+                Foreground = GraphicalProfile.TextBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
+            });
+        }
+
+        Pin(tools, Dock.Top);
+        room.Children.Add(tools);
+        room.Children.Add(map);
+        return room;
+    }
+
+    static void FitOnce(StarMapControl map)
+    {
+        var fitted = false;
+        map.SizeChanged += (_, _) =>
+        {
+            if (fitted || map.Bounds.Width <= 1)
+                return;
+            fitted = true;
+            map.FitToPoints();
+        };
+    }
+
+    static StarMapPoint[] MapPoints(JourneyChartModel chart) =>
+        chart.Points.Select(point => new StarMapPoint
+        {
+            Id = point.Id,
+            Label = point.Referenced ? MapLabel(point.Label) : point.CatalogName,
+            X = point.X,
+            Y = point.Y,
+            Radius = point.Referenced ? 4.2 : 3.2,
+        }).ToArray();
+
+    static string? HereName(JourneyChartModel chart)
+    {
+        if (chart.HereId is null)
+            return null;
+        foreach (var point in chart.Points)
+        {
+            if (!string.Equals(point.Id, chart.HereId, StringComparison.Ordinal))
+                continue;
+            var name = MapLabel(point.Label);
+            return string.IsNullOrWhiteSpace(name) ? point.CatalogName : name;
+        }
+
+        return null;
+    }
+
+    static string? MapLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return null;
+        var split = label.IndexOf(" · ", StringComparison.Ordinal);
+        return split < 0 ? label : label[(split + 3)..];
+    }
+
+    static StarMapEdge[] Legs(JourneyChartModel chart) =>
+        chart.Legs.Select(leg => new StarMapEdge
+        {
+            Id = leg.Id,
+            FromId = leg.FromId,
+            ToId = leg.ToId,
+            Lane = leg.Lane,
+            Width = 4,
+            FromColor = Color.FromRgb(leg.From.R, leg.From.G, leg.From.B),
+            ToColor = Color.FromRgb(leg.To.R, leg.To.G, leg.To.B),
+        }).ToArray();
 
     static void Adopt(Control child, Panel parent)
     {

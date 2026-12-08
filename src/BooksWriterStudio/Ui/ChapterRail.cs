@@ -14,7 +14,7 @@ namespace BooksWriterStudio.Ui;
 internal sealed class ChapterRail : Border
 {
     readonly ScrollViewer _scroll = new() { BringIntoViewOnFocusChange = false };
-    readonly StackPanel _rows = new() { Margin = new Thickness(8, 8, 4, 8) };
+    readonly StackPanel _rows = new() { Margin = new Thickness(8, 4, 4, 8) };
     readonly List<Slot> _slots = [];
     string _catalog = "";
     Vector _offset;
@@ -24,9 +24,27 @@ internal sealed class ChapterRail : Border
     {
         BorderBrush = GraphicalProfile.BorderBrush;
         BorderThickness = new Thickness(0, 0, 1, 0);
+        ColumnsButton = new Button
+        {
+            Content = "Columns",
+            Margin = new Thickness(8, 6, 8, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 2),
+            Background = Brushes.Transparent,
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(1),
+            Foreground = GraphicalProfile.TextBrush,
+            FontSize = 12,
+        };
         _scroll.Content = _rows;
-        Child = _scroll;
+        var host = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(ColumnsButton, Dock.Top);
+        host.Children.Add(ColumnsButton);
+        host.Children.Add(_scroll);
+        Child = host;
     }
+
+    public Button ColumnsButton { get; }
 
     public event EventHandler<string>? ChapterChosen;
     public event EventHandler<(string Path, bool Before)>? InsertRequested;

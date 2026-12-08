@@ -67,7 +67,7 @@ internal sealed class ChapterEditor
         Control.HighlightCurrentLine = _shell.Surface.HighlightCurrentLine;
     }
 
-    public async Task LoadAsync(ChapterInfo chapter, bool skipSavePrompt)
+    public async Task LoadAsync(ChapterInfo chapter, bool skipSavePrompt, bool returnToDraft = true)
     {
         if (!skipSavePrompt && _shell.Session.IsDirty && !await SaveIfNeededAsync())
             return;
@@ -94,16 +94,22 @@ internal sealed class ChapterEditor
                 _shell.Session.ClearRecovery(chapter.FilePath);
         }
 
+        if (returnToDraft)
+        {
+            _shell.View.Room = EditorRoom.Draft;
+            _shell.View.JourneyFact = "";
+            _shell.Reading.ClearReading();
+        }
         _shell.Session.FileWatcher.Stop();
         _shell.Session.SelectChapter(chapter);
         _shell.Settings.Settings.LastChapterId = chapter.Id;
         LoadSource(diskText, source);
-        _shell.Reading.ClearReading();
         ChapterReferences.EnsureStubs(_shell.Session, _shell.Content.Metadata, _shell.Content.InfoBox);
         _shell.Session.FileWatcher.Watch(chapter.FilePath);
         _shell.Pages.Show();
         _shell.Push.Refresh();
-        Control.FocusEditor();
+        if (_shell.View.Room == EditorRoom.Draft)
+            Control.FocusEditor();
     }
 
     public async Task<bool> SaveIfNeededAsync()
@@ -233,6 +239,13 @@ internal sealed class ChapterEditor
 
     public void UpdateStatus()
     {
+        if (_shell.View.Room == EditorRoom.Journey && !string.IsNullOrWhiteSpace(_shell.View.JourneyFact))
+        {
+            _shell.Feedback.SetStatus(_shell.View.JourneyFact);
+            _shell.Surface.UpdatePageStatus(_shell.Session.IsDirty, _shell.View.CanPush);
+            return;
+        }
+
         var chapterLabel = _shell.Session.SelectedChapter?.Title ?? "Chapter";
         var text = $"{chapterLabel} · {_shell.Content.ChapterWords} words · book {_shell.Content.BookWords} words";
         if (_shell.Session.IsDirty)

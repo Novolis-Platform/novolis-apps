@@ -32,8 +32,8 @@ internal sealed class ChapterInserter
             watcherStopped = true;
             var (inserted, renames, warning) = _shell.InsertionService.Insert(path, before, title);
             _shell.Packet.Remap(renames);
-            _shell.View.PreviewOpen = false;
-            _shell.View.RefsOpen = false;
+            _shell.View.Room = EditorRoom.Draft;
+            _shell.View.JourneyFact = "";
             _shell.Pages.DismissOverlays();
             await _shell.Editor.LoadAsync(inserted, skipSavePrompt: true);
             watcherStopped = false;

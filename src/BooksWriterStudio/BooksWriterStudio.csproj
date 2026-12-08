@@ -26,6 +26,8 @@
     <LibraryReference Include="Novolis.Avalonia.Mobile" />
     <LibraryReference Include="Novolis.Avalonia.Mobile.Desktop" />
     <LibraryReference Include="Novolis.Avalonia.Speech" />
+    <LibraryReference Include="Novolis.Avalonia.StarMap" />
+    <LibraryReference Include="Novolis.Astro.Catalog.Data" />
     <LibraryReference Include="Novolis.Avalonia.Work" />
     <LibraryReference Include="Novolis.Logging.Core" />
     <LibraryReference Include="Novolis.Logging.Agent" />

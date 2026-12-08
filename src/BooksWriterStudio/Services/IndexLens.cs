@@ -10,4 +10,5 @@ internal enum IndexLens
     People,
     Places,
     Time,
+    Chart,
 }
