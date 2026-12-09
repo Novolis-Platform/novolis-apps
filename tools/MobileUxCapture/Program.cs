@@ -28,7 +28,7 @@ internal static class Program
             .Skip(1)
             .FirstOrDefault(static a => !a.StartsWith("--", StringComparison.Ordinal));
         if (string.IsNullOrWhiteSpace(booksWorkspace))
-            booksWorkspace = @"d:\novolis\.tmp\books-ux-eval";
+            booksWorkspace = @"D:\repos\books";
 
         AppBuilder.Configure<CaptureApp>()
             .UseSkia()
