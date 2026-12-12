@@ -36,6 +36,7 @@ internal sealed class WriterShell
         Push = new PushScreen(this);
         Work = new WorkScreen(this);
         Pdf = new PdfDocuments(this);
+        Cartography = new CartographyScreen(this);
         Insertion = new ChapterInserter(this);
         Keys = new StudioKeys(this);
     }
@@ -60,6 +61,7 @@ internal sealed class WriterShell
     public PushScreen Push { get; }
     public WorkScreen Work { get; }
     public PdfDocuments Pdf { get; }
+    public CartographyScreen Cartography { get; }
     public ChapterInserter Insertion { get; }
     public StudioKeys Keys { get; }
 
@@ -85,6 +87,7 @@ internal sealed class WriterShell
         Push.Wire();
         Work.Wire();
         Pdf.Wire();
+        Cartography.Wire();
         window.KeyDown += Keys.OnKeyDown;
         window.Opened += async (_, _) => await StartAsync();
         window.Closing += (_, _) => OnClosing();

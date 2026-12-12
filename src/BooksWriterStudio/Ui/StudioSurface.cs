@@ -64,6 +64,7 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler? SendRequested;
     public event EventHandler? IndexRequested;
     public event EventHandler? LibraryRequested;
+    public event EventHandler? CartographyRequested;
     public event EventHandler? CloseRequested;
     public event EventHandler<string>? ChapterChosen;
     public event EventHandler<(string Path, bool Before)>? InsertChapterRequested;
@@ -137,6 +138,10 @@ internal sealed class StudioSurface : UserControl
     {
         _saveButton = null;
         var stack = new StackPanel { Margin = new Thickness(28, 24), Spacing = 8 };
+        stack.Children.Add(Title("Independent tools"));
+        stack.Children.Add(Muted("Workspaces that do not read or modify the books repository."));
+        stack.Children.Add(Primary("Cartography", (_, _) => CartographyRequested?.Invoke(this, EventArgs.Empty)));
+        stack.Children.Add(new Border { Height = 8 });
         if (!model.HasRepo)
         {
             stack.Children.Add(Title("Choose a repo"));
@@ -187,6 +192,13 @@ internal sealed class StudioSurface : UserControl
         stack.Children.Add(Quiet("New book", (_, _) => NewBookRequested?.Invoke(this, EventArgs.Empty)));
         Present(new ScrollViewer { Content = stack });
         _saveButton = null;
+    }
+
+    public void ShowCartography(CartographyWorkspace workspace)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        _saveButton = null;
+        Present(workspace);
     }
 
     public void ShowPage(PagePresentation model, Control editor)
@@ -860,6 +872,7 @@ internal sealed class StudioSurface : UserControl
         bar.Children.Add(MenuItem("Canon", ActiveMenu == "Canon", (_, _) => IndexRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Export", false, (_, _) => SendRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Issues", ActiveMenu == "Issues", (_, _) => WorkRequested?.Invoke(this, EventArgs.Empty)));
+        bar.Children.Add(MenuItem("Cartography", ActiveMenu == "Cartography", (_, _) => CartographyRequested?.Invoke(this, EventArgs.Empty)));
         bar.Children.Add(MenuItem("Books", ActiveMenu == "Books", (_, _) => LibraryRequested?.Invoke(this, EventArgs.Empty)));
         return new Border
         {

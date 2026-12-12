@@ -99,6 +99,9 @@ public sealed class JourneyScreenShots
             var id = theme == ThemeVariant.Dark ? "dark" : "light";
             Shoot(outDir, $"library-src-{id}", theme, () => Library(withSrc, books: true));
             Shoot(outDir, $"library-missing-src-{id}", theme, () => Library(missingSrc, books: false));
+            Shoot(outDir, $"cartography-{id}", theme, () => new CartographyWorkspace(CartographyProject.CreateGeneratedCatalog()));
+            Shoot(outDir, $"cartography-sol-sector-{id}", theme, SolSectorCartography);
+            Shoot(outDir, $"cartography-outer-slice-{id}", theme, OuterCartography);
             Shoot(outDir, $"page-drafting-{id}", theme, () => Page(book, opened, editor, chapters: false, margin: false, dirty: true));
             Shoot(outDir, $"page-chapters-{id}", theme, () => Page(book, opened, editor, chapters: true, margin: false, dirty: false));
             Shoot(outDir, $"page-margin-{id}", theme, () => Page(book, opened, editor, chapters: false, margin: true, dirty: false));
@@ -123,8 +126,8 @@ public sealed class JourneyScreenShots
         }
 
         var frames = Directory.GetFiles(outDir, "*.png");
-        if (frames.Length != 38)
-            throw new InvalidOperationException($"Expected 38 frames, wrote {frames.Length}.");
+        if (frames.Length != 44)
+            throw new InvalidOperationException($"Expected 44 frames, wrote {frames.Length}.");
         foreach (var frame in frames)
         {
             var length = new FileInfo(frame).Length;
@@ -173,6 +176,60 @@ public sealed class JourneyScreenShots
             Books = rows,
         });
         return surface;
+    }
+
+    static Control OuterCartography()
+    {
+        var source = CartographyProject.CreateGeneratedCatalog();
+        var sourceAnchor = source.Anchor ?? throw new InvalidOperationException("Generated catalog needs an anchor.");
+        const double radius = 20_500;
+        const double degrees = 43.2;
+        var angle = degrees * Math.PI / 180;
+        var project = new CartographyProject
+        {
+            Title = "AZ12-R20 code-generated outer slice",
+            AnchorId = "0",
+        };
+        foreach (var star in source.Stars)
+        {
+            var local = CartographyProjectionMath.Project(
+                star,
+                sourceAnchor,
+                CartographyProjection.LocalPlane);
+            var point = ToGalactocentric(radius, angle, local.X, local.Y);
+            project.AddStar(new CartographyStar(
+                star.Id,
+                string.Equals(star.Id, sourceAnchor.Id, StringComparison.OrdinalIgnoreCase)
+                    ? "Outer slice anchor"
+                    : star.Name,
+                point.X,
+                point.Y,
+                star.Z,
+                star.Kind));
+        }
+
+        return new CartographyWorkspace(project);
+
+        static (double X, double Y) ToGalactocentric(
+            double radius,
+            double angle,
+            double coreward,
+            double spinward)
+        {
+            var localRadius = radius - coreward;
+            var cos = Math.Cos(angle);
+            var sin = Math.Sin(angle);
+            return (
+                (localRadius * cos) - (spinward * sin),
+                (localRadius * sin) + (spinward * cos));
+        }
+    }
+
+    static Control SolSectorCartography()
+    {
+        var workspace = new CartographyWorkspace(CartographyProject.CreateGeneratedCatalog());
+        workspace.ShowSolSector();
+        return workspace;
     }
 
     static Control Page(
