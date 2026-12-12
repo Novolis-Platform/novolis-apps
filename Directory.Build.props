@@ -32,6 +32,12 @@
 
   <PropertyGroup Label="Continuous integration" Condition="'$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true' Or '$(TF_BUILD)' == 'true'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <!--
+      CI must validate the published Novolis packages. A sibling checkout can
+      otherwise make LibraryReference silently compile against local projects,
+      hiding an API/package publication mismatch.
+    -->
+    <NovolisLibraryReferencePreferPackage Condition="'$(NovolisLibraryReferencePreferPackage)' == ''">true</NovolisLibraryReferencePreferPackage>
   </PropertyGroup>
 
   <PropertyGroup Label="Nullable and legacy warnings">
