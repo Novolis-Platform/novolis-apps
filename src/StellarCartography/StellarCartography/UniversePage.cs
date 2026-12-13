@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -27,9 +29,22 @@ public sealed class UniversePage : UserControl
     readonly Grid _body = new();
     readonly Border _mapHost;
     readonly Border _editor;
+    readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
+    readonly Button _orbitButton;
+    readonly Button _galacticButton;
+    readonly Button _localButton;
+    readonly Button _corewardButton;
+    readonly Button _spinwardButton;
     UniverseDocument _document;
     CartographyProject _project;
     string? _selectedId;
+    CartographyProjection _projection = CartographyProjection.LocalPlane;
+    bool _orbit = true;
+    double _yaw;
+    double _pitch;
+    bool _draggingOrbit;
+    bool _pendingExtend;
+    Point _orbitPointer;
     bool _busy;
     bool _wide;
     bool _offeredWideCatalog;
@@ -54,6 +69,12 @@ public sealed class UniversePage : UserControl
             _catalog.Items.Add(volume);
         _catalog.SelectedItem = _document.Catalog;
         _catalog.SelectionChanged += (_, _) => ChangeCatalog();
+        _orbitButton = ViewButton("Orbit", () => SetView(orbit: true, CartographyProjection.LocalPlane));
+        _galacticButton = ViewButton("Galactic plane", () => SetView(orbit: false, CartographyProjection.GalacticPlane));
+        _localButton = ViewButton("Local plane", () => SetView(orbit: false, CartographyProjection.LocalPlane));
+        _corewardButton = ViewButton("Coreward elevation", () => SetView(orbit: false, CartographyProjection.CorewardElevation));
+        _spinwardButton = ViewButton("Spinward elevation", () => SetView(orbit: false, CartographyProjection.SpinwardElevation));
+        MarkViews();
 
         _mapHost = new Border
         {
@@ -85,6 +106,9 @@ public sealed class UniversePage : UserControl
         Grid.SetRow(_body, 1);
         root.Children.Add(_body);
         _map.StarSelected += OnStarSelected;
+        _map.AddHandler(InputElement.PointerPressedEvent, OnMapPressed, RoutingStrategies.Tunnel);
+        _map.AddHandler(InputElement.PointerMovedEvent, OnMapMoved, RoutingStrategies.Tunnel);
+        _map.AddHandler(InputElement.PointerReleasedEvent, OnMapReleased, RoutingStrategies.Tunnel);
         return root;
     }
 
@@ -144,11 +168,20 @@ public sealed class UniversePage : UserControl
         var row = new WrapPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(Title("Universe"));
         row.Children.Add(_catalog);
-        row.Children.Add(Action("Save", (_, _) => Save()));
-        row.Children.Add(Action("Sign in", async (_, _) => await Run(() => _sync.SignInAsync(CancellationToken.None), "Signed in.")));
-        row.Children.Add(Action("Pull", async (_, _) => await Pull()));
-        row.Children.Add(Action("Push", async (_, _) => await Push()));
+        row.Children.Add(Action("Save", _ => Save()));
+        row.Children.Add(Action("Sign in", async _ => await Run(() => _sync.SignInAsync(CancellationToken.None), "Signed in.")));
+        row.Children.Add(Action("Pull", async _ => await Pull()));
+        row.Children.Add(Action("Push", async _ => await Push()));
+        row.Children.Add(Action("Import books", _ => ImportBooks()));
         bar.Children.Add(row);
+        var views = new WrapPanel { Orientation = Orientation.Horizontal };
+        views.Children.Add(_orbitButton);
+        views.Children.Add(_galacticButton);
+        views.Children.Add(_localButton);
+        views.Children.Add(_corewardButton);
+        views.Children.Add(_spinwardButton);
+        bar.Children.Add(views);
+        bar.Children.Add(Muted("Right-drag orbits. Ctrl+click adds or removes a star."));
         bar.Children.Add(_status);
         return bar;
     }
@@ -160,7 +193,7 @@ public sealed class UniversePage : UserControl
         var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         _search.Width = 200;
         searchRow.Children.Add(_search);
-        searchRow.Children.Add(Action("Search", (_, _) => Search()));
+        searchRow.Children.Add(Action("Search", _ => Search()));
         form.Children.Add(searchRow);
         form.Children.Add(_hits);
         form.Children.Add(Label("This place"));
@@ -168,7 +201,7 @@ public sealed class UniversePage : UserControl
         form.Children.Add(_fiction);
         form.Children.Add(_kind);
         form.Children.Add(_note);
-        form.Children.Add(Action("Remember this", (_, _) => Remember()));
+        form.Children.Add(Action("Remember this", _ => Remember()));
         form.Children.Add(Label("Decided"));
         form.Children.Add(_decided);
         return form;
@@ -194,40 +227,71 @@ public sealed class UniversePage : UserControl
         foreach (var star in matches)
         {
             var id = star.Id;
-            _hits.Children.Add(Action(star.Name + "  " + star.Id, (_, _) => Select(id)));
+            _hits.Children.Add(Action(star.Name + "  " + star.Id, modifiers => Select(id, modifiers)));
         }
 
         RefreshMap(fit: false);
     }
 
-    void Select(string id)
+    void Select(string id, KeyModifiers modifiers)
     {
+        var extend = modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Shift);
+        UniverseSelection.Apply(_selectedIds, id, extend);
+        if (!_selectedIds.Contains(id))
+            id = _selectedIds.FirstOrDefault() ?? "";
+        if (id.Length == 0)
+        {
+            _selectedId = null;
+            _selected.Text = "Nothing selected.";
+            _map.SelectedId = null;
+            RefreshMap(fit: false);
+            return;
+        }
+
         _selectedId = id;
         var star = _project.Stars.FirstOrDefault(candidate => string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
         if (star is null)
             return;
         var place = _document.Find(id);
-        _selected.Text = star.Name + "\nCatalog id " + star.Id;
-        _fiction.Text = place?.FictionName ?? "";
-        _note.Text = place?.Note ?? "";
-        _kind.SelectedItem = place?.Kind ?? star.Kind.ToString();
+        _selected.Text = _selectedIds.Count > 1
+            ? star.Name + "\n" + _selectedIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " selected. Kind and note apply to all."
+            : star.Name + "\nCatalog id " + star.Id;
+        if (_selectedIds.Count == 1)
+        {
+            _fiction.Text = place?.FictionName ?? "";
+            _note.Text = place?.Note ?? "";
+            _kind.SelectedItem = place?.Kind ?? star.Kind.ToString();
+        }
+
         _map.SelectedId = id;
+        RefreshMap(fit: false);
     }
 
-    void OnStarSelected(string id) => Dispatcher.UIThread.Post(() => Select(id));
+    void OnStarSelected(string id)
+    {
+        var extend = _pendingExtend;
+        _pendingExtend = false;
+        Dispatcher.UIThread.Post(() => Select(id, extend ? KeyModifiers.Control : KeyModifiers.None));
+    }
 
     void Remember()
     {
-        if (_selectedId is null)
+        if (_selectedIds.Count == 0)
         {
             SetStatus("Select a star first.");
             return;
         }
 
-        var star = _project.Stars.First(candidate => string.Equals(candidate.Id, _selectedId, StringComparison.OrdinalIgnoreCase));
-        var kind = Enum.TryParse<CartographyStarKind>(_kind.SelectedItem as string, out var parsed)
-            ? parsed
-            : CartographyStarKind.Star;
+        if (_selectedIds.Count == 1)
+            RememberOne(_selectedIds.First());
+        else
+            RememberMany();
+    }
+
+    void RememberOne(string id)
+    {
+        var star = _project.Stars.First(candidate => string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
+        var kind = ChosenKind();
         var place = UniverseChart.Capture(star, _fiction.Text ?? "", kind, _note.Text ?? "", waypoint: _document.Find(star.Id)?.Waypoint == true);
         if (string.IsNullOrWhiteSpace(place.FictionName) && kind == CartographyStarKind.Star && string.IsNullOrWhiteSpace(place.Note))
         {
@@ -240,7 +304,127 @@ public sealed class UniversePage : UserControl
         Save();
         RefreshDecided();
         RefreshMap(fit: false);
-        Select(star.Id);
+        Select(star.Id, KeyModifiers.None);
+    }
+
+    void RememberMany()
+    {
+        var kind = ChosenKind();
+        var note = _note.Text ?? "";
+        var remembered = 0;
+        foreach (var id in _selectedIds.ToArray())
+        {
+            var star = _project.Stars.FirstOrDefault(candidate => string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (star is null)
+                continue;
+            var existing = _document.Find(star.Id);
+            var fiction = existing?.FictionName ?? "";
+            if (string.IsNullOrWhiteSpace(fiction) && kind == CartographyStarKind.Star && string.IsNullOrWhiteSpace(note))
+                continue;
+            var place = UniverseChart.Capture(star, fiction, kind, note, waypoint: existing?.Waypoint == true);
+            _document.Upsert(place);
+            UniverseChart.Apply(_project, place);
+            remembered++;
+        }
+
+        if (remembered == 0)
+        {
+            SetStatus("Give the selection a kind or a note. Names stay as they are.");
+            return;
+        }
+
+        Save();
+        RefreshDecided();
+        RefreshMap(fit: false);
+        SetStatus("Remembered " + remembered.ToString(System.Globalization.CultureInfo.InvariantCulture) + " stars. " + StatusLine());
+    }
+
+    CartographyStarKind ChosenKind() =>
+        Enum.TryParse<CartographyStarKind>(_kind.SelectedItem as string, out var parsed)
+            ? parsed
+            : CartographyStarKind.Star;
+
+    void ImportBooks()
+    {
+        var result = UniverseBookImport.Import(_document, _project, _store.Settings.RepositoryRoot);
+        if (result.Error is not null)
+        {
+            SetStatus(result.Error);
+            return;
+        }
+
+        foreach (var place in _document.Places)
+            UniverseChart.Apply(_project, place);
+        Save();
+        RefreshDecided();
+        RefreshMap(fit: true);
+        SetStatus(
+            "Imported "
+            + result.Imported.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + ". Kept "
+            + result.Kept.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + ". "
+            + result.Missing.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " sit outside this catalog.");
+    }
+
+    void SetView(bool orbit, CartographyProjection projection)
+    {
+        _orbit = orbit;
+        _projection = projection;
+        MarkViews();
+        RefreshMap(fit: true);
+    }
+
+    void MarkViews()
+    {
+        Mark(_orbitButton, _orbit);
+        Mark(_galacticButton, !_orbit && _projection == CartographyProjection.GalacticPlane);
+        Mark(_localButton, !_orbit && _projection == CartographyProjection.LocalPlane);
+        Mark(_corewardButton, !_orbit && _projection == CartographyProjection.CorewardElevation);
+        Mark(_spinwardButton, !_orbit && _projection == CartographyProjection.SpinwardElevation);
+    }
+
+    static void Mark(Button button, bool active) =>
+        button.FontWeight = active ? FontWeight.Bold : FontWeight.Normal;
+
+    Button ViewButton(string label, Action choose) => Action(label, _ => choose());
+
+    void OnMapPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(_map);
+        if (point.Properties.IsRightButtonPressed && _orbit)
+        {
+            _draggingOrbit = true;
+            _orbitPointer = e.GetPosition(_map);
+            e.Pointer.Capture(_map);
+            e.Handled = true;
+            return;
+        }
+
+        if (point.Properties.IsLeftButtonPressed)
+            _pendingExtend = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+    }
+
+    void OnMapMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingOrbit)
+            return;
+        var point = e.GetPosition(_map);
+        _yaw += (point.X - _orbitPointer.X) * 0.008;
+        _pitch = ClampPitch(_pitch + ((_orbitPointer.Y - point.Y) * 0.008));
+        _orbitPointer = point;
+        RefreshMap(fit: false);
+        e.Handled = true;
+    }
+
+    void OnMapReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_draggingOrbit)
+            return;
+        _draggingOrbit = false;
+        e.Pointer.Capture(null);
+        e.Handled = true;
     }
 
     void Save()
@@ -305,7 +489,7 @@ public sealed class UniversePage : UserControl
         {
             var id = place.Id;
             var label = string.IsNullOrWhiteSpace(place.FictionName) ? place.Id : place.FictionName;
-            _decided.Children.Add(Action(label + " · " + place.Kind, (_, _) => Select(id)));
+            _decided.Children.Add(Action(label + " · " + place.Kind, modifiers => Select(id, modifiers)));
         }
     }
 
@@ -318,38 +502,86 @@ public sealed class UniversePage : UserControl
             return;
         }
 
-        var query = (_search.Text ?? "").Trim();
-        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { anchor.Id };
-        foreach (var place in _document.Places)
-            wanted.Add(place.Id);
-        if (query.Length > 0)
-        {
-            foreach (var star in _project.Stars.Where(star =>
-                star.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || star.Id.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(12))
-                wanted.Add(star.Id);
-        }
-
+        var labels = LabelIds();
         var points = new List<StarMapPoint>(_project.Stars.Count);
         foreach (var star in _project.Stars)
-        {
-            var projected = CartographyProjectionMath.Project(star, anchor, CartographyProjection.LocalPlane);
-            var named = wanted.Contains(star.Id);
-            points.Add(new StarMapPoint
-            {
-                Id = star.Id,
-                Label = named ? star.Name : null,
-                X = projected.X,
-                Y = projected.Y,
-                Radius = Radius(star),
-                Brush = BrushFor(star.SpectralClass),
-            });
-        }
+            points.Add(PointFor(star, anchor, labels));
 
         _map.SetMap(points);
         _map.SetShipMarker(0, 0, visible: false);
         if (fit && points.Count > 0)
             _map.FitToPoints();
+    }
+
+    HashSet<string> LabelIds()
+    {
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var anchor = _project.Anchor ?? _project.Stars.FirstOrDefault();
+        if (anchor is not null)
+            labels.Add(anchor.Id);
+        foreach (var place in _document.Places)
+            labels.Add(place.Id);
+        foreach (var id in _selectedIds)
+            labels.Add(id);
+        var query = (_search.Text ?? "").Trim();
+        if (query.Length == 0)
+            return labels;
+        foreach (var star in _project.Stars.Where(star =>
+            star.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || star.Id.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(12))
+            labels.Add(star.Id);
+        return labels;
+    }
+
+    StarMapPoint PointFor(CartographyStar star, CartographyStar anchor, HashSet<string> labels)
+    {
+        var radius = Radius(star);
+        if (_selectedIds.Contains(star.Id))
+            radius += 2.4;
+        double x;
+        double y;
+        if (_orbit)
+        {
+            var orbited = CartographyProjectionMath.Orbit(star, anchor, _yaw, _pitch);
+            x = orbited.X;
+            y = orbited.Y;
+            radius *= DepthScale(orbited.Depth);
+        }
+        else
+        {
+            var projected = CartographyProjectionMath.Project(star, anchor, _projection);
+            x = projected.X;
+            y = projected.Y;
+        }
+
+        return new StarMapPoint
+        {
+            Id = star.Id,
+            Label = labels.Contains(star.Id) ? star.Name : null,
+            X = x,
+            Y = y,
+            Radius = radius,
+            Brush = BrushFor(star.SpectralClass),
+        };
+    }
+
+    static double ClampPitch(double pitch)
+    {
+        if (pitch > 1.4)
+            return 1.4;
+        if (pitch < -1.4)
+            return -1.4;
+        return pitch;
+    }
+
+    static double DepthScale(double depth)
+    {
+        var scale = 1 + (depth * 0.015);
+        if (scale < 0.55)
+            return 0.55;
+        if (scale > 2.2)
+            return 2.2;
+        return scale;
     }
 
     static double Radius(CartographyStar star) => star.Kind switch
@@ -444,7 +676,7 @@ public sealed class UniversePage : UserControl
         TextWrapping = TextWrapping.Wrap,
     };
 
-    static Button Action(string label, EventHandler<Avalonia.Interactivity.RoutedEventArgs> click)
+    static Button Action(string label, Action<KeyModifiers> click)
     {
         var button = new Button
         {
@@ -456,7 +688,9 @@ public sealed class UniversePage : UserControl
             Padding = new Thickness(8, 4),
             Margin = new Thickness(0, 0, 6, 0),
         };
-        button.Click += click;
+        var modifiers = KeyModifiers.None;
+        button.AddHandler(InputElement.PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
+        button.Click += (_, _) => click(modifiers);
         return button;
     }
 }

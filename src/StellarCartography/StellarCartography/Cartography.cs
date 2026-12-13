@@ -591,6 +591,27 @@ internal static class CartographyProjectionMath
         };
     }
 
+    /// <summary>Screen axes after a yaw around galactic north and a pitch toward the viewer. Depth is toward the camera.</summary>
+    public static (double X, double Y, double Depth) Orbit(
+        CartographyStar star,
+        CartographyStar anchor,
+        double yaw,
+        double pitch)
+    {
+        var x = star.X - anchor.X;
+        var y = star.Y - anchor.Y;
+        var z = star.Z - anchor.Z;
+        var cosYaw = Math.Cos(yaw);
+        var sinYaw = Math.Sin(yaw);
+        var turnedX = (x * cosYaw) - (y * sinYaw);
+        var turnedY = (x * sinYaw) + (y * cosYaw);
+        var cosPitch = Math.Cos(pitch);
+        var sinPitch = Math.Sin(pitch);
+        var screenY = (z * cosPitch) - (turnedY * sinPitch);
+        var depth = (z * sinPitch) + (turnedY * cosPitch);
+        return (turnedX, screenY, depth);
+    }
+
     public static string Title(CartographyProjection projection) => projection switch
     {
         CartographyProjection.GalacticPlane => "Galactocentric plane · core up",
