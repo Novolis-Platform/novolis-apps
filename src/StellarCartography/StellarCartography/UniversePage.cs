@@ -27,6 +27,31 @@ public sealed class UniversePage : UserControl
     readonly StackPanel _hits = new() { Spacing = 2 };
     readonly StackPanel _decided = new() { Spacing = 2 };
     readonly Grid _body = new();
+    readonly List<Control> _desktopOnlyActions = [];
+    readonly StackPanel _insets = new()
+    {
+        Orientation = Orientation.Vertical,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(12),
+        Spacing = 8,
+    };
+    readonly Expander _mobileActions = new()
+    {
+        Header = "Sync & import",
+        IsExpanded = false,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+    readonly WrapPanel _mobileSync = new() { Orientation = Orientation.Horizontal };
+    readonly WrapPanel _desktopViews = new() { Orientation = Orientation.Horizontal };
+    readonly StackPanel _mobileViewRow = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 6,
+    };
+    readonly ComboBox _mobileViewPicker = new() { MinWidth = 180 };
+    readonly CheckBox _multiSelect = new() { Content = "Multi-select" };
+    readonly TextBlock _hint;
     readonly Border _mapHost;
     readonly Border _editor;
     readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
@@ -52,6 +77,7 @@ public sealed class UniversePage : UserControl
     bool _busy;
     bool _wide;
     bool _offeredWideCatalog;
+    bool _updatingViewPicker;
 
     public UniversePage(UniverseStore store, GitHubUniverseSync sync)
     {
@@ -65,6 +91,23 @@ public sealed class UniversePage : UserControl
             Foreground = GraphicalProfile.MutedBrush,
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
+        };
+        _hint = Muted("Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star.");
+        foreach (var view in new[]
+        {
+            "3D",
+            "Isometric",
+            "Galactic plane",
+            "Local plane",
+            "Coreward elevation",
+            "Spinward elevation",
+        })
+            _mobileViewPicker.Items.Add(view);
+        _mobileViewPicker.SelectionChanged += (_, _) =>
+        {
+            if (_updatingViewPicker || _mobileViewPicker.SelectedIndex < 0)
+                return;
+            SetView((UniverseViewKind)_mobileViewPicker.SelectedIndex);
         };
         foreach (var kind in Enum.GetValues<CartographyStarKind>())
             _kind.Items.Add(kind.ToString());
@@ -86,17 +129,9 @@ public sealed class UniversePage : UserControl
 
         var stage = new Grid();
         stage.Children.Add(_map);
-        var insets = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(12),
-            Spacing = 8,
-        };
-        insets.Children.Add(_overview);
-        insets.Children.Add(_selectionMap);
-        stage.Children.Add(insets);
+        _insets.Children.Add(_overview);
+        _insets.Children.Add(_selectionMap);
+        stage.Children.Add(_insets);
         _mapHost = new Border
         {
             Margin = new Thickness(8, 0, 8, 8),
@@ -168,8 +203,8 @@ public sealed class UniversePage : UserControl
         }
         else
         {
-            _body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 240 });
-            _body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 220 });
+            _body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 300 });
+            _body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 260 });
             _mapHost.Margin = new Thickness(8, 0, 8, 8);
             _editor.Margin = new Thickness(0);
             _editor.BorderThickness = new Thickness(0, 1, 0, 0);
@@ -181,6 +216,7 @@ public sealed class UniversePage : UserControl
 
         _body.Children.Add(_mapHost);
         _body.Children.Add(_editor);
+        ApplyResponsiveChrome(wide);
     }
 
     Control Bar()
@@ -190,22 +226,51 @@ public sealed class UniversePage : UserControl
         row.Children.Add(Title("Universe"));
         row.Children.Add(_catalog);
         row.Children.Add(Action("Save", _ => Save()));
-        row.Children.Add(Action("Sign in", async _ => await Run(() => _sync.SignInAsync(CancellationToken.None), "Signed in.")));
-        row.Children.Add(Action("Pull", async _ => await Pull()));
-        row.Children.Add(Action("Push", async _ => await Push()));
-        row.Children.Add(Action("Import books", _ => ImportBooks()));
+        AddDesktopAction(row, Action("Sign in", async _ => await Run(() => _sync.SignInAsync(CancellationToken.None), "Signed in.")));
+        AddDesktopAction(row, Action("Pull", async _ => await Pull()));
+        AddDesktopAction(row, Action("Push", async _ => await Push()));
+        AddDesktopAction(row, Action("Import books", _ => ImportBooks()));
         bar.Children.Add(row);
-        var views = new WrapPanel { Orientation = Orientation.Horizontal };
-        views.Children.Add(_perspectiveButton);
-        views.Children.Add(_isometricButton);
-        views.Children.Add(_galacticButton);
-        views.Children.Add(_localButton);
-        views.Children.Add(_corewardButton);
-        views.Children.Add(_spinwardButton);
-        bar.Children.Add(views);
-        bar.Children.Add(Muted("Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star."));
+        _desktopViews.Children.Add(_perspectiveButton);
+        _desktopViews.Children.Add(_isometricButton);
+        _desktopViews.Children.Add(_galacticButton);
+        _desktopViews.Children.Add(_localButton);
+        _desktopViews.Children.Add(_corewardButton);
+        _desktopViews.Children.Add(_spinwardButton);
+        bar.Children.Add(_desktopViews);
+
+        _mobileSync.Children.Add(Action("Sign in", async _ => await Run(() => _sync.SignInAsync(CancellationToken.None), "Signed in.")));
+        _mobileSync.Children.Add(Action("Pull", async _ => await Pull()));
+        _mobileSync.Children.Add(Action("Push", async _ => await Push()));
+        _mobileSync.Children.Add(Action("Import books", _ => ImportBooks()));
+        _mobileActions.Content = _mobileSync;
+        bar.Children.Add(_mobileActions);
+
+        _mobileViewRow.Children.Add(Label("View"));
+        _mobileViewRow.Children.Add(_mobileViewPicker);
+        bar.Children.Add(_mobileViewRow);
+        bar.Children.Add(_hint);
         bar.Children.Add(_status);
         return bar;
+    }
+
+    void AddDesktopAction(WrapPanel row, Control action)
+    {
+        _desktopOnlyActions.Add(action);
+        row.Children.Add(action);
+    }
+
+    void ApplyResponsiveChrome(bool wide)
+    {
+        foreach (var action in _desktopOnlyActions)
+            action.IsVisible = wide;
+        _desktopViews.IsVisible = wide;
+        _mobileActions.IsVisible = !wide;
+        _mobileViewRow.IsVisible = !wide;
+        _insets.IsVisible = wide;
+        _hint.Text = wide
+            ? "Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star."
+            : "Drag the map to explore. Tap a star to select it; use View to change projection.";
     }
 
     StackPanel Form()
@@ -218,6 +283,10 @@ public sealed class UniversePage : UserControl
         searchRow.Children.Add(Action("Search", _ => Search()));
         form.Children.Add(searchRow);
         form.Children.Add(_hits);
+        var selectionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        selectionRow.Children.Add(_multiSelect);
+        selectionRow.Children.Add(Action("Clear selection", _ => ClearSelection()));
+        form.Children.Add(selectionRow);
         form.Children.Add(Label("This place"));
         form.Children.Add(_selected);
         form.Children.Add(_fiction);
@@ -257,7 +326,9 @@ public sealed class UniversePage : UserControl
 
     void Select(string id, KeyModifiers modifiers)
     {
-        var extend = modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Shift);
+        var extend = _multiSelect.IsChecked == true
+            || modifiers.HasFlag(KeyModifiers.Control)
+            || modifiers.HasFlag(KeyModifiers.Shift);
         UniverseSelection.Apply(_selectedIds, id, extend);
         if (!_selectedIds.Contains(id))
             id = _selectedIds.FirstOrDefault() ?? "";
@@ -308,6 +379,16 @@ public sealed class UniversePage : UserControl
             RememberOne(_selectedIds.First());
         else
             RememberMany();
+    }
+
+    void ClearSelection()
+    {
+        _selectedIds.Clear();
+        _selectedId = null;
+        _map.SelectedId = null;
+        _selected.Text = "Nothing selected.";
+        RefreshMap(fit: false);
+        SetStatus("Selection cleared. " + StatusLine());
     }
 
     void RememberOne(string id)
@@ -420,6 +501,9 @@ public sealed class UniversePage : UserControl
         Mark(_localButton, _view == UniverseViewKind.LocalPlane);
         Mark(_corewardButton, _view == UniverseViewKind.CorewardElevation);
         Mark(_spinwardButton, _view == UniverseViewKind.SpinwardElevation);
+        _updatingViewPicker = true;
+        _mobileViewPicker.SelectedIndex = (int)_view;
+        _updatingViewPicker = false;
     }
 
     static void Mark(Button button, bool active) =>
@@ -440,7 +524,9 @@ public sealed class UniversePage : UserControl
         }
 
         if (point.Properties.IsLeftButtonPressed)
-            _pendingExtend = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            _pendingExtend = _multiSelect.IsChecked == true
+                || e.KeyModifiers.HasFlag(KeyModifiers.Control)
+                || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
     }
 
     void OnMapMoved(object? sender, PointerEventArgs e)
