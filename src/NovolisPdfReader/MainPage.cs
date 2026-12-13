@@ -192,7 +192,7 @@ public sealed class MainPage : ContentPage
         _body.Add(_welcomeScroll, 0, 1);
         _body.Add(_viewerCard, 0, 1);
 
-        var menuTree = new MobileMenuTree(
+        var menuTree = new MobileMenuTree((MobileMenuNode[])
         [
             new MobileMenuNode(
                 "pdf.open",

@@ -18,8 +18,8 @@ public sealed class PdfDocumentPicker
                     FileTypes = new FilePickerFileType(
                         new Dictionary<DevicePlatform, IEnumerable<string>>
                         {
-                            [DevicePlatform.Android] = ["application/pdf", "application/x-pdf"],
-                            [DevicePlatform.WinUI] = [".pdf"],
+                            [DevicePlatform.Android] = (string[])["application/pdf", "application/x-pdf"],
+                            [DevicePlatform.WinUI] = (string[])[".pdf"],
                         }),
                 })
             .ConfigureAwait(false);

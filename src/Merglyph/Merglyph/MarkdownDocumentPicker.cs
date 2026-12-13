@@ -7,8 +7,8 @@ public sealed class MarkdownDocumentPicker
     private static readonly FilePickerFileType MarkdownTypes = new(
         new Dictionary<DevicePlatform, IEnumerable<string>>
         {
-            [DevicePlatform.Android] = ["text/markdown", "text/x-markdown", "text/plain"],
-            [DevicePlatform.WinUI] = [".md", ".markdown", ".mdown", ".mkd"],
+            [DevicePlatform.Android] = (string[])["text/markdown", "text/x-markdown", "text/plain"],
+            [DevicePlatform.WinUI] = (string[])[".md", ".markdown", ".mdown", ".mkd"],
         });
 
     public async ValueTask<DocumentOpenRequest?> PickAsync()

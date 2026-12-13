@@ -247,7 +247,7 @@ public sealed class MainPage : ContentPage
         };
         body.Add(_bodyHost, 0, 0);
 
-        var menuTree = new MobileMenuTree(
+        var menuTree = new MobileMenuTree((MobileMenuNode[])
         [
             new MobileMenuNode(
                 "document.new",
