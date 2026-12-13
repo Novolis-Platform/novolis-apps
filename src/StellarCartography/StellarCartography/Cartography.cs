@@ -591,8 +591,11 @@ internal static class CartographyProjectionMath
         };
     }
 
-    /// <summary>Screen axes after a yaw around galactic north and a pitch toward the viewer. Depth is toward the camera.</summary>
-    public static (double X, double Y, double Depth) Orbit(
+    /// <summary>Elevation where the three galactic axes foreshorten equally. About 35.26°.</summary>
+    public const double IsometricPitch = 0.6154797086703873;
+
+    /// <summary>Yaw around galactic north, then pitch toward the viewer. Depth is toward the camera.</summary>
+    public static (double X, double Y, double Depth) Orient(
         CartographyStar star,
         CartographyStar anchor,
         double yaw,
@@ -610,6 +613,18 @@ internal static class CartographyProjectionMath
         var screenY = (z * cosPitch) - (turnedY * sinPitch);
         var depth = (z * sinPitch) + (turnedY * cosPitch);
         return (turnedX, screenY, depth);
+    }
+
+    /// <summary>Perspective divide. A nearer depth (toward the camera) grows on the screen.</summary>
+    public static (double X, double Y) Perspective(double x, double y, double depth, double cameraDistance)
+    {
+        var distance = cameraDistance < 1 ? 1 : cameraDistance;
+        var denominator = distance - depth;
+        var nearest = distance * 0.08;
+        if (denominator < nearest)
+            denominator = nearest;
+        var scale = distance / denominator;
+        return (x * scale, y * scale);
     }
 
     public static string Title(CartographyProjection projection) => projection switch

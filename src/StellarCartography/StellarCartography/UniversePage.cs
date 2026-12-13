@@ -30,7 +30,10 @@ public sealed class UniversePage : UserControl
     readonly Border _mapHost;
     readonly Border _editor;
     readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
-    readonly Button _orbitButton;
+    readonly UniverseMiniMap _overview = new() { Caption = "Chart", ShowViewport = true, Width = 220, Height = 132 };
+    readonly UniverseMiniMap _selectionMap = new() { Caption = "Selection", ShowViewport = false, Width = 220, Height = 132 };
+    readonly Button _perspectiveButton;
+    readonly Button _isometricButton;
     readonly Button _galacticButton;
     readonly Button _localButton;
     readonly Button _corewardButton;
@@ -38,10 +41,11 @@ public sealed class UniversePage : UserControl
     UniverseDocument _document;
     CartographyProject _project;
     string? _selectedId;
+    UniverseViewKind _view = UniverseViewKind.Perspective;
     CartographyProjection _projection = CartographyProjection.LocalPlane;
-    bool _orbit = true;
-    double _yaw;
-    double _pitch;
+    double _yaw = 0.6;
+    double _pitch = 0.55;
+    double _cameraDistance = 400;
     bool _draggingOrbit;
     bool _pendingExtend;
     Point _orbitPointer;
@@ -69,19 +73,36 @@ public sealed class UniversePage : UserControl
             _catalog.Items.Add(volume);
         _catalog.SelectedItem = _document.Catalog;
         _catalog.SelectionChanged += (_, _) => ChangeCatalog();
-        _orbitButton = ViewButton("Orbit", () => SetView(orbit: true, CartographyProjection.LocalPlane));
-        _galacticButton = ViewButton("Galactic plane", () => SetView(orbit: false, CartographyProjection.GalacticPlane));
-        _localButton = ViewButton("Local plane", () => SetView(orbit: false, CartographyProjection.LocalPlane));
-        _corewardButton = ViewButton("Coreward elevation", () => SetView(orbit: false, CartographyProjection.CorewardElevation));
-        _spinwardButton = ViewButton("Spinward elevation", () => SetView(orbit: false, CartographyProjection.SpinwardElevation));
+        _perspectiveButton = ViewButton("3D", () => SetView(UniverseViewKind.Perspective));
+        _isometricButton = ViewButton("Isometric", () => SetView(UniverseViewKind.Isometric));
+        _galacticButton = ViewButton("Galactic plane", () => SetView(UniverseViewKind.GalacticPlane));
+        _localButton = ViewButton("Local plane", () => SetView(UniverseViewKind.LocalPlane));
+        _corewardButton = ViewButton("Coreward elevation", () => SetView(UniverseViewKind.CorewardElevation));
+        _spinwardButton = ViewButton("Spinward elevation", () => SetView(UniverseViewKind.SpinwardElevation));
         MarkViews();
+        _map.CameraChanged += (_, _) => SyncOverview();
+        _overview.CenterRequested += (x, y) => _map.SetCamera(x, y, _map.Scale);
+        _selectionMap.CenterRequested += (x, y) => _map.SetCamera(x, y, _map.Scale);
 
+        var stage = new Grid();
+        stage.Children.Add(_map);
+        var insets = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(12),
+            Spacing = 8,
+        };
+        insets.Children.Add(_overview);
+        insets.Children.Add(_selectionMap);
+        stage.Children.Add(insets);
         _mapHost = new Border
         {
             Margin = new Thickness(8, 0, 8, 8),
             BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(1),
-            Child = _map,
+            Child = stage,
         };
         _editor = new Border
         {
@@ -175,13 +196,14 @@ public sealed class UniversePage : UserControl
         row.Children.Add(Action("Import books", _ => ImportBooks()));
         bar.Children.Add(row);
         var views = new WrapPanel { Orientation = Orientation.Horizontal };
-        views.Children.Add(_orbitButton);
+        views.Children.Add(_perspectiveButton);
+        views.Children.Add(_isometricButton);
         views.Children.Add(_galacticButton);
         views.Children.Add(_localButton);
         views.Children.Add(_corewardButton);
         views.Children.Add(_spinwardButton);
         bar.Children.Add(views);
-        bar.Children.Add(Muted("Right-drag orbits. Ctrl+click adds or removes a star."));
+        bar.Children.Add(Muted("Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star."));
         bar.Children.Add(_status);
         return bar;
     }
@@ -368,21 +390,36 @@ public sealed class UniversePage : UserControl
             + " sit outside this catalog.");
     }
 
-    void SetView(bool orbit, CartographyProjection projection)
+    void SetView(UniverseViewKind view)
     {
-        _orbit = orbit;
-        _projection = projection;
+        _view = view;
+        if (view == UniverseViewKind.Isometric)
+        {
+            _yaw = Math.PI / 4;
+            _pitch = CartographyProjectionMath.IsometricPitch;
+        }
+        else if (view == UniverseViewKind.Perspective && Math.Abs(_pitch - CartographyProjectionMath.IsometricPitch) < 0.02)
+            _pitch = 0.55;
+
+        _projection = view switch
+        {
+            UniverseViewKind.GalacticPlane => CartographyProjection.GalacticPlane,
+            UniverseViewKind.CorewardElevation => CartographyProjection.CorewardElevation,
+            UniverseViewKind.SpinwardElevation => CartographyProjection.SpinwardElevation,
+            _ => CartographyProjection.LocalPlane,
+        };
         MarkViews();
         RefreshMap(fit: true);
     }
 
     void MarkViews()
     {
-        Mark(_orbitButton, _orbit);
-        Mark(_galacticButton, !_orbit && _projection == CartographyProjection.GalacticPlane);
-        Mark(_localButton, !_orbit && _projection == CartographyProjection.LocalPlane);
-        Mark(_corewardButton, !_orbit && _projection == CartographyProjection.CorewardElevation);
-        Mark(_spinwardButton, !_orbit && _projection == CartographyProjection.SpinwardElevation);
+        Mark(_perspectiveButton, _view == UniverseViewKind.Perspective);
+        Mark(_isometricButton, _view == UniverseViewKind.Isometric);
+        Mark(_galacticButton, _view == UniverseViewKind.GalacticPlane);
+        Mark(_localButton, _view == UniverseViewKind.LocalPlane);
+        Mark(_corewardButton, _view == UniverseViewKind.CorewardElevation);
+        Mark(_spinwardButton, _view == UniverseViewKind.SpinwardElevation);
     }
 
     static void Mark(Button button, bool active) =>
@@ -393,7 +430,7 @@ public sealed class UniversePage : UserControl
     void OnMapPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(_map);
-        if (point.Properties.IsRightButtonPressed && _orbit)
+        if (point.Properties.IsRightButtonPressed && Spatial)
         {
             _draggingOrbit = true;
             _orbitPointer = e.GetPosition(_map);
@@ -412,7 +449,8 @@ public sealed class UniversePage : UserControl
             return;
         var point = e.GetPosition(_map);
         _yaw += (point.X - _orbitPointer.X) * 0.008;
-        _pitch = ClampPitch(_pitch + ((_orbitPointer.Y - point.Y) * 0.008));
+        if (_view == UniverseViewKind.Perspective)
+            _pitch = ClampPitch(_pitch + ((_orbitPointer.Y - point.Y) * 0.008));
         _orbitPointer = point;
         RefreshMap(fit: false);
         e.Handled = true;
@@ -502,6 +540,8 @@ public sealed class UniversePage : UserControl
             return;
         }
 
+        if (Spatial)
+            _cameraDistance = FieldSpan(anchor) * 1.65;
         var labels = LabelIds();
         var points = new List<StarMapPoint>(_project.Stars.Count);
         foreach (var star in _project.Stars)
@@ -511,6 +551,43 @@ public sealed class UniversePage : UserControl
         _map.SetShipMarker(0, 0, visible: false);
         if (fit && points.Count > 0)
             _map.FitToPoints();
+        _overview.SetPoints(points, _selectedIds);
+        _selectionMap.SetPoints(SelectedPoints(points), _selectedIds);
+        SyncOverview();
+    }
+
+    bool Spatial => _view is UniverseViewKind.Perspective or UniverseViewKind.Isometric;
+
+    void SyncOverview() =>
+        _overview.SetViewport(_map.WorldCenterX, _map.WorldCenterY, _map.Scale, _map.Bounds.Size);
+
+    List<StarMapPoint> SelectedPoints(List<StarMapPoint> points)
+    {
+        var selected = new List<StarMapPoint>();
+        foreach (var point in points)
+        {
+            if (_selectedIds.Contains(point.Id))
+                selected.Add(point);
+        }
+
+        return selected;
+    }
+
+    double FieldSpan(CartographyStar anchor)
+    {
+        var pitch = _view == UniverseViewKind.Isometric ? CartographyProjectionMath.IsometricPitch : _pitch;
+        var span = 1.0;
+        foreach (var star in _project.Stars)
+        {
+            var oriented = CartographyProjectionMath.Orient(star, anchor, _yaw, pitch);
+            var reach = Math.Abs(oriented.X);
+            if (Math.Abs(oriented.Y) > reach)
+                reach = Math.Abs(oriented.Y);
+            if (reach > span)
+                span = reach;
+        }
+
+        return span;
     }
 
     HashSet<string> LabelIds()
@@ -538,31 +615,31 @@ public sealed class UniversePage : UserControl
         var radius = Radius(star);
         if (_selectedIds.Contains(star.Id))
             radius += 2.4;
-        double x;
-        double y;
-        if (_orbit)
-        {
-            var orbited = CartographyProjectionMath.Orbit(star, anchor, _yaw, _pitch);
-            x = orbited.X;
-            y = orbited.Y;
-            radius *= DepthScale(orbited.Depth);
-        }
-        else
-        {
-            var projected = CartographyProjectionMath.Project(star, anchor, _projection);
-            x = projected.X;
-            y = projected.Y;
-        }
-
+        var placed = Place(star, anchor);
         return new StarMapPoint
         {
             Id = star.Id,
             Label = labels.Contains(star.Id) ? star.Name : null,
-            X = x,
-            Y = y,
+            X = placed.X,
+            Y = placed.Y,
             Radius = radius,
             Brush = BrushFor(star.SpectralClass),
         };
+    }
+
+    (double X, double Y) Place(CartographyStar star, CartographyStar anchor)
+    {
+        if (!Spatial)
+        {
+            var flat = CartographyProjectionMath.Project(star, anchor, _projection);
+            return (flat.X, flat.Y);
+        }
+
+        var pitch = _view == UniverseViewKind.Isometric ? CartographyProjectionMath.IsometricPitch : _pitch;
+        var oriented = CartographyProjectionMath.Orient(star, anchor, _yaw, pitch);
+        if (_view != UniverseViewKind.Perspective)
+            return (oriented.X, oriented.Y);
+        return CartographyProjectionMath.Perspective(oriented.X, oriented.Y, oriented.Depth, _cameraDistance);
     }
 
     static double ClampPitch(double pitch)
@@ -572,16 +649,6 @@ public sealed class UniversePage : UserControl
         if (pitch < -1.4)
             return -1.4;
         return pitch;
-    }
-
-    static double DepthScale(double depth)
-    {
-        var scale = 1 + (depth * 0.015);
-        if (scale < 0.55)
-            return 0.55;
-        if (scale > 2.2)
-            return 2.2;
-        return scale;
     }
 
     static double Radius(CartographyStar star) => star.Kind switch

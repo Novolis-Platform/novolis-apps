@@ -10,12 +10,40 @@ public sealed class UniverseFeatureTests
     {
         var anchor = new CartographyStar("0", "Sol", 0, 0, 0);
         var star = new CartographyStar("1", "Out", 10, 0, 0);
-        var flat = CartographyProjectionMath.Orbit(star, anchor, 0, 0);
-        var turned = CartographyProjectionMath.Orbit(star, anchor, Math.PI / 2, 0);
+        var flat = CartographyProjectionMath.Orient(star, anchor, 0, 0);
+        var turned = CartographyProjectionMath.Orient(star, anchor, Math.PI / 2, 0);
 
         await Assert.That(flat.X).IsEqualTo(10);
         await Assert.That(Math.Abs(turned.X)).IsLessThan(0.0001);
         await Assert.That(turned.Depth).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task Isometric_keeps_both_the_plane_and_galactic_north()
+    {
+        var anchor = new CartographyStar("0", "Sol", 0, 0, 0);
+        var alongPlane = CartographyProjectionMath.Orient(
+            new CartographyStar("1", "Plane", 10, 0, 0),
+            anchor,
+            Math.PI / 4,
+            CartographyProjectionMath.IsometricPitch);
+        var north = CartographyProjectionMath.Orient(
+            new CartographyStar("2", "North", 0, 0, 10),
+            anchor,
+            Math.PI / 4,
+            CartographyProjectionMath.IsometricPitch);
+
+        await Assert.That(Math.Abs(alongPlane.X)).IsGreaterThan(1);
+        await Assert.That(Math.Abs(north.Y)).IsGreaterThan(1);
+    }
+
+    [Test]
+    public async Task A_nearer_star_grows_under_perspective()
+    {
+        var near = CartographyProjectionMath.Perspective(10, 0, 80, 200);
+        var far = CartographyProjectionMath.Perspective(10, 0, -80, 200);
+
+        await Assert.That(near.X).IsGreaterThan(far.X);
     }
 
     [Test]
