@@ -10,12 +10,12 @@ public sealed class CiMatrixPlannerTests
         var document = LoadManifest();
         var plan = Program.CreateCiMatrix(document, [], forceAll: false, fullCoverage: false);
 
-        await Assert.That(document.Apps).Count().IsEqualTo(22);
-        await Assert.That(plan.Linux).Count().IsEqualTo(16);
-        await Assert.That(plan.Android).Count().IsEqualTo(13);
+        await Assert.That(document.Apps).Count().IsEqualTo(23);
+        await Assert.That(plan.Linux).Count().IsEqualTo(17);
+        await Assert.That(plan.Android).Count().IsEqualTo(14);
         await Assert.That(plan.Windows).Count().IsEqualTo(10);
-        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(40);
-        await Assert.That(plan.Summary.EstimatedWorkloadInstalls).IsEqualTo(13);
+        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(42);
+        await Assert.That(plan.Summary.EstimatedWorkloadInstalls).IsEqualTo(14);
     }
 
     [Test]
@@ -58,9 +58,26 @@ public sealed class CiMatrixPlannerTests
             forceAll: false,
             fullCoverage: true);
 
-        await Assert.That(plan.Summary.SelectedApps).IsEqualTo(22);
-        await Assert.That(plan.Linux).Count().IsEqualTo(16);
-        await Assert.That(plan.Android).Count().IsEqualTo(13);
+        await Assert.That(plan.Summary.SelectedApps).IsEqualTo(23);
+        await Assert.That(plan.Linux).Count().IsEqualTo(17);
+        await Assert.That(plan.Android).Count().IsEqualTo(14);
+    }
+
+    [Test]
+    public async Task UniverseJoinsLinuxAndAndroidCoverage()
+    {
+        var document = LoadManifest();
+        var plan = Program.CreateCiMatrix(document, [], forceAll: false, fullCoverage: false);
+        var universe = document.Apps.Single(app => app.Key == "stellar-cartography");
+        var android = plan.Android.Single(row => row.Key == "stellar-cartography");
+
+        await Assert.That(universe.DisplayName).IsEqualTo("Universe");
+        await Assert.That(universe.Stack).IsEqualTo("avalonia-mobile");
+        await Assert.That(plan.Linux.Select(row => row.Key).Contains("stellar-cartography")).IsTrue();
+        await Assert.That(android.Project)
+            .IsEqualTo("src/StellarCartography/StellarCartography.Android/StellarCartography.Android.csproj");
+        await Assert.That(android.IsMaui).IsFalse();
+        await Assert.That(plan.Windows.Select(row => row.Key).Contains("stellar-cartography")).IsFalse();
     }
 
     [Test]
