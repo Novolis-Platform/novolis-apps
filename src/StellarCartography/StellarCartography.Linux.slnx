@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/StellarCartography.Desktop/">
+    <Project Path="StellarCartography.Desktop/StellarCartography.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/StellarCartography/">
+    <Project Path="StellarCartography/StellarCartography.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../../tests/StellarCartography.Unit/StellarCartography.Unit.csproj" />
+  </Folder>
+</Solution>

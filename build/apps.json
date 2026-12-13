@@ -420,6 +420,63 @@
       }
     },
     {
+      "key": "stellar-cartography",
+      "choice": "StellarCartography",
+      "displayName": "Universe",
+      "sourceRoot": "src/StellarCartography",
+      "solution": "src/StellarCartography/StellarCartography.slnx",
+      "artifactPrefix": "StellarCartography",
+      "stack": "avalonia-mobile",
+      "status": "public",
+      "projects": {
+        "publishWindows": "src/StellarCartography/StellarCartography.Desktop/StellarCartography.Desktop.csproj",
+        "linuxCi": [
+          "src/StellarCartography/StellarCartography/StellarCartography.csproj",
+          "src/StellarCartography/StellarCartography.Desktop/StellarCartography.Desktop.csproj",
+          "tests/StellarCartography.Unit/StellarCartography.Unit.csproj"
+        ],
+        "android": "src/StellarCartography/StellarCartography.Android/StellarCartography.Android.csproj",
+        "maui": null,
+        "tests": ["tests/StellarCartography.Unit/StellarCartography.Unit.csproj"],
+        "all": [
+          "src/StellarCartography/StellarCartography/StellarCartography.csproj",
+          "src/StellarCartography/StellarCartography.Desktop/StellarCartography.Desktop.csproj",
+          "src/StellarCartography/StellarCartography.Android/StellarCartography.Android.csproj",
+          "tests/StellarCartography.Unit/StellarCartography.Unit.csproj"
+        ]
+      },
+      "local": ["windows", "linux", "android"],
+      "ship": ["android-apk"],
+      "validation": {
+        "changedPathGlobs": ["src/StellarCartography/**", "tests/StellarCartography.Unit/**"],
+        "runTests": true,
+        "androidCompile": true,
+        "windowsWorkload": false,
+        "linuxCi": true,
+        "fanOutStacks": ["avalonia", "android"]
+      },
+      "windows": null,
+      "android": {
+        "project": "src/StellarCartography/StellarCartography.Android/StellarCartography.Android.csproj",
+        "applicationId": "com.novolis.stellarcartography",
+        "versionCodeStrategy": "release-run",
+        "signingSecretKey": "STELLARCARTOGRAPHY_ANDROID",
+        "allowBackup": false,
+        "usesCleartextTraffic": false,
+        "permissionAllowlist": ["android.permission.INTERNET"],
+        "networkPolicy": "github-api"
+      },
+      "data": {
+        "appDataRoot": "%LOCALAPPDATA%\\Novolis\\StellarCartography",
+        "cacheRoot": "%LOCALAPPDATA%\\Novolis\\StellarCartography\\cache",
+        "credentialsNamespace": "Novolis.StellarCartography",
+        "networkDestinations": ["api.github.com", "github.com"],
+        "retention": "uninstall-preserves-user-data"
+      },
+      "update": { "enabled": true, "appId": "Novolis.StellarCartography", "repository": "https://github.com/Novolis-Platform/novolis-apps", "channel": "stable", "distribution": "direct-github" },
+      "release": { "githubRelease": true, "checksums": true }
+    },
+    {
       "key": "reach",
       "choice": "Reach",
       "displayName": "Novolis Reach",
