@@ -185,25 +185,34 @@
       "sourceRoot": "src/SinsOfACapitalismTycoon",
       "solution": "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.slnx",
       "artifactPrefix": "SinsOfACapitalismTycoon",
-      "stack": "avalonia-desktop",
+      "stack": "avalonia-mobile",
       "status": "public",
       "projects": {
         "publishWindows": "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj",
-        "linuxCi": ["src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj", "tests/SinsOfACapitalismTycoon.Unit/SinsOfACapitalismTycoon.Unit.csproj"],
-        "android": null,
+        "linuxCi": [
+          "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Core.csproj",
+          "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj",
+          "tests/SinsOfACapitalismTycoon.Unit/SinsOfACapitalismTycoon.Unit.csproj"
+        ],
+        "android": "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Android/SinsOfACapitalismTycoon.Android.csproj",
         "maui": null,
         "tests": ["tests/SinsOfACapitalismTycoon.Unit/SinsOfACapitalismTycoon.Unit.csproj"],
-        "all": ["src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj", "tests/SinsOfACapitalismTycoon.Unit/SinsOfACapitalismTycoon.Unit.csproj"]
+        "all": [
+          "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Core.csproj",
+          "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj",
+          "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Android/SinsOfACapitalismTycoon.Android.csproj",
+          "tests/SinsOfACapitalismTycoon.Unit/SinsOfACapitalismTycoon.Unit.csproj"
+        ]
       },
-      "local": ["windows", "linux"],
-      "ship": ["windows-inno"],
+      "local": ["windows", "linux", "android"],
+      "ship": ["windows-inno", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/SinsOfACapitalismTycoon/**", "tests/SinsOfACapitalismTycoon.Unit/**"],
         "runTests": true,
-        "androidCompile": false,
+        "androidCompile": true,
         "windowsWorkload": false,
         "linuxCi": true,
-        "fanOutStacks": ["avalonia"]
+        "fanOutStacks": ["avalonia", "android"]
       },
       "windows": {
         "exeName": "SinsOfACapitalismTycoon.exe",
@@ -215,7 +224,16 @@
         "closeApplicationsFilter": "SinsOfACapitalismTycoon.exe",
         "fileAssociationsAllowed": false
       },
-      "android": null,
+      "android": {
+        "project": "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Android/SinsOfACapitalismTycoon.Android.csproj",
+        "applicationId": "com.novolis.sins",
+        "versionCodeStrategy": "release-run",
+        "signingSecretKey": "SINS_ANDROID",
+        "allowBackup": false,
+        "usesCleartextTraffic": false,
+        "permissionAllowlist": ["android.permission.INTERNET"],
+        "networkPolicy": "loopback-session"
+      },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\sins-of-a-capitalism-tycoon",
         "cacheRoot": "%LOCALAPPDATA%\\Novolis\\sins-of-a-capitalism-tycoon\\cache",

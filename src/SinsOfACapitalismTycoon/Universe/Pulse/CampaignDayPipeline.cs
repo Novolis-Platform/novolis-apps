@@ -61,6 +61,20 @@ internal static class CampaignDayPipeline
       ctx.Ids.Escrow.TickDay(ctx.Sim, ctx.Ids, ctx.Milestones);
       foreach (var n in ctx.Ids.Escrow.DrainNotices())
       {
+        if (n.Kind.Equals("release", StringComparison.OrdinalIgnoreCase)
+            && n.CarrierFirmId.Equals(ctx.Ids.Carrier)
+            && ctx.Player is { Enabled: true, Autopilot: false })
+        {
+          if (ctx.Player.OpenVoyage is { } slip)
+          {
+            slip.Payday = n.Amount;
+            slip.Skim = HaulQuote.Skim(slip.Principal);
+            slip.PaydaySeen = true;
+          }
+
+          ctx.Ids.Reputation.Bump(ctx.Ids.Carrier, HaulQuote.PaydayBump, "clean-payday");
+        }
+
         ctx.Notices.Publish(
           "escrow",
           n.Kind,

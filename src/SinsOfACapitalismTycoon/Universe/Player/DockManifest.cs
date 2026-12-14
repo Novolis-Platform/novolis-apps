@@ -75,6 +75,15 @@ internal sealed class DockManifest
     return true;
   }
 
+  public int DropDeliveredAt(string systemId)
+  {
+    if (string.IsNullOrWhiteSpace(systemId))
+      return 0;
+
+    return _lots.RemoveAll(lot =>
+      lot.DestSystemId.Equals(systemId, StringComparison.OrdinalIgnoreCase));
+  }
+
   public Lot? TakeForDepart(string? skuLabel)
   {
     if (_lots.Count == 0)

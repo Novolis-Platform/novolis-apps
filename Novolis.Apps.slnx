@@ -25,6 +25,7 @@
     <Project Path="src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj" />
     <Project Path="src/ReadAloud/ReadAloud.Desktop/ReadAloud.Desktop.csproj" />
     <Project Path="src/ReadAloud/ReadAloud/ReadAloud.csproj" />
+    <Project Path="src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Core.csproj" />
     <Project Path="src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj" />
     <Project Path="src/SketchStudio/SketchStudio.csproj" />
     <Project Path="src/StellarCartography/StellarCartography.Desktop/StellarCartography.Desktop.csproj" />

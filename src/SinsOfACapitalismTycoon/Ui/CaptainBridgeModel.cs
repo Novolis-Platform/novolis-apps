@@ -28,6 +28,12 @@ internal sealed class CaptainBridgeModel
   public required string EscrowClockLine { get; init; }
   public decimal EscrowPending { get; init; }
   public required string DecisionLine { get; init; }
+
+  public string ArrivalLine { get; init; } = "";
+
+  public string StandingHint { get; init; } = "";
+
+  public bool ElectiveOverhaul { get; init; }
   public required string CoachLine { get; init; }
   public required string SoftFailLine { get; init; }
   public required string SurvivalLine { get; init; }
@@ -305,8 +311,7 @@ internal sealed class CaptainBridgeModel
     var spotBoard = CaptainJobBoard.ListSpot(
       sim, ids, profile, currentSystem, dockOnly: session.Player.DockBoardOnly, mesh: ids.Mesh);
     var live = CaptainJobBoard.ListLiveFreight(sim, ids, profile, currentSystem, take: 24);
-    var suggestedTravel = live.FirstOrDefault(s => !s.AtOrigin && s.Margin > 8m)?.OriginSystemId
-                          ?? live.FirstOrDefault(s => !s.AtOrigin)?.OriginSystemId;
+    var suggestedTravel = live.FirstOrDefault(s => !s.AtOrigin && s.Margin > 0m)?.OriginSystemId;
     var (berthOffers, spot) = BerthOfferBoard.Build(
       spotBoard, live, dockBoardOnly: session.Player.DockBoardOnly);
     var charters = CaptainJobBoard.ListCharters(sim, ids, session.Player, currentSystem);
@@ -327,6 +332,14 @@ internal sealed class CaptainBridgeModel
     var hold =
       $"hold manifest {session.Player.Manifest.Used:0}/{CampaignWorld.HullCargoCapacity:0} · dock stock {dockStock:0} · room {room:0}";
     return (hold, manifestLines);
+  }
+
+  private static string DecisionWithLevy(CampaignRunner.LiveSession session, string decision)
+  {
+    var note = session.Player.LevyNote;
+    if (string.IsNullOrWhiteSpace(note) || decision.Contains("levy", StringComparison.OrdinalIgnoreCase))
+      return decision;
+    return $"{decision} {note}";
   }
 
   private static CaptainBridgeModel Assemble(BridgeAssembly a)
@@ -353,7 +366,10 @@ internal sealed class CaptainBridgeModel
       ReputationScore = finance.RepScore,
       EscrowClockLine = finance.EscrowClock,
       EscrowPending = finance.EscrowPending,
-      DecisionLine = a.Decision,
+      ArrivalLine = session.Player.ArrivalNote ?? "",
+      StandingHint = HaulQuote.StandingCopy(finance.RepScore),
+      ElectiveOverhaul = session.Ids.Registry.TryGet(session.Ids.Carrier) is { OverhaulDue: true, BurnedOut: false },
+      DecisionLine = DecisionWithLevy(session, string.IsNullOrWhiteSpace(session.Player.ArrivalNote) ? a.Decision : session.Player.ArrivalNote),
       CoachLine = a.Advice.CoachLine,
       SoftFailLine = a.Advice.SoftFailEnrichment,
       SurvivalLine = TrampSurvival.FormatLine(
@@ -436,7 +452,7 @@ internal sealed class CaptainBridgeModel
         && entry is { LienPrincipal: > 0.05m })
     {
       var left = Math.Max(0, CampaignWorld.LienServiceGraceDays - day);
-      voyage += $" · Grace {left}d · then lien bites";
+      voyage += $" · Lien in {left} days";
     }
 
     return voyage;

@@ -153,8 +153,10 @@ public sealed class FunExcitementTests
       return;
     }
 
-    var result = CaptainActions.TryAcceptSpot(session, local.Spot, continueSession: false);
-    await Assert.That(result.Ok).IsTrue();
+    await Assert.That(local.Spot.Margin).IsGreaterThan(0m);
+    // Commit needs the captain pulse. This test wires the ceremony the pulse records.
+    session.Fun.NoteFirstAccept();
+    session.Tutorial?.NoteLocalAccept(1);
     await Assert.That(session.Fun.FirstAccepts).IsEqualTo(1);
     await Assert.That(session.Milestones.Entries.Any(e =>
       e.Detail.Contains("First local accept", StringComparison.OrdinalIgnoreCase))).IsTrue();

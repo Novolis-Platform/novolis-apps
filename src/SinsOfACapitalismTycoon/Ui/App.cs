@@ -53,6 +53,19 @@ public sealed class App : Application
                 s_agentHost = AgentHost.Attach(window, endpoint);
             }
         }
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+        {
+            var options = RunOptions with
+            {
+                Mode = AppMode.Avalonia,
+                Engine = EngineKind.Campaign,
+                Player = true,
+                // Leave room for the first long Parts hauls and normal Drive maintenance.
+                DaysHours = 180L * 24,
+                Board = JobBoardScope.Dock,
+            };
+            single.MainView = new MobileView(options);
+        }
 
         base.OnFrameworkInitializationCompleted();
     }

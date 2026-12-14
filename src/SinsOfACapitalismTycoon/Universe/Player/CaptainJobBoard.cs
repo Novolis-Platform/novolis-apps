@@ -26,8 +26,32 @@ internal static class CaptainJobBoard
     string Summary,
     bool AtOrigin,
     string DistanceHint,
-    string LogicalKey = "")
+    string LogicalKey = "",
+    long Hours = 0,
+    decimal QuotedBunker = 0,
+    decimal QuotedNet = 0,
+    bool BidMoved = false)
   {
+    public decimal QuotedLien { get; init; }
+
+    public string QuoteLine
+    {
+      get
+      {
+        if (Hours <= 0)
+          return "";
+        var result = new HaulQuote.CashResult(0m, QuotedNet);
+        var moved = BidMoved ? " · bid moved" : "";
+        var wear = Profile == TransitProfile.PriorityCommercial
+                   || SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase)
+          ? " · Drive drops on this run. Overhaul is a choice after 72%."
+          : "";
+        var receive = HaulQuote.Credits(HaulQuote.Payday(ContractPay));
+        var lien = QuotedLien > 0m ? $" · Lien {HaulQuote.Credits(QuotedLien)}" : "";
+        return $"{HaulQuote.Days(Hours)} days · You receive {receive} · Fuel {HaulQuote.Credits(QuotedBunker)}{lien} · {result.ChangeText}{wear}{moved}";
+      }
+    }
+
     /// <summary>Gross firm pay / dest sell (DestBid × qty).</summary>
     public decimal ContractPay =>
       Math.Round(DestBid * Quantity, 2, MidpointRounding.AwayFromZero);
@@ -323,13 +347,23 @@ internal static class CaptainJobBoard
 
       AppendSpotJobsForProduct(
         jobs, product, rawSells, rawBuys, ids, profile, currentSystemId,
-        allowOrigins, ctx.SiteByLoc, ctx.CurrentHubId, ctx.World, ctx.Wage, ctx.FuelCost, ctx.CashGate);
+        allowOrigins, ctx.SiteByLoc, ctx.CurrentHubId, ctx.World, ctx.Wage, ctx.FuelCost, ctx.CashGate,
+        ctx.DailyPremium, ctx.Seed);
     }
 
+    var principal = ids.Registry.TryGet(ids.Carrier)?.LienPrincipal ?? 0m;
+    var quoteDay = sim.State.Clock.Date.DayIndex;
     return jobs
       .OrderByDescending(j => j.AtOrigin)
       .ThenByDescending(j => j.Margin)
       .Take(take)
+      .Select(job =>
+      {
+        var lien = job.AtOrigin && job.Hours > 0
+          ? HaulQuote.ForecastLien(principal, quoteDay, job.Hours)
+          : 0m;
+        return job with { QuotedNet = job.QuotedNet - lien, QuotedLien = lien };
+      })
       .ToList();
   }
 
@@ -341,7 +375,9 @@ internal static class CaptainJobBoard
     Dictionary<ProductId, List<HubOrder>> Sells,
     Dictionary<ProductId, List<HubOrder>> Buys,
     TransportHubId? CurrentHubId,
-    bool CashGate);
+    bool CashGate,
+    decimal DailyPremium,
+    int Seed);
 
   private static SpotBuildContext CreateSpotBuildContext(
     EconomySimulation sim,
@@ -375,7 +411,9 @@ internal static class CaptainJobBoard
       sells,
       buys,
       currentHubId,
-      cashGate);
+      cashGate,
+      premium,
+      unchecked((int)sim.State.Seed));
   }
 
   private static (
@@ -417,7 +455,9 @@ internal static class CaptainJobBoard
     EconomyWorld world,
     Money wage,
     Money fuelCost,
-    bool cashGate)
+    bool cashGate,
+    decimal dailyPremium,
+    int seed)
   {
     foreach (var sell in rawSells.OrderBy(s => s.LimitPrice.Amount).Take(24))
     {
@@ -438,7 +478,7 @@ internal static class CaptainJobBoard
 
         if (!TryCreateSpotCandidate(
               product, sell, buy, origin, dest, ids, profile, currentSystemId,
-              currentHubId, world, wage, fuelCost, cashGate, out var candidate))
+              currentHubId, world, wage, fuelCost, cashGate, dailyPremium, seed, out var candidate))
         {
           continue;
         }
@@ -462,18 +502,50 @@ internal static class CaptainJobBoard
     Money wage,
     Money fuelCost,
     bool cashGate,
+    decimal dailyPremium,
+    int seed,
     out SpotCandidate candidate)
   {
     candidate = null!;
+    var bidAdjust = 0m;
+    if (ids.BidShift is { } shift
+        && origin.Hub.SystemId.Equals(shift.OriginSystemId, StringComparison.OrdinalIgnoreCase))
+      bidAdjust = HaulQuote.BidDelta(shift.Seed == 0 ? seed : shift.Seed, dest.Hub.SystemId);
+
     if (!TryComputeSpotHaul(
-          product, sell, buy, origin, dest, ids, profile, world, wage, fuelCost,
-          out var haulProfile, out var qty, out var lift, out var margin, out var haulCost))
+          product, sell, buy, origin, dest, ids, profile, world, wage, fuelCost, bidAdjust,
+          out var haulProfile, out var qty, out var lift, out var margin, out var haulCost,
+          out var hours, out var fuelUnits, out var fuelList, out var corridorToll))
       return false;
     var sku = CampaignWorld.SkuLabel(product, ids);
     var atOrigin = currentHubId is { } ch && origin.Hub.HubId.Equals(ch);
+    var unitBid = buy.LimitPrice.Amount + bidAdjust;
     var (distHint, summary) = FormatSpotPresentation(
-      ids, currentSystemId, origin.Hub.SystemId, qty, lift, buy.LimitPrice.Amount, margin,
+      ids, currentSystemId, origin.Hub.SystemId, qty, lift, unitBid, margin,
       haulCost, haulProfile, atOrigin, cashGate);
+    if (bidAdjust != 0m)
+      summary += " · ore bid moved after the levy call";
+    var haveFuel = world.Inventory.GetQuantity(
+      new InventoryKey(ids.Carrier, origin.Hub.LocationId, ids.Fuel)).Value;
+    var portFee = PortTier.DockStandingFee(PortTier.ForRole(origin.Hub.Role));
+    var rated = ids.Registry.TryGet(ids.Carrier)?.RatedLife ?? 0m;
+    var wear = TransitProfiles.Factors(haulProfile).WearPerUnderwayHour;
+    var trip = HaulQuote.Forecast(
+      qty * unitBid,
+      qty * lift,
+      fuelUnits,
+      haveFuel,
+      ids.Hull.FuelTankCapacity.Value,
+      corridorToll,
+      wage.Amount,
+      ids.Hull.CrewLaborPerUnderwayHour,
+      dailyPremium,
+      portFee,
+      wear,
+      rated,
+      hours);
+    var bunker = trip.Fuel;
+    var net = trip.CashChange;
 
     candidate = new SpotCandidate(
       $"{sku} {origin.Hub.Name}→{dest.Hub.Name}",
@@ -484,14 +556,18 @@ internal static class CaptainJobBoard
       sku,
       qty,
       lift,
-      buy.LimitPrice.Amount,
+      unitBid,
       margin,
       haulProfile,
       summary,
       atOrigin,
       distHint,
       SpotJobKeys.ForOffer(
-        origin.Hub.SystemId, dest.Hub.SystemId, sku, qty, lift, buy.LimitPrice.Amount));
+        origin.Hub.SystemId, dest.Hub.SystemId, sku, qty, lift, unitBid),
+      hours,
+      bunker,
+      net,
+      bidAdjust != 0m);
     return true;
   }
 
@@ -506,17 +582,26 @@ internal static class CaptainJobBoard
     EconomyWorld world,
     Money wage,
     Money fuelCost,
+    decimal bidAdjust,
     out TransitProfile haulProfile,
     out decimal qty,
     out decimal lift,
     out decimal margin,
-    out decimal haulCost)
+    out decimal haulCost,
+    out long hours,
+    out decimal fuelUnits,
+    out decimal fuelList,
+    out decimal corridorToll)
   {
     haulProfile = profile;
     qty = 0m;
     lift = 0m;
     margin = 0m;
     haulCost = 0m;
+    hours = 0;
+    fuelUnits = 0m;
+    fuelList = 0m;
+    corridorToll = 0m;
 
     qty = Math.Min(Math.Min(sell.Remaining.Value, buy.Remaining.Value), CampaignWorld.HullCargoCapacity);
     if (qty < 2m)
@@ -526,7 +611,14 @@ internal static class CaptainJobBoard
     if (!ItineraryPlanner.TryPlan(
           origin.Hub.HubId, dest.Hub.HubId,
           ids.Hull.CargoCapacity, ids.Hull, world.Corridors, out var itinerary, haulProfile))
-      return false;
+    {
+      if (haulProfile == TransitProfile.SlowEconomic
+          || !ItineraryPlanner.TryPlan(
+            origin.Hub.HubId, dest.Hub.HubId,
+            ids.Hull.CargoCapacity, ids.Hull, world.Corridors, out itinerary, TransitProfile.SlowEconomic))
+        return false;
+      haulProfile = TransitProfile.SlowEconomic;
+    }
 
     if (JumpBandGate.ShouldRefuse(
           world, ids, ids.Reputation, ids.Escrow, ids.Carrier, product,
@@ -535,9 +627,14 @@ internal static class CaptainJobBoard
 
     var est = HaulCostEstimator.Estimate(
       itinerary, world.Corridors, ids.Hull, wage, fuelCost, haulProfile);
-    lift = Math.Min(buy.LimitPrice.Amount, sell.LimitPrice.Amount * 1.12m);
+    var unitBid = buy.LimitPrice.Amount + bidAdjust;
+    lift = Math.Min(unitBid, sell.LimitPrice.Amount * 1.12m);
     haulCost = est.TotalVariableCost.Amount;
-    margin = qty * buy.LimitPrice.Amount - qty * lift - haulCost;
+    hours = est.UnderwayHours;
+    fuelUnits = est.FuelUnits;
+    fuelList = est.FuelCost.Amount;
+    corridorToll = est.Tolls.Amount;
+    margin = qty * unitBid - qty * lift - haulCost;
     return true;
   }
 

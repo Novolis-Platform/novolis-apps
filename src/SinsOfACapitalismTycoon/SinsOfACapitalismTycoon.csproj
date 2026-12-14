@@ -7,6 +7,11 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="**\*.cs" />
+    <Compile Include="Program.cs" />
+    <ProjectReference Include="SinsOfACapitalismTycoon.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="SinsOfACapitalismTycoon.Unit" />
   </ItemGroup>
   <ItemGroup>

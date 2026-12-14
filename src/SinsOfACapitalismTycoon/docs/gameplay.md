@@ -54,7 +54,7 @@ Agent-playable text bridge: `--mode captain` or `--playtest`.
 ### Decision-point agent protocol (`agent.*`)
 
 Every decision act (travel, accept, market, continue, …) goes through `CaptainBridgeService`
-(`IAgentHost`) — shared by Avalonia, captain CLI, and LocalIpc. Enable the agent host:
+(`IAgentHost`) — shared by the desktop Avalonia window, the Android activity, captain CLI, and LocalIpc. Enable the agent host:
 
 ```powershell
 $env:NOVOLIS_GAME_SESSION = "1"   # LocalIpc + HTTP :18765 (HTTP=0 to disable; TCP=1 for :18766)

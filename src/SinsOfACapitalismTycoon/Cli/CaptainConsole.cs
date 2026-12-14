@@ -18,6 +18,12 @@ internal static class CaptainConsole
   {
     var session = await OpenSessionAsync(options).ConfigureAwait(false);
     ConfigureAutopilot(session, options);
+    if (!session.Player.Autopilot && string.IsNullOrWhiteSpace(options.LoadSave))
+    {
+      session.SetClock(DecisionAttention.HardPause);
+      session.PauseMode = CaptainPauseMode.UntilDecision;
+    }
+
     WireSessionEvents(session);
 
     var bridge = new CaptainBridgeService(session);
@@ -194,6 +200,7 @@ internal static class CaptainConsole
       if (!IsFreeCommand(line) && !session.IsWaitingForCaptain && !session.IsComplete)
         await WaitPause(session).ConfigureAwait(false);
 
+      var before = session.HoursDone;
       var result = Handle(line, session, bridge, ref flags.Hauled, ref flags.Traveled, ref flags.RemoteReject);
       if (result == HandleResult.Quit)
       {
@@ -221,7 +228,12 @@ internal static class CaptainConsole
       }
 
       if (result == HandleResult.Advanced)
-        await WaitPause(session).ConfigureAwait(false);
+      {
+        // Continue can legitimately return to the same decision without advancing (e.g. a levy).
+        var mayStayHere = line.Equals("continue", StringComparison.OrdinalIgnoreCase)
+                       || line.Equals("go", StringComparison.OrdinalIgnoreCase);
+        await WaitPause(session, mayStayHere ? null : before).ConfigureAwait(false);
+      }
     }
 
     return flags.ExitCode;
@@ -301,15 +313,11 @@ internal static class CaptainConsole
       return okLt ? 0 : 1;
     }
 
-    var legs = session.Biographies.ForFirm(session.Ids.Carrier).Any()
-               || session.Sim.State.World.TransportStats.TransitSampleCount > 0
-               || session.Milestones.Entries.Any(m =>
-                 m.Detail.Contains("Calypso", StringComparison.OrdinalIgnoreCase)
-                 && m.Kind is "escrow" or "known-responsive");
-    var ok = flags.Traveled && flags.Hauled && flags.RemoteReject && legs;
+    var paid = session.Player.OpenVoyage is { PaydaySeen: true, Receipt.Length: > 0 };
+    var ok = flags.Traveled && flags.Hauled && flags.RemoteReject && paid;
     var line = ok
-      ? $"PLAYTEST PASS — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject}"
-      : $"PLAYTEST FAIL — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject} legs={legs}";
+      ? $"PLAYTEST PASS — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject} paid={paid}"
+      : $"PLAYTEST FAIL — travel={flags.Traveled} haul={flags.Hauled} remote-reject={flags.RemoteReject} paid={paid}";
     Console.WriteLine();
     Console.WriteLine(line);
     Console.Error.WriteLine(line);
@@ -318,10 +326,11 @@ internal static class CaptainConsole
     return ok ? 0 : 1;
   }
 
-  private static async Task WaitPause(CampaignRunner.LiveSession session)
+  private static async Task WaitPause(CampaignRunner.LiveSession session, long? afterHour = null)
   {
     var sw = Stopwatch.StartNew();
-    while (!session.IsWaitingForCaptain && !session.IsComplete && sw.Elapsed < TimeSpan.FromMinutes(3))
+    while ((!session.IsWaitingForCaptain || session.HoursDone <= afterHour)
+           && !session.IsComplete && sw.Elapsed < TimeSpan.FromMinutes(3))
     {
       await Task.Delay(50).ConfigureAwait(false);
     }
@@ -338,6 +347,7 @@ internal static class CaptainConsole
     // Arrival may take several days; keep flowing until AT-DOCK appears or horizon.
     yield return "wait-dock-spot";
     yield return "accept-at-dock";
+    yield return "step"; // Let the first away-dock levy expire before leaving with the load.
     yield return "depart";
     yield return "continue";
     yield return "status";
@@ -758,6 +768,8 @@ internal static class CaptainConsole
     Console.WriteLine($"d{bridge.Day}  {bridge.VoyageLine}");
     Console.WriteLine($"  cash {bridge.CashLine}  {bridge.StandingLine}  {bridge.HoldLine}");
     Console.WriteLine($"  decision: {bridge.DecisionLine}");
+    if (!string.IsNullOrWhiteSpace(bridge.StandingHint))
+      Console.WriteLine($"  {bridge.StandingHint}");
     if (bridge.LastAction is { } last)
     {
       var tag = last.Ok ? "ok" : (last.ErrorCode ?? "fail");
@@ -785,8 +797,11 @@ internal static class CaptainConsole
     {
       var j = spots[i];
       var tag = j.AtOrigin ? "TAKE" : "INTEL";
+      var quote = string.IsNullOrEmpty(j.QuoteLine) ? "" : $"  {j.QuoteLine}";
+      if (j.AtOrigin && j.Hours > 0)
+        quote += $" · {new HaulQuote.CashResult(session.Player.QuoteCash, j.QuotedNet).ArrivalText}";
       Console.WriteLine(
-        $"    [{i}] {tag,-5} {j.Label}  pay {j.ContractPay:0}  lift {j.LiftCost:0}  Δ{j.Margin:0.#}  ×{j.Quantity:0}");
+        $"    [{i}] {tag,-5} {j.Label}  pay {j.ContractPay:0}  lift {j.LiftCost:0}  Δ{j.Margin:0.#}  ×{j.Quantity:0}{quote}");
     }
   }
 

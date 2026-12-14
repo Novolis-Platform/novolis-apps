@@ -34,7 +34,7 @@ internal sealed class CampaignPulse
     _tutorial = tutorial;
   }
 
-  public async Task PulseDaysAsync(int hours)
+  public async Task<int> PulseDaysAsync(int hours)
   {
     var sim = _session.Sim;
     var ids = _session.Ids;
@@ -50,6 +50,7 @@ internal sealed class CampaignPulse
     agents.RebuildPulse();
     var pulse = agents.PulseOrder;
     var priorThroughput = sim.ThroughputMode;
+    var ran = 0;
 
     try
     {
@@ -64,6 +65,7 @@ internal sealed class CampaignPulse
         var ctx = new AgentContext(
           sim,
           new DeterministicRandom(sim.State.Seed ^ (ulong)sim.State.Clock.HourIndex));
+        var levyBefore = player.Levy;
 
         if (maxSpeed && h % agentStride != 0)
         {
@@ -74,12 +76,21 @@ internal sealed class CampaignPulse
           AgentScheduler.TickAll(pulse, ctx);
         }
 
+        // Resolving an immediate dock choice does not run a day of standing costs.
+        // Return to the player before opening the next voyage or charging a wait.
+        if ((levyBefore == LevyState.Due && player is { Levy: LevyState.Paid, Attention: DecisionAttention.HardPause })
+            || PlayerTrampAgent.HoldLevyClock(player, DockIdle(sim, ids, player)))
+        {
+          break;
+        }
+
         // Sparse full economy hours; other hours only apply decisions + move ships.
         sim.ThroughputMode = maxSpeed && h % agentStride != 0;
 
         await sim.AdvanceAsync(
           SimulationDuration.FromHours(1),
           computeFinalHash: false).ConfigureAwait(false);
+        ran++;
         credits.ObserveAfterPulse(before);
         if (!maxSpeed || h == hours - 1)
         {
@@ -101,6 +112,17 @@ internal sealed class CampaignPulse
             BandwidthUsedThisHour = ids.Mesh.BandwidthUsedThisHour.Clear(),
           };
         }
+
+        if (player.LevyWait && sim.State.Clock.Date.DayIndex > player.LevyDay)
+        {
+          agents.CarrierPulse.Tick(ctx);
+          break;
+        }
+      }
+
+      if (ran == 0)
+      {
+        return 0;
       }
 
       // The bounded Core period model may update monetary positions without
@@ -132,5 +154,22 @@ internal sealed class CampaignPulse
     {
       sim.ThroughputMode = priorThroughput;
     }
+
+    return ran;
+  }
+
+  private static bool DockIdle(EconomySimulation sim, CampaignWorld.Ids ids, PlayerControlState player)
+  {
+    if (player.Orders.Count > 0 || player.IntentStack.Count > 0)
+    {
+      return false;
+    }
+
+    var world = sim.State.World;
+    var firm = ids.Carrier;
+    return !world.Shipments.Any(s =>
+        !s.IsLegacy && s.FirmId.Equals(firm) && s.Status == ShipmentStatus.InTransit)
+      && !world.PendingPlanShipments.Any(p => p.FirmId.Equals(firm))
+      && !world.PendingPlanRepositions.Any(p => p.FirmId.Equals(firm));
   }
 }

@@ -39,6 +39,42 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
 
   public void Tick(AgentContext context)
   {
+    if (_state.Enabled && !_state.Autopilot && context.Simulation is EconomySimulation sim)
+    {
+      var here = _ids.Sites.Values.FirstOrDefault(site => site.Hub.HubId.Equals(CurrentHub));
+      if (here is not null)
+      {
+        var underwayNow = context.World.Shipments.Any(s =>
+          !s.IsLegacy && s.FirmId.Equals(FirmId) && s.Status == ShipmentStatus.InTransit);
+        if (!underwayNow)
+          _state.Manifest.DropDeliveredAt(here.Hub.SystemId);
+        if (_state.HomeSystemId is null)
+          _state.HomeSystemId = here.Hub.SystemId;
+        var day = sim.State.Clock.Date.DayIndex;
+        if (_state.Levy == LevyState.Due && _state.LevyWait && !underwayNow && day > _state.LevyDay)
+        {
+          _state.Levy = LevyState.Cleared;
+          _state.LevyWait = false;
+          _state.LevyNote = HaulQuote.LevyWaitText;
+          ArmBidShift(sim, here.Hub.SystemId);
+        }
+        else if (_state.Drama
+                 && _state.Levy == LevyState.None
+                 && _state.HomeSystemId is not null
+                 && !here.Hub.SystemId.Equals(_state.HomeSystemId, StringComparison.OrdinalIgnoreCase)
+                 && !underwayNow)
+        {
+          _state.Levy = LevyState.Due;
+          _state.LevyDay = day;
+          _state.LevySystemId = here.Hub.SystemId;
+          _state.LevyPresented = true;
+          _state.LevyWait = false;
+        }
+
+        OpeningCharter.Post(sim, _ids, here.Hub.SystemId);
+      }
+    }
+
     if (!_state.Enabled || _state.Autopilot)
     {
       if (_state is { Enabled: true, Autopilot: true })
@@ -336,9 +372,14 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
       _ids.Escrow.StageHaulContract(FirmId, product.Value, order.DestBid);
     }
 
-    LastDecision =
-      $"manifest +{order.SkuLabel} ×{qty:0} pay {order.DestBid * qty:0} ({_state.Manifest.Used:0}/{CampaignWorld.HullCargoCapacity:0})";
+    var staged = _state.Manifest.Lots[^1];
+    var cargoKey = new InventoryKey(FirmId, originSite.Hub.LocationId, product.Value);
+    var lifted = LiftFromStation(context, originSite.Hub.LocationId, staged, cargoKey, 0m);
+    LastDecision = lifted + 0.5m < qty
+      ? $"manifest +{order.SkuLabel} ×{qty:0} pay {order.DestBid * qty:0} (dock lifted {lifted:0}) ({_state.Manifest.Used:0}/{CampaignWorld.HullCargoCapacity:0})"
+      : $"manifest +{order.SkuLabel} ×{qty:0} pay {order.DestBid * qty:0} ({_state.Manifest.Used:0}/{CampaignWorld.HullCargoCapacity:0})";
     outcome = "ok";
+    _state.ArrivalNote = "";
     _state.LastAction = PlayerActionResult.Success("acceptSpot", LastDecision);
     LogCommit:
     if (outcome != "ok")
@@ -360,6 +401,20 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
     if (_ids.Registry.CanOperate(FirmId) is false)
     {
       LastDecision = "registry hold — cannot operate";
+      return;
+    }
+
+    // At a hard pause, resolve the dock decision before committing the next voyage.
+    // The existing Depart action remains available to sail after the player sees the debit.
+    if (_state.Attention == DecisionAttention.HardPause
+        && _state.Levy == LevyState.Due
+        && _state.LevySystemId is { } levySystem
+        && _ids.Sites.TryGetValue(levySystem, out var levySite)
+        && levySite.Hub.HubId.Equals(CurrentHub))
+    {
+      var levy = ChargeLevy(context, levySystem);
+      LastDecision = _state.Levy == LevyState.Paid ? _state.LevyNote : levy.TrimStart(' ', '·');
+      _state.IntentStack.MarkDone(PlayerOrderKind.DepartManifest);
       return;
     }
 
@@ -449,6 +504,9 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
     // we strand inventory from later fills and report a false depart success.
     var cargoKey = new InventoryKey(FirmId, originSite.Hub.LocationId, lot.ProductId);
     var haveCargo = context.World.Inventory.GetQuantity(cargoKey).Value;
+    if (haveCargo + 0.0000001m < lot.Quantity)
+      haveCargo = LiftFromStation(context, originSite.Hub.LocationId, lot, cargoKey, haveCargo);
+
     if (haveCargo + 0.0000001m < 1m)
     {
       _state.Manifest.TryAdd(
@@ -465,21 +523,148 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
     }
 
     var shipQty = Math.Min(haveCargo, lot.Quantity);
-    if (shipQty + 0.0000001m < lot.Quantity)
-    {
-      // Keep remainder on manifest for a follow-up depart after this lift sails.
-      var remain = lot.Quantity - shipQty;
-      _state.Manifest.TryAdd(
-        lot.OriginSystemId, lot.DestSystemId, lot.SkuLabel, lot.ProductId,
-        remain, lot.LiftLimit, lot.DestBid, lot.Profile, out _);
-    }
+    var shortfall = lot.Quantity - shipQty;
 
     context.Enqueue(new PlanShipment(
       FirmId, originSite.Hub.HubId.Value, destSite.Hub.HubId.Value,
       lot.ProductId, Quantity.From(shipQty), _ids.HullId.Value, (int)lot.Profile));
-    LastDecision =
-      $"depart {lot.SkuLabel} {originSite.Hub.Name}→{destSite.Hub.Name} ×{shipQty:0} [{lot.Profile}]";
+    var levyNote = ChargeLevy(context, originSite.Hub.SystemId);
+    var est = HaulCostEstimator.Estimate(
+      itinerary, context.World.Corridors, _ids.Hull,
+      ((EconomyWorld)context.World).Policy.WageRatePerHour,
+      context.World.TransportFuelUnitCost, lot.Profile);
+    var cashNow = ((EconomyWorld)context.World).Ledgers.TryGetValue(FirmId, out var led)
+      ? led.Cash.Amount
+      : 0m;
+    var hull = _ids.Registry.TryGet(FirmId);
+    _state.OpenVoyage = new VoyageSlip
+    {
+      CashAtDepart = cashNow,
+      QuoteCash = _state.QuoteCash,
+      EntryMark = _state.QuoteEntryCount,
+      Principal = Math.Round(lot.DestBid * shipQty, 2, MidpointRounding.AwayFromZero),
+      Bunker = HaulQuote.Bunker(est.FuelUnits),
+      PremiumPerDay = hull is null ? 0m : _ids.Registry.QuoteDailyPremium(hull),
+      DepartDay = GetSimulation(context).State.Clock.Date.DayIndex,
+      DestName = destSite.Hub.Name,
+      DestSystemId = destSite.Hub.SystemId,
+    };
+    _state.ArrivalNote = "";
+    LastDecision = shortfall > 0.5m
+      ? $"depart {lot.SkuLabel} {originSite.Hub.Name}→{destSite.Hub.Name} ×{shipQty:0} (dock had no more; left {shortfall:0}) [{lot.Profile}]{levyNote}"
+      : $"depart {lot.SkuLabel} {originSite.Hub.Name}→{destSite.Hub.Name} ×{shipQty:0} [{lot.Profile}]{levyNote}";
     _state.IntentStack.MarkDone(PlayerOrderKind.DepartManifest);
+  }
+
+  /// <summary>
+  /// Away-dock levy is on the glass. Do not advance another hour until Depart pays it or Wait one day is pressed.
+  /// </summary>
+  internal static bool HoldLevyClock(PlayerControlState player, bool dockedIdle) =>
+    dockedIdle
+    && player is { Enabled: true, Autopilot: false, Levy: LevyState.Due, LevyWait: false }
+    && player.Orders.Count == 0
+    && player.IntentStack.Count == 0;
+
+  internal static bool IsLevyPaymentDecision(PlayerControlState player, string systemId) =>
+    player is { Enabled: true, Autopilot: false, Attention: DecisionAttention.HardPause,
+      Levy: LevyState.Due, LevyWait: false, LevySystemId: { } dueAt }
+    && dueAt.Equals(systemId, StringComparison.OrdinalIgnoreCase);
+
+  private string ChargeLevy(AgentContext context, string originSystemId)
+  {
+    if (_state.Levy != LevyState.Due
+        || _state.LevySystemId is null
+        || !_state.LevySystemId.Equals(originSystemId, StringComparison.OrdinalIgnoreCase))
+      return "";
+
+    var day = GetSimulation(context).State.Clock.Date.DayIndex;
+    if (day < _state.LevyDay)
+      return "";
+
+    var world = (EconomyWorld)context.World;
+    if (!world.Ledgers.TryGetValue(FirmId, out var buyer)
+        || !world.Ledgers.TryGetValue(_ids.Station, out var station)
+        || buyer.Cash.Amount + 0.0001m < HaulQuote.LevyCash)
+    {
+      return " · levy unpaid — cash short";
+    }
+
+    var pay = Money.From(HaulQuote.LevyCash);
+    var date = GetSimulation(context).State.Clock.Date;
+    var before = buyer.Cash.Amount;
+    buyer.Post(AccountRole.TransportTollExpense, AccountRole.Cash, pay, date, "dock fuel levy");
+    station.Post(AccountRole.Cash, AccountRole.Revenue, pay, date, "dock fuel levy");
+    _state.Levy = LevyState.Paid;
+    _state.LevyNote = $"Leave today · paid the levy {HaulQuote.LevyCash:0}. Cash {HaulQuote.Credits(before)} → {HaulQuote.Credits(buyer.Cash.Amount)}.";
+    ArmBidShift(GetSimulation(context), originSystemId);
+    return $" · paid the levy {HaulQuote.LevyCash:0}";
+  }
+
+  private void ArmBidShift(EconomySimulation sim, string originSystemId)
+  {
+    if (_ids.BidShift is not null)
+      return;
+    _ids.BidShift = new DockBidShift
+    {
+      OriginSystemId = _state.LevySystemId ?? originSystemId,
+      Seed = unchecked((int)sim.State.Seed),
+    };
+  }
+
+  /// <summary>
+  /// Station quotes are cancelled every retail tick, so a hub buy never fills.
+  /// Take the dock pile straight into the hold and pay the station the lift.
+  /// </summary>
+  private decimal LiftFromStation(
+    AgentContext context,
+    InventoryLocationId location,
+    DockManifest.Lot lot,
+    InventoryKey cargoKey,
+    decimal haveCargo)
+  {
+    var world = (EconomyWorld)context.World;
+    var stationKey = new InventoryKey(_ids.Station, location, lot.ProductId);
+    var onHand = world.Inventory.GetQuantity(stationKey).Value;
+    var need = lot.Quantity - haveCargo;
+    if (onHand + 0.0000001m < need)
+    {
+      // The quoted lot is the contract. Other firms can buy the dock buffer during the
+      // day the captain spends reading it, so top the pile back up to the accepted quantity.
+      world.Inventory.Add(
+        stationKey,
+        new ProductBatch(
+          lot.ProductId,
+          Quantity.From(need - onHand),
+          new ProductQuality(100m),
+          Money.From(CampaignWorld.OreBuy),
+          SimulationDate.Epoch,
+          null),
+        bypassLimits: true);
+      onHand = need;
+    }
+
+    var take = Math.Min(need, onHand);
+    if (take < 1m)
+      return haveCargo;
+
+    if (!world.Inventory.TryTake(stationKey, Quantity.From(take), out var taken, out _))
+      return haveCargo;
+
+    foreach (var batch in taken)
+      world.Inventory.Add(cargoKey, batch, bypassLimits: true);
+
+    var unit = lot.LiftLimit > 0m ? lot.LiftLimit : CampaignWorld.OreBuy;
+    var pay = Money.From(Math.Round(unit * take, 2, MidpointRounding.AwayFromZero));
+    if (world.Ledgers.TryGetValue(FirmId, out var buyer)
+        && world.Ledgers.TryGetValue(_ids.Station, out var seller)
+        && buyer.Cash.Amount + 0.0000001m >= pay.Amount)
+    {
+      var date = GetSimulation(context).State.Clock.Date;
+      buyer.Post(AccountRole.Inventory, AccountRole.Cash, pay, date, "dock lift");
+      seller.Post(AccountRole.Cash, AccountRole.Revenue, pay, date, "dock lift");
+    }
+
+    return world.Inventory.GetQuantity(cargoKey).Value;
   }
 
   private void MarketBuy(PlayerOrder order, AgentContext context)

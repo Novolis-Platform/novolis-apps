@@ -464,7 +464,7 @@ internal sealed class MainWindow : Window
                  || (_boardScope.SelectedItem is string name
                      && name.Equals("Dock", StringComparison.OrdinalIgnoreCase));
       _session.Player.DockBoardOnly = dock;
-      FlashOk(dock ? "Board → Dock (live berth)" : "Board → Mesh (FTL digests)");
+      FlashOk(dock ? "Board → Dock (freight at this system)" : "Board → Mesh (FTL digests)");
       RefreshCaptain();
     };
 
@@ -541,7 +541,7 @@ internal sealed class MainWindow : Window
       {
         new TextBlock
         {
-          Text = "Pick a berth bet — Local accept, Steam on a rumor, or Wait.",
+          Text = "Pick a dock offer — accept freight here, steam toward a paying rumor, or wait.",
           Foreground = GraphicalProfile.MutedBrush,
           FontSize = 11,
           TextWrapping = TextWrapping.Wrap,
@@ -784,7 +784,7 @@ internal sealed class MainWindow : Window
             FlashOk(string.IsNullOrEmpty(coach)
               ? "Decision — dock act or travel"
               : coach);
-            _feedback.SetStatus("Attention · pick a berth bet · Depart when staged");
+            _feedback.SetStatus("Paused — take freight at this dock, or travel. Depart when the hold is staged");
           });
 
           Dispatcher.UIThread.Post(() =>
@@ -792,7 +792,7 @@ internal sealed class MainWindow : Window
             RefreshCaptain();
             _feedback.ClearBusy();
             _feedback.SetStatus(_options.Player
-              ? "Run always · set Attention/Speed · stack dock acts · Save checkpoints"
+              ? "Paused for your order — dock freight, travel, or wait. Save keeps a checkpoint."
               : "Spectator run…");
           });
 
@@ -1165,7 +1165,7 @@ internal sealed class MainWindow : Window
   {
     if (_bridge is null || _spot.SelectedIndex < 0 || _spot.SelectedIndex >= _bridge.BerthOffers.Count)
     {
-      FlashOk("Select a berth bet");
+      FlashOk("Select a dock offer");
       return;
     }
 
@@ -1173,7 +1173,7 @@ internal sealed class MainWindow : Window
     if (offer.Kind == BerthOfferKind.Wait)
     {
       Enqueue(new PlayerOrder(PlayerOrderKind.Wait));
-      FlashOk("Wait — holding berth");
+      FlashOk("Wait — holding the dock");
       return;
     }
 
@@ -1306,7 +1306,7 @@ internal sealed class MainWindow : Window
       }
 
       _travelSystem.Text = dest;
-      FlashOk($"No berth freight — steaming to {dest}");
+      FlashOk($"No freight at this dock — steaming to {dest}");
     }
 
     _pendingTravelDest = dest;

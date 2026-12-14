@@ -134,6 +134,7 @@ internal static class CampaignWorld
 
     public ReputationLedger Reputation { get; set; } = new();
     public EscrowBook Escrow { get; set; } = new();
+    public DockBidShift? BidShift { get; set; }
     /// <summary>Advertised spot logical keys — retracted when live board no longer contains them.</summary>
     public SpotMeshLedger SpotMesh { get; set; } = new();
     /// <summary>Confederation mesh BM state — replaced each hour by <see cref="MeshPulse.TickHour"/>.</summary>

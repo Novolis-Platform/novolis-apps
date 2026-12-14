@@ -10,6 +10,11 @@ namespace SinsOfACapitalismTycoon.Universe;
 /// </summary>
 internal static class LienPulse
 {
+  internal const string ServiceMemo = "Hull lien service";
+
+  internal static Money ServiceDue(decimal principal) => Money.From(Math.Max(
+    CampaignWorld.LienServiceFloor, principal * CampaignWorld.LienServiceRate));
+
   public static void TickDay(
     EconomySimulation sim,
     CampaignWorld.Ids ids,
@@ -41,13 +46,11 @@ internal static class LienPulse
         continue;
       }
 
-      var due = Money.From(Math.Max(
-        CampaignWorld.LienServiceFloor,
-        entry.LienPrincipal * CampaignWorld.LienServiceRate));
+      var due = ServiceDue(entry.LienPrincipal);
       if (firm.Cash.Amount + 0.0001m >= due.Amount)
       {
-        firm.Post(AccountRole.TransportTollExpense, AccountRole.Cash, due, date, "Hull lien service");
-        station.Post(AccountRole.Cash, AccountRole.Revenue, due, date, "Hull lien service");
+        firm.Post(AccountRole.TransportTollExpense, AccountRole.Cash, due, date, ServiceMemo);
+        station.Post(AccountRole.Cash, AccountRole.Revenue, due, date, ServiceMemo);
         entry.LienPrincipal = Math.Max(0m, entry.LienPrincipal - due.Amount);
         if (entry.LienPrincipal <= 1m)
         {

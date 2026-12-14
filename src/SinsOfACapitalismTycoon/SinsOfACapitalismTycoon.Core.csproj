@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>SinsOfACapitalismTycoon</RootNamespace>
+    <AssemblyName>SinsOfACapitalismTycoon.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NovolisEnableWindowIcon>true</NovolisEnableWindowIcon>
+    <DefaultItemExcludes>$(DefaultItemExcludes);SinsOfACapitalismTycoon.Android/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Program.cs" />
+    <Compile Remove="SinsOfACapitalismTycoon.Android\**\*.cs" />
+    <InternalsVisibleTo Include="SinsOfACapitalismTycoon" />
+    <InternalsVisibleTo Include="SinsOfACapitalismTycoon.Android" />
+    <InternalsVisibleTo Include="SinsOfACapitalismTycoon.Unit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" />
+    <PackageReference Include="Spectre.Console" />
+    <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
+    <LibraryReference Include="Novolis.Avalonia.Briefing" />
+    <LibraryReference Include="Novolis.Avalonia.StarMap" />
+    <LibraryReference Include="Novolis.Avalonia.Studio" />
+    <LibraryReference Include="Novolis.Avalonia.Agent" />
+    <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
+    <LibraryReference Include="Novolis.Agent.Core" />
+    <LibraryReference Include="Novolis.Agent.Surface" />
+    <LibraryReference Include="Novolis.Simulation.Mesh" />
+    <LibraryReference Include="Novolis.Astro.Abstractions" />
+    <LibraryReference Include="Novolis.Astro.Assessment" />
+    <LibraryReference Include="Novolis.Astro.Catalog" />
+    <LibraryReference Include="Novolis.Astro.Catalog.Data" />
+    <LibraryReference Include="Novolis.Astro.Routing" />
+    <LibraryReference Include="Novolis.Economy.Core" />
+    <LibraryReference Include="Novolis.Economy.Production" />
+    <LibraryReference Include="Novolis.Economy.Markets" />
+    <LibraryReference Include="Novolis.Economy.Accounting" />
+    <LibraryReference Include="Novolis.Economy.Logistics" />
+    <LibraryReference Include="Novolis.Economy.Population" />
+    <LibraryReference Include="Novolis.Economy.Simulation" />
+    <LibraryReference Include="Novolis.Economy.Finance" />
+    <LibraryReference Include="Novolis.Economy.Agents" />
+    <LibraryReference Include="Novolis.MachineLearning.Neural" />
+    <LibraryReference Include="Novolis.MachineLearning.Neural.Abstractions" />
+    <LibraryReference Include="Novolis.Storage.Abstractions" />
+    <LibraryReference Include="Novolis.Storage.Json" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+</Project>

@@ -63,4 +63,33 @@ internal sealed class PlayerControlState
   public bool LastTrampLost { get; set; }
 
   public TrampSurvival.Snapshot? LastSurvival { get; set; }
+
+  /// <summary>Copied from the session so the captain tick can arm the fuel levy.</summary>
+  public bool Drama { get; set; }
+
+  public string? HomeSystemId { get; set; }
+
+  public LevyState Levy { get; set; }
+
+  public int LevyDay { get; set; }
+
+  /// <summary>True once the dock pause has shown the levy, so a day already spent sailing does not clear it.</summary>
+  public bool LevyPresented { get; set; }
+
+  /// <summary>Set by Wait one day. The clock stays put until this or a depart.</summary>
+  public bool LevyWait { get; set; }
+
+  public string? LevySystemId { get; set; }
+
+  public VoyageSlip? OpenVoyage { get; set; }
+
+  /// <summary>Ledger length when the route card was last quoted. Copied onto the voyage at depart.</summary>
+  public int QuoteEntryCount { get; set; }
+
+  /// <summary>Bank cash when the route card was last quoted. Arrival on the card is this plus the quoted change.</summary>
+  public decimal QuoteCash { get; set; }
+
+  public string ArrivalNote { get; set; } = "";
+
+  public string LevyNote { get; set; } = "";
 }

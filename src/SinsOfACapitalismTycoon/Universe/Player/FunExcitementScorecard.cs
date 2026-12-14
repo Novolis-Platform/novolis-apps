@@ -125,17 +125,14 @@ internal static class FunExcitementScorecard
     PassCount(EvaluateSession(session)) >= MinArcPasses;
 
   static bool ContainsStakes(string coach) =>
-    coach.Contains('Δ', StringComparison.Ordinal)
-    || coach.Contains("pay ", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("CCA", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("runway", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("Accept", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("Depart", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("burns", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("premium", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("overhaul", StringComparison.OrdinalIgnoreCase)
-    || coach.Contains("Steam", StringComparison.OrdinalIgnoreCase)
+    coach.Contains("You receive", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("Cash change", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("Take ", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("Leave ", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("loses money", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("Fuel", StringComparison.OrdinalIgnoreCase)
     || coach.Contains("Wait", StringComparison.OrdinalIgnoreCase)
+    || coach.Contains("overhaul", StringComparison.OrdinalIgnoreCase)
     || coach.Contains("standby", StringComparison.OrdinalIgnoreCase);
 
   static bool HasBandOrTimeValue(string blob) =>

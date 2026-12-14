@@ -39,6 +39,16 @@ curl -X POST http://127.0.0.1:18765/agent/command `
 
 `/session/...` paths remain accepted for backward compatibility (rewritten to `/agent/...`).
 
+## Android
+
+The Android activity runs the same `CaptainAgentSurfaceContract` (`sins`, HTTP `:18765`, TCP `:18766`, LocalIpc pipe `novolis-game-session-sins`). On-device buttons call `CaptainBridgeService` with the same action ids. From a development machine:
+
+```powershell
+adb reverse tcp:18765 tcp:18765
+adb reverse tcp:18766 tcp:18766
+curl http://127.0.0.1:18765/agent/hello
+```
+
 ## MCP
 
 `session_hosts` → `session_http_connect` (or `session_connect` for LocalIpc) → `session_snapshot` / `session_command`.

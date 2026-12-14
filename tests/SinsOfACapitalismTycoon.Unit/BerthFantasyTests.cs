@@ -72,7 +72,7 @@ public sealed class BerthFantasyTests
     var bridge = session.CaptureBridge();
     await Assert.That(bridge.MeshBoardUnlocked).IsTrue();
     await Assert.That(bridge.BerthOffers.Count).IsGreaterThanOrEqualTo(1);
-    await Assert.That(bridge.VoyageLine).Contains("Grace");
+    await Assert.That(bridge.VoyageLine).Contains("Lien");
   }
 
   [Test]

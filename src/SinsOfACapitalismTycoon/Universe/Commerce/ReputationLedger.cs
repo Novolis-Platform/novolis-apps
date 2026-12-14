@@ -9,6 +9,7 @@ namespace SinsOfACapitalismTycoon.Universe;
 internal sealed class ReputationLedger
 {
   private readonly Dictionary<FirmId, decimal> _score = new();
+  private readonly HashSet<FirmId> _paydayThisWeek = [];
   private int _lastDecayDay = -1;
 
   public decimal Get(FirmId firm) =>
@@ -16,9 +17,12 @@ internal sealed class ReputationLedger
 
   public void Bump(FirmId firm, decimal delta, string reason)
   {
-    _ = reason;
     var next = Math.Clamp(Get(firm) + delta, 0m, 100m);
     _score[firm] = next;
+    if (reason.Equals("clean-payday", StringComparison.Ordinal))
+    {
+      _paydayThisWeek.Add(firm);
+    }
   }
 
   public void ObserveKnownResponsive(FirmId firm) => Bump(firm, 12m, "known-responsive");
@@ -38,8 +42,15 @@ internal sealed class ReputationLedger
     _lastDecayDay = dayIndex;
     foreach (var firm in _score.Keys.ToList())
     {
+      if (_paydayThisWeek.Contains(firm))
+      {
+        continue;
+      }
+
       _score[firm] = Math.Max(0m, _score[firm] - 1.5m);
     }
+
+    _paydayThisWeek.Clear();
   }
 
   /// <summary>High rep → slightly lower MinMargin (more hauls clear the bar).</summary>

@@ -17,6 +17,7 @@
     <LibraryReference Include="Novolis.Simulation.Mesh" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\SinsOfACapitalismTycoon\SinsOfACapitalismTycoon.Core.csproj" />
     <ProjectReference Include="..\..\src\SinsOfACapitalismTycoon\SinsOfACapitalismTycoon.csproj" />
   </ItemGroup>
 </Project>

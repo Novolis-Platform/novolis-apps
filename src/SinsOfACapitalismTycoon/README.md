@@ -30,6 +30,14 @@ After a quiet run, hunt `MILESTONE:` — grounding, famine, claims, upgrades, de
 dotnet run --project src/SinsOfACapitalismTycoon -p:NovolisUseProjectReferences=true -- --engine core --scenario baseline --periods 50 --seed 42 --quiet
 ```
 
+## Android
+
+The phone head is `SinsOfACapitalismTycoon.Android`. It hosts the same campaign session and `CaptainBridgeService` contract as desktop (`agent.*` on HTTP `:18765` and TCP `:18766`). Touch controls call those actions directly. A desktop agent reaches the device with `adb reverse` of those ports; see [SESSION-SMOKE.md](SESSION-SMOKE.md).
+
+```powershell
+dotnet build d:\novolis\novolis-apps\src\SinsOfACapitalismTycoon\SinsOfACapitalismTycoon.Android\SinsOfACapitalismTycoon.Android.csproj -c Debug -p:NovolisUseProjectReferences=true -p:EmbedAssembliesIntoApk=true -p:AndroidUseSharedRuntime=false
+```
+
 ## Local package sources
 
 Use ProjectReference mode for sibling Economy/Astro packages:

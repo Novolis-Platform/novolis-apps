@@ -127,7 +127,18 @@ internal static class BerthOfferBoard
       }
     }
 
-    foreach (var s in locals.Take(2))
+    var picked = locals.Take(2).ToList();
+    var capital = locals.FirstOrDefault(s =>
+      s.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase));
+    if (capital is not null && picked.All(s => !s.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase)))
+    {
+      if (picked.Count >= 2)
+        picked[1] = capital;
+      else
+        picked.Add(capital);
+    }
+
+    foreach (var s in picked)
     {
       AddSpotOffer(s, BerthOfferKind.Local);
     }

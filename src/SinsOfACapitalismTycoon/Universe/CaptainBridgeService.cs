@@ -505,11 +505,14 @@ internal sealed class CaptainBridgeService : IAgentHost
     };
   }
 
-  private static AgentAction[] BuildActions(CaptainBridgeModel bridge)
+  private AgentAction[] BuildActions(CaptainBridgeModel bridge)
   {
     var travelDest = bridge.TravelTargetSystemId;
     var canTravel = bridge.DockedIdle && !string.IsNullOrEmpty(travelDest)
                     && !travelDest.Equals(bridge.CurrentSystemId, StringComparison.OrdinalIgnoreCase);
+    var levyDecision = PlayerTrampAgent.IsLevyPaymentDecision(_session.Player, bridge.CurrentSystemId);
+    var canPayLevy = levyDecision && _session.Sim.State.World.Ledgers.TryGetValue(_session.Ids.Carrier, out var ledger)
+                                 && ledger.Cash.Amount >= HaulQuote.LevyCash;
     return
     [
       Act(AgentActionIds.Travel, "Travel", canTravel,
@@ -527,9 +530,9 @@ internal sealed class CaptainBridgeService : IAgentHost
         "No ASK lots"),
       Act(AgentActionIds.MarketSell, "Market sell", bridge.DockedIdle && bridge.MarketLots.Any(m => !m.IsAsk),
         "No BID lots"),
-      Act(AgentActionIds.Depart, "Depart",
-        bridge.ManifestLines.Count > 0 && bridge.DockedIdle && bridge.ManifestAtCurrentDock,
-        bridge.ManifestLines.Count == 0
+      Act(AgentActionIds.Depart, levyDecision ? $"Leave today · pay {HaulQuote.LevyCash:0}" : "Depart",
+        bridge.DockedIdle && (levyDecision ? canPayLevy : bridge.ManifestLines.Count > 0 && bridge.ManifestAtCurrentDock),
+        levyDecision ? "Not enough cash for the levy" : bridge.ManifestLines.Count == 0
           ? "Manifest empty"
           : bridge.ManifestAtCurrentDock
             ? "Hull busy"
@@ -539,7 +542,7 @@ internal sealed class CaptainBridgeService : IAgentHost
       Act(AgentActionIds.Wait, "Wait", true, null),
       Act(AgentActionIds.Premium, "Pay premium", true, null),
       Act(AgentActionIds.Overhaul, "Overhaul", true, null),
-      Act(AgentActionIds.Step, "Step 1d", !bridge.Complete, "Complete"),
+      Act(AgentActionIds.Step, levyDecision ? "Wait a day · free" : "Step 1d", !bridge.Complete, "Complete"),
       Act(AgentActionIds.Continue, "Continue", !bridge.Complete, "Complete"),
       Act(AgentActionIds.Resume, "Resume to horizon", !bridge.Complete, "Complete"),
       Act(AgentActionIds.SetClock, "Set clock", !bridge.Complete, "Complete"),

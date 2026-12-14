@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Local captain-bridge listener (HTTP :18765 / TCP :18766). No outbound cleartext. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application
+      android:allowBackup="false"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher"
+      android:label="Sins of a Capitalism Tycoon"
+      android:supportsRtl="true"
+      android:theme="@style/MainTheme"
+      android:usesCleartextTraffic="false" />
+</manifest>

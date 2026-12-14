@@ -50,20 +50,30 @@ internal static class CaptainCoach
     if (player.Opportunities?.ActiveStandbyTramp?.Equals(ids.Carrier) == true)
     {
       return new Advice(
-        $"{Prefix} Ugly standby open — Accept standby or Refuse (refuse ≠ premium hit)",
+        $"{Prefix} Standby is open — Take standby or Refuse. Refusing does not change the daily cost.",
+        soft);
+    }
+
+    if (player.Levy == LevyState.Due
+        && player.LevySystemId is not null
+        && player.LevySystemId.Equals(session.CurrentSystemId, StringComparison.OrdinalIgnoreCase))
+    {
+      return new Advice(
+        $"{Prefix} Leave today · pay {HaulQuote.LevyCash:0}. Wait a day · free. Next Ore contract may move by {HaulQuote.BidStep * OpeningCharter.LotSize:0} credits.",
         soft);
     }
 
     if (player.Manifest.Used >= 1m)
     {
+      var lot = player.Manifest.Lots.FirstOrDefault();
       var escrowHint = player.Manifest.Lots.Sum(l => l.DestBid * l.Quantity);
-      var runway = premium > 0.05m
-        ? $" · ~{cash / premium:0.#}d runway"
-        : "";
+      var receive = HaulQuote.Credits(HaulQuote.Payday(escrowHint));
+      var fuel = HaulQuote.Credits(player.OpenVoyage?.Bunker ?? 0m);
+      var dest = lot?.DestSystemId ?? "the next dock";
       return new Advice(
         escrowHint > 0.5m
-          ? $"{Prefix} Depart staged hold — CCA ~{escrowHint:0} opens on sail{runway}"
-          : $"{Prefix} Depart staged hold{runway}",
+          ? $"{Prefix} Leave for {dest} · Fuel {fuel}. You receive {receive} if the buyer pays."
+          : $"{Prefix} Leave for {dest} · Fuel {fuel}.",
         soft);
     }
 
@@ -75,17 +85,21 @@ internal static class CaptainCoach
     var top = offers.FirstOrDefault();
     if (top is { Kind: BerthOfferKind.Local, Spot: { } local })
     {
-      var time = BerthOfferBoard.TimeValueHint(local.Profile, local.DistanceHint);
-      return new Advice(
-        $"{Prefix} {top.Band} local {local.SkuLabel} → {local.DestName} — Accept (Δ{local.Margin:0} · pay {local.ContractPay:0}) · {time}",
-        soft);
+      return new Advice($"{Prefix} {DescribeLocal(offers, local, top.Band)}", soft);
     }
 
     if (top is { Kind: BerthOfferKind.Rumor, Spot: { } rumor })
     {
       var time = BerthOfferBoard.TimeValueHint(rumor.Profile, rumor.DistanceHint);
+      if (rumor.Margin < 0m)
+      {
+        return new Advice(
+          $"{Prefix} No freight at this dock. {CargoName(rumor.SkuLabel)} at {rumor.OriginName} loses money. Wait, or fly there only if you mean to take the loss.",
+          soft);
+      }
+
       return new Advice(
-        $"{Prefix} Steam empty → {rumor.OriginName} ({top.Band} rumor · Δ{rumor.Margin:0}) · {time}",
+        $"{Prefix} No freight at this dock. Fly empty → {rumor.OriginName} · {time}",
         soft);
     }
 
@@ -95,7 +109,7 @@ internal static class CaptainCoach
       var burn = premium * waitDays;
       var runway = premium > 0.05m ? cash / premium : 0m;
       return new Advice(
-        $"{Prefix} Hold Wait (~{waitDays}d) burns ~{burn:0.#} standing · ~{runway:0.#}d runway left · or scan charters",
+        $"{Prefix} Wait about {waitDays} days. Daily cost about {HaulQuote.Credits(burn)}. About {runway:0} days of cash left.",
         soft);
     }
 
@@ -106,7 +120,61 @@ internal static class CaptainCoach
       return new Advice($"{Prefix} Drive pressure — {recovery}", soft);
     }
 
-    return new Advice($"{Prefix} Scan berth offers · Wait if weather is thin", soft);
+    return new Advice($"{Prefix} Scan the dock board. Wait if the offers are thin", soft);
+  }
+
+  /// <summary>
+  /// Player sentence for the top local load. A negative margin is never phrased as Accept.
+  /// </summary>
+  internal static string DescribeLocal(
+    IReadOnlyList<BerthOffer> offers,
+    CaptainJobBoard.SpotCandidate local,
+    string band)
+  {
+    var time = BerthOfferBoard.TimeValueHint(local.Profile, local.DistanceHint);
+    var other = offers.Skip(1).Select(o => o.Spot).FirstOrDefault();
+    _ = band;
+    _ = time;
+    if (local.QuotedNet < 0m || local.Margin < 0m)
+    {
+      var better = other is { QuotedNet: > 0m }
+        ? $" A paying load is {CargoName(other.SkuLabel)} → {other.DestName}. {QuoteBit(other)}."
+        : " Wait a day, or leave it. Do not take a loss just to leave the dock.";
+      return $"{CargoName(local.SkuLabel)} → {local.DestName} loses money. {QuoteBit(local)}.{better}";
+    }
+
+    var choice = other switch
+    {
+      { Hours: > 0, QuotedNet: < 0m } =>
+        $" Other choice → {other.DestName} ({QuoteBit(other)}) — that quote loses money.",
+      { QuotedNet: > 0m } or { Margin: > 0m } =>
+        $" Other choice → {other.DestName} ({QuoteBit(other)}).",
+      { AtOrigin: false, Margin: < 0m } =>
+        $" Ignore the rumor at {other.OriginName} — that quote loses money.",
+      { Margin: < 0m } =>
+        $" Ignore {CargoName(other.SkuLabel)} → {other.DestName} — that quote loses money.",
+      _ => "",
+    };
+    var moved = local.BidMoved || other is { BidMoved: true }
+      ? " Next Ore contract moved after the levy."
+      : "";
+    var wear = local.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase)
+      ? " Drive drops on this Parts run. Overhaul is a choice after 72%."
+      : "";
+    return $"Take {CargoName(local.SkuLabel)} → {local.DestName}. {QuoteBit(local)}.{wear}{choice}{moved}";
+  }
+
+  private static string CargoName(string sku) =>
+    sku.Equals("Raw", StringComparison.OrdinalIgnoreCase) ? "Ore"
+    : sku.Equals("Capital", StringComparison.OrdinalIgnoreCase) ? "Parts"
+    : sku;
+
+  private static string QuoteBit(CaptainJobBoard.SpotCandidate spot)
+  {
+    var receive = HaulQuote.Credits(HaulQuote.Payday(spot.ContractPay));
+    var result = new HaulQuote.CashResult(0m, spot.QuotedNet);
+    var days = spot.Hours > 0 ? $"{HaulQuote.Days(spot.Hours)} days · " : "";
+    return $"{days}You receive {receive} · {result.ChangeText}";
   }
 
   public static string GroundingCause(ShipRegistryEntry? entry)
@@ -177,10 +245,10 @@ internal static class CaptainCoach
     {
       var need = Math.Max(payable, premium);
       return cash + 0.0001m >= need
-        ? $"Settle premium (payable {payable:0.#} · accrues {rateHint})"
-        : $"premium payable {payable:0.#} · accrues {rateHint} — cash short ({cash:0})";
+        ? $"Settle the daily cost (due {payable:0} · accrues {rateHint})"
+        : $"Daily cost due {payable:0} · accrues {rateHint} — cash short ({cash:0})";
     }
 
-    return $"premium accrues {rateHint} (settle when due)";
+    return $"Daily cost accrues {rateHint} (settle when due)";
   }
 }

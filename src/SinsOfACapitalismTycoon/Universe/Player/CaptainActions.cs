@@ -205,6 +205,8 @@ internal static class CaptainActions
     string message)
   {
     var usedBefore = session.Player.Manifest.Used;
+    var levyPayment = order.Kind == PlayerOrderKind.DepartManifest
+                      && PlayerTrampAgent.IsLevyPaymentDecision(session.Player, session.CurrentSystemId);
     var ordersBefore = session.Player.Orders.Count;
     session.Player.IntentStack.Push(order, message);
     session.Player.Orders.Enqueue(order);
@@ -223,6 +225,14 @@ internal static class CaptainActions
 
     var usedAfter = session.Player.Manifest.Used;
     var decisionAfter = session.Agents.CarrierPulse.LastDecision;
+    if (levyPayment)
+    {
+      // Payment is deliberately a separate dock decision; it does not consume any cargo.
+      if (session.Player.Levy == LevyState.Paid)
+        return new Result(true, session.Player.LevyNote, Advanced: continueSession);
+      if (!decisionAfter.Contains("levy unpaid", StringComparison.Ordinal))
+        return new Result(true, "Levy payment queued", Advanced: continueSession);
+    }
 
     if (!TryInterpretOutcome(order.Kind, usedBefore, usedAfter, decisionAfter, message,
           out var ok, out var errorCode, out var finalMessage))

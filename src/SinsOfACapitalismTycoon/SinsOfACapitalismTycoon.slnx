@@ -1,5 +1,9 @@
 <Solution>
+  <Folder Name="/SinsOfACapitalismTycoon.Android/">
+    <Project Path="SinsOfACapitalismTycoon.Android/SinsOfACapitalismTycoon.Android.csproj" />
+  </Folder>
   <Folder Name="/src/">
+    <Project Path="SinsOfACapitalismTycoon.Core.csproj" />
     <Project Path="SinsOfACapitalismTycoon.csproj" />
   </Folder>
   <Folder Name="/tests/">

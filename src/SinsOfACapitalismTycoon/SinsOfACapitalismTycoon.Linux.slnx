@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="SinsOfACapitalismTycoon.Core.csproj" />
     <Project Path="SinsOfACapitalismTycoon.csproj" />
   </Folder>
   <Folder Name="/tests/">

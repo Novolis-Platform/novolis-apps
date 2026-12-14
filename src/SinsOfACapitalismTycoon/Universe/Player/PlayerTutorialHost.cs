@@ -42,7 +42,7 @@ internal sealed class PlayerTutorialHost
     if (day is >= 2 and <= 3 && _beats.Add(2))
     {
       _milestones.Add(day, "tutorial",
-        "Berth bets: take a Fat/Fair local, or steam on a rumor — Industrial/Mining under 8 ly");
+        "Berth bets: take a local Ore load, or fly toward a paying rumor — Industrial/Mining under 8 ly");
     }
 
     if (_player.Manifest.Used >= 1m && _beats.Add(10))

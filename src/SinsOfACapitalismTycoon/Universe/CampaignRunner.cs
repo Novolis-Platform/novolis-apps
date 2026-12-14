@@ -76,6 +76,7 @@ internal static class CampaignRunner
         Autopilot = autopilot,
         DockBoardOnly = localBoard,
         LastTrampMode = lastTramp,
+        Drama = drama,
       };
       Agents = SinsAgents.Create(sim, ids, Milestones, Biographies, playerControl ? Player : null);
       if (lastTramp)
@@ -203,6 +204,10 @@ internal static class CampaignRunner
     /// <summary>Build captain projection on the calling (sim) thread; UI must bind <see cref="LastBridge"/>.</summary>
     public CaptainBridgeModel CaptureBridge()
     {
+      if (Player.Enabled && !Player.Autopilot && !CarrierUnderway())
+        OpeningCharter.Post(Sim, Ids, CurrentSystemId);
+
+      HaulQuote.Publish(this);
       var bridge = CaptainBridgeModel.From(this);
       lock (_bridgeGate)
       {
@@ -214,6 +219,10 @@ internal static class CampaignRunner
 
     /// <summary>Ends the run early (last-tramp win).</summary>
     internal void TruncateRemaining() => _remaining = 0;
+
+    private bool CarrierUnderway() =>
+      Sim.State.World.Shipments.Any(s =>
+        !s.IsLegacy && s.FirmId.Equals(Ids.Carrier) && s.Status == ShipmentStatus.InTransit);
 
     public string CurrentSystemId
     {
@@ -311,6 +320,11 @@ internal static class CampaignRunner
     /// <summary>Advance one day, then pause (bearings / Step 1d).</summary>
     public void StepDay()
     {
+      if (Player.Levy == LevyState.Due)
+      {
+        Player.LevyWait = true;
+      }
+
       PauseMode = CaptainPauseMode.EveryDay;
       Interlocked.Exchange(ref _continuePending, 1);
       _dayGate.Set();
@@ -371,6 +385,9 @@ internal static class CampaignRunner
     /// Deterministic warm: pulse the campaign forward without captain pauses.
     /// Used to rebuild a world from a <see cref="CampaignSaveRecord"/> checkpoint.
     /// </summary>
+    /// <summary>Pulse hours without turning the human captain into the autopilot.</summary>
+    internal Task PulsePlayAsync(int hours) => _pulse.PulseDaysAsync(hours);
+
     public async Task AdvanceHoursAsync(long hours, bool quiet = true, CancellationToken ct = default)
     {
       if (hours <= 0 || _remaining <= 0)
@@ -401,9 +418,14 @@ internal static class CampaignRunner
             break;
           }
 
-          await _pulse.PulseDaysAsync(step).ConfigureAwait(false);
-          _remaining -= step;
-          RecordPaceSample(step);
+          var ran = await _pulse.PulseDaysAsync(step).ConfigureAwait(false);
+          if (ran <= 0)
+          {
+            break;
+          }
+
+          _remaining -= ran;
+          RecordPaceSample(ran);
         }
       }
       finally
@@ -439,9 +461,19 @@ internal static class CampaignRunner
       {
         ct.ThrowIfCancellationRequested();
         var step = (int)Math.Min(hoursPerPulse, _remaining);
-        await _pulse.PulseDaysAsync(step).ConfigureAwait(false);
-        _remaining -= step;
-        RecordPaceSample(step);
+        var ran = await _pulse.PulseDaysAsync(step).ConfigureAwait(false);
+        if (ran <= 0)
+        {
+          if (PauseMode == CaptainPauseMode.Never && !NeedsPlayerDecision())
+          {
+            break;
+          }
+        }
+        else
+        {
+          _remaining -= ran;
+          RecordPaceSample(ran);
+        }
         // At max speed, bridge rebuild is expensive — but always refresh while Calypso is
         // underway so Mesh FTL offline / map pose stay live.
         var maxSpeed = PreferMaxSpeedThroughput;

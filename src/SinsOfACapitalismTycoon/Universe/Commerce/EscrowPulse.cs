@@ -26,6 +26,8 @@ internal sealed class EscrowBook
   private readonly Dictionary<Guid, OpenEscrow> _open = new();
   private readonly Dictionary<Guid, decimal> _workingAdvances = new();
   private readonly HashSet<Guid> _seenShipments = [];
+  private readonly List<ShipmentDelivered> _unsettled = [];
+  private readonly HashSet<Guid> _settled = [];
   private int _eventScan;
   /// <summary>Staged unit delivery pay (DestBid) for OwnerMaster hauls — firm escrow principal.</summary>
   private readonly Dictionary<string, decimal> _stagedUnitPay = new(StringComparer.OrdinalIgnoreCase);
@@ -169,21 +171,116 @@ internal sealed class EscrowBook
 
     foreach (var ev in sim.State.Events.Skip(_eventScan))
     {
-      if (ev is not ShipmentDelivered delivered)
+      if (ev is ShipmentDelivered delivered)
       {
-        continue;
+        _unsettled.Add(delivered);
       }
-
-      var key = FindOpenKey(delivered.FirmId, delivered.ProductId);
-      if (key is null)
-      {
-        continue;
-      }
-
-      Release(world, ids, key.Value, _open[key.Value], day, date, milestones, clawback: false);
     }
 
     _eventScan = sim.State.Events.Count;
+    for (var i = _unsettled.Count - 1; i >= 0; i--)
+    {
+      if (TrySettleDelivery(world, ids, _unsettled[i], day, date, milestones))
+      {
+        _unsettled.RemoveAt(i);
+      }
+    }
+  }
+
+  /// <summary>
+  /// Pay a delivered OwnerMaster haul even when it departed and arrived between day-ends.
+  /// A short hop otherwise never opens escrow, and the receipt stays "CCA still owes".
+  /// </summary>
+  private bool TrySettleDelivery(
+    EconomyWorld world,
+    CampaignWorld.Ids ids,
+    ShipmentDelivered delivered,
+    int day,
+    SimulationDate date,
+    MilestoneLog milestones)
+  {
+    if (_settled.Contains(delivered.ShipmentId))
+    {
+      return true;
+    }
+
+    var key = _open.ContainsKey(delivered.ShipmentId)
+      ? delivered.ShipmentId
+      : FindOpenKey(delivered.FirmId, delivered.ProductId);
+    if (key is null)
+    {
+      if (!TryOpenDelivered(world, ids, delivered, day, date, milestones))
+      {
+        return false;
+      }
+
+      key = delivered.ShipmentId;
+    }
+
+    if (!_open.TryGetValue(key.Value, out var esc))
+    {
+      return false;
+    }
+
+    Release(world, ids, key.Value, esc, day, date, milestones, clawback: false);
+    if (_open.ContainsKey(key.Value))
+    {
+      return false;
+    }
+
+    _settled.Add(delivered.ShipmentId);
+    return true;
+  }
+
+  private bool TryOpenDelivered(
+    EconomyWorld world,
+    CampaignWorld.Ids ids,
+    ShipmentDelivered delivered,
+    int day,
+    SimulationDate date,
+    MilestoneLog milestones)
+  {
+    if (delivered.Quantity.Value <= 0m || _open.ContainsKey(delivered.ShipmentId))
+    {
+      return _open.ContainsKey(delivered.ShipmentId);
+    }
+
+    var entry = ids.Registry.TryGet(delivered.FirmId);
+    if (entry is null || !entry.OwnerMaster)
+    {
+      return true;
+    }
+
+    var unit = UnitValue(delivered.ProductId, ids);
+    var stageKey = StageKey(delivered.FirmId, delivered.ProductId);
+    if (_stagedUnitPay.TryGetValue(stageKey, out var staged) && staged > 0m)
+    {
+      unit = staged;
+    }
+
+    var principal = Money.From(Math.Max(40m, delivered.Quantity.Value * unit));
+    var issuerFee = Money.From(Math.Round(principal.Amount * 0.05m, 2, MidpointRounding.AwayFromZero));
+    var buyer = PreferBuyer(delivered.ProductId, ids);
+    var total = Money.From(principal.Amount + issuerFee.Amount);
+    if (!world.Ledgers.TryGetValue(buyer, out var buyerLedger)
+        || !world.Ledgers.TryGetValue(ids.Station, out var station)
+        || buyerLedger.Cash.Amount + 0.0001m < total.Amount)
+    {
+      return false;
+    }
+
+    _stagedUnitPay.Remove(stageKey);
+    buyerLedger.Post(AccountRole.TransportTollExpense, AccountRole.Cash, total, date, "CCA escrow hold");
+    station.Post(AccountRole.Cash, AccountRole.Revenue, issuerFee, date, "CCA issuer fee 5%");
+    station.Post(AccountRole.Cash, AccountRole.Revenue, principal, date, "CCA escrow custody");
+    IssuerFeesTotal += issuerFee.Amount;
+    _open[delivered.ShipmentId] = new OpenEscrow(
+      delivered.ShipmentId, delivered.FirmId, buyer, principal, issuerFee, delivered.ProductId, day);
+    var openDetail = $"open {entry.RegistryName} {principal.Amount:0} (+fee {issuerFee.Amount:0})";
+    milestones.AddOnce(day, "escrow", openDetail);
+    _pendingNotices.Add(new EscrowNotice(
+      "open", entry.RegistryName, delivered.FirmId, principal.Amount, openDetail, day));
+    return true;
   }
 
   private Guid? FindOpenKey(FirmId carrier, ProductId product)
@@ -225,7 +322,7 @@ internal sealed class EscrowBook
 
     var unit = UnitValue(ship.ProductId, ids);
     var key = StageKey(ship.FirmId, ship.ProductId);
-    if (_stagedUnitPay.Remove(key, out var staged) && staged > 0m)
+    if (_stagedUnitPay.TryGetValue(key, out var staged) && staged > 0m)
     {
       unit = staged;
     }
@@ -241,6 +338,11 @@ internal sealed class EscrowBook
     {
       _seenShipments.Remove(ship.Id.Value);
       return;
+    }
+
+    if (staged > 0m)
+    {
+      _stagedUnitPay.Remove(key);
     }
 
     // Buyer funds escrow; Station holds principal in cash and books issuer fee.
