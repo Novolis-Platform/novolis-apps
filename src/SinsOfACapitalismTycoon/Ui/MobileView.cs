@@ -19,7 +19,7 @@ namespace SinsOfACapitalismTycoon.Ui;
 /// Compact captain bridge used by the Android head. The simulation and agent
 /// contract stay shared with desktop and CLI; only the control layout changes.
 /// </summary>
-internal sealed class MobileView : UserControl
+internal sealed partial class MobileView : UserControl
 {
     private readonly RunOptions _options;
     private readonly TextBlock _location = new();
@@ -153,6 +153,7 @@ internal sealed class MobileView : UserControl
             Spacing = 8,
             Children =
             {
+                _exchangePanel,
                 _offers,
                 _accept,
                 _depart,
@@ -189,7 +190,7 @@ internal sealed class MobileView : UserControl
         };
     }
 
-    private static Border Card(string heading, TextBlock content)
+    private static Border Card(string heading, params Control[] content)
     {
         var title = new TextBlock
         {
@@ -198,6 +199,8 @@ internal sealed class MobileView : UserControl
             Foreground = GraphicalProfile.MutedBrush,
             Margin = new Thickness(0, 0, 0, 4),
         };
+        var body = new StackPanel { Children = { title } };
+        body.Children.AddRange(content);
         return new Border
         {
             Background = GraphicalProfile.SurfaceBrush,
@@ -205,7 +208,7 @@ internal sealed class MobileView : UserControl
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10),
-            Child = new StackPanel { Children = { title, content } },
+            Child = body,
         };
     }
 
@@ -281,14 +284,15 @@ internal sealed class MobileView : UserControl
                     EnableTcp = true,
                     IpcAddress = SinsSessionEndpoints.PipeName,
                 });
-            session.DayEnded += OnSessionChanged;
+            // The constructor snapshot precedes the first market tick. Do not make
+            // those provisional asks clickable while the opening pulse runs.
+            session.DayEnded += OnOpeningPulseEnded;
             session.AwaitingDecision += OnSessionChanged;
-            Refresh();
 
-            await session.RunAsync(
+            await Task.Run(() => session.RunAsync(
                 quiet: true,
                 story: false,
-                ct: _runCts.Token).ConfigureAwait(false);
+                ct: _runCts.Token), _runCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
         {
@@ -322,6 +326,14 @@ internal sealed class MobileView : UserControl
     }
 
     private void OnSessionChanged() => Dispatcher.UIThread.Post(Refresh);
+
+    private bool _openingMarketReady;
+
+    private void OnOpeningPulseEnded() => Dispatcher.UIThread.Post(() =>
+    {
+        _openingMarketReady = true;
+        Refresh();
+    });
 
     private void ExecuteAccept()
     {
@@ -432,11 +444,8 @@ internal sealed class MobileView : UserControl
     private void Refresh()
     {
         var bridge = _session?.LastBridge;
-        if (bridge is null)
-        {
-            _location.Text = "Opening captain bridge…";
+        if (bridge is null || !_openingMarketReady)
             return;
-        }
 
         _renderedBridge = bridge;
         var cash = WholeCredits(ParseCash(bridge.CashLine));
@@ -462,6 +471,7 @@ internal sealed class MobileView : UserControl
         ApplyActionGates(bridge);
         PresentActions(bridge);
         ShowReceipt(bridge);
+        ShowExchange(bridge);
     }
 
     private bool _receiptOpen;
@@ -470,8 +480,8 @@ internal sealed class MobileView : UserControl
     {
         var note = bridge.ArrivalLine ?? "";
         if (bridge.DockedIdle && !bridge.Complete
-            && _session?.Player is { Levy: LevyState.Paid, LevyNote: { Length: > 0 } paid, LevySystemId: { } system }
-            && system.Equals(bridge.CurrentSystemId, StringComparison.OrdinalIgnoreCase))
+            && _session?.Player is { Levy: LevyState.Paid } player
+            && HaulQuote.LevyOutcome(player, bridge.CurrentSystemId, bridge.Day) is { Length: > 0 } paid)
         {
             // The levy result is its own decision, not a rewrite of the last haul.
             _feedback.Text = paid;
@@ -508,7 +518,7 @@ internal sealed class MobileView : UserControl
         _receiptOpen = true;
         _offers.IsVisible = false;
         var levyClause = _session is { } session
-            ? HaulQuote.LevyClause(session.Player, bridge.CurrentSystemId)
+            ? HaulQuote.LevyClause(session.Player, bridge.CurrentSystemId, bridge.Day)
             : "";
         var hasLevyClause = levyClause.Length > 0 && note.EndsWith(levyClause, StringComparison.Ordinal);
         var trip = hasLevyClause ? note[..^levyClause.Length] : note;
@@ -693,20 +703,21 @@ internal sealed class MobileView : UserControl
         var days = job.Hours > 0 ? HaulQuote.Days(job.Hours) : 1;
         var receive = WholeCredits(HaulQuote.Payday(job.ContractPay));
         var consequence = result.RiskLabel(otherChange);
-        var title = $"{CargoName(job.SkuLabel)} → {job.DestName} · {days} {(days == 1 ? "day" : "days")}";
+        var title = $"{CargoName(job.SkuLabel)} → {job.DestName}";
         var wear = "";
         if (CargoName(job.SkuLabel) == "Parts")
         {
             var perHour = job.Profile == Novolis.Economy.Logistics.TransitProfile.PriorityCommercial ? 2.40m : 0.45m;
             var drop = (int)Math.Round(job.Hours * perHour / 90m, MidpointRounding.AwayFromZero);
             var after = Math.Max(0, drive - Math.Max(drop, 1));
-            wear = $"\nDrive {drive}% → {after}%\nOverhaul unlocks at 28% Drive remaining.";
+            wear = $"\nEst. Drive {drive}% → {after}%\nOverhaul unlocks at 28% Drive remaining.";
         }
 
         var lien = job.QuotedLien > 0m
             ? $"\nEstimate includes Lien {HaulQuote.Credits(job.QuotedLien)}"
             : "";
-        var body = $"You receive {receive}\n{result.ArrivalText}\n{result.ChangeText}\n{consequence}{lien}{wear}";
+        var schedule = job.Timing?.Summary ?? $"{days} {(days == 1 ? "day" : "days")}";
+        var body = $"{schedule}\nYou receive {receive}\nEst. {result.ArrivalText}\nEst. {result.ChangeText}\n{consequence}{lien}{wear}";
         var loss = result.Change < 0m;
         var button = new Button
         {
@@ -893,6 +904,7 @@ internal sealed class MobileView : UserControl
             });
         loaded.DayEnded += OnSessionChanged;
         loaded.AwaitingDecision += OnSessionChanged;
+        _openingMarketReady = true;
         _spotIndex = -1;
         _destination.Text = "";
         Refresh();
@@ -905,7 +917,8 @@ internal sealed class MobileView : UserControl
     {
         try
         {
-            await session.RunAsync(quiet: true, story: false, ct: _runCts.Token).ConfigureAwait(false);
+            await Task.Run(() => session.RunAsync(quiet: true, story: false, ct: _runCts.Token),
+                _runCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
         {
@@ -940,8 +953,15 @@ internal sealed class MobileView : UserControl
         _step.IsEnabled = Enabled(AgentActionIds.Step);
         _resume.IsEnabled = Enabled(AgentActionIds.Resume);
         _save.IsEnabled = Enabled(AgentActionIds.Save);
-        _overhaul.IsVisible = bridge.ElectiveOverhaul;
-        _overhaul.IsEnabled = bridge.ElectiveOverhaul && Enabled(AgentActionIds.Overhaul);
+        _overhaul.IsVisible = bridge.DockedIdle && bridge.ElectiveOverhaul;
+        if (_overhaul.IsVisible && _session?.Ids.Registry.TryGet(_session.Ids.Carrier) is { } drive)
+        {
+            var price = _session.Ids.Registry.QuoteElectiveOverhaul(drive);
+            var title = $"Overhaul drive · {price:0} credits";
+            _overhaul.Content = title;
+            AutomationProperties.SetName(_overhaul, title);
+            _overhaul.IsEnabled = Enabled(AgentActionIds.Overhaul) && ParseCash(bridge.CashLine) >= price + 40m;
+        }
         _destination.IsEnabled = _travel.IsEnabled;
 
         var notes = new List<string>();

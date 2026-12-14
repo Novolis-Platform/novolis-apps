@@ -11,6 +11,14 @@ namespace SinsOfACapitalismTycoon.Universe;
 /// </summary>
 internal static class DriveMaintenancePulse
 {
+  public static void ObserveShipmentWear(ShipRegistry registry, ActiveShipment ship)
+  {
+    if (ship.DriveWearAccrued <= 0m)
+      return;
+    registry.ObserveMileage(ship.FirmId, ship.DriveWearAccrued, ship.TransitProfile);
+    ship.DriveWearAccrued = 0m;
+  }
+
   public static void TickDay(
     EconomySimulation sim,
     ShipRegistry registry,
@@ -29,7 +37,7 @@ internal static class DriveMaintenancePulse
           continue;
         }
 
-        registry.ObserveMileage(entry.FirmId, ship.DriveWearAccrued, ship.TransitProfile);
+        ObserveShipmentWear(registry, ship);
         if (ship.Itinerary.LegCount > 0
             && ship.LegIndex < ship.Itinerary.LegCount
             && world.Corridors.TryGetValue(ship.Itinerary.CorridorIds[ship.LegIndex], out var cor)
@@ -38,7 +46,6 @@ internal static class DriveMaintenancePulse
           registry.ObserveLongLane(entry.FirmId);
         }
 
-        ship.DriveWearAccrued = 0m;
       }
 
       if (entry.BurnedOut)

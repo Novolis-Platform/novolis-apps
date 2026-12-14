@@ -41,6 +41,7 @@ internal sealed class PlayerControlState
   public double SimSpeedScale { get; set; } = 1.0;
 
   public DockManifest Manifest { get; } = new();
+  public StationExchange Exchange { get; } = new();
 
   public OpportunitiesPool? Opportunities { get; set; }
 
@@ -90,6 +91,8 @@ internal sealed class PlayerControlState
   public decimal QuoteCash { get; set; }
 
   public string ArrivalNote { get; set; } = "";
+
+  public int? LevyResolvedDay { get; set; }
 
   public string LevyNote { get; set; } = "";
 }

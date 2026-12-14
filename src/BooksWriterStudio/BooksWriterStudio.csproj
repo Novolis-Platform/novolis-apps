@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BooksWriterStudio.Unit" />
+    <Compile Include="..\Shared\CalypsoFtlClock.cs" Link="Services\CalypsoFtlClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

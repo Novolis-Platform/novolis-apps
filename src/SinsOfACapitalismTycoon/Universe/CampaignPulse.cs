@@ -78,6 +78,14 @@ internal sealed class CampaignPulse
 
         // Resolving an immediate dock choice does not run a day of standing costs.
         // Return to the player before opening the next voyage or charging a wait.
+        if (player.Exchange.DockActionComplete)
+        {
+          player.Exchange.DockActionComplete = false;
+          _session.CaptureBridge();
+          player.Exchange.PublishDockResult?.Invoke();
+          player.Exchange.PublishDockResult = null;
+          break;
+        }
         if ((levyBefore == LevyState.Due && player is { Levy: LevyState.Paid, Attention: DecisionAttention.HardPause })
             || PlayerTrampAgent.HoldLevyClock(player, DockIdle(sim, ids, player)))
         {
@@ -87,10 +95,20 @@ internal sealed class CampaignPulse
         // Sparse full economy hours; other hours only apply decisions + move ships.
         sim.ThroughputMode = maxSpeed && h % agentStride != 0;
 
+        // The logistics phase prunes finished shipments immediately. Keep their
+        // accrued wear across the tick so a sub-day flight cannot vanish unbilled.
+        var active = sim.State.World.Shipments
+          .Where(ship => !ship.IsLegacy && ship.Status == ShipmentStatus.InTransit).ToArray();
         await sim.AdvanceAsync(
           SimulationDuration.FromHours(1),
           computeFinalHash: false).ConfigureAwait(false);
+        foreach (var ship in active)
+        {
+          if (ship.Status != ShipmentStatus.InTransit)
+            DriveMaintenancePulse.ObserveShipmentWear(ids.Registry, ship);
+        }
         ran++;
+        player.Exchange.ObserveShipment(sim, ids, before);
         credits.ObserveAfterPulse(before);
         if (!maxSpeed || h == hours - 1)
         {
@@ -149,6 +167,7 @@ internal sealed class CampaignPulse
         MaxSpeedThroughput = maxSpeed,
       };
       CampaignDayPipeline.RunDayEnd(dayCtx);
+      player.Exchange.PublishArrival(sim, ids);
     }
     finally
     {

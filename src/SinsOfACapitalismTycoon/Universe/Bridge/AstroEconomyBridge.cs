@@ -1,3 +1,4 @@
+using Novolis.Astro.Abstractions;
 using Novolis.Astro.Assessment;
 using Novolis.Astro.Catalog;
 using Novolis.Astro.Routing;
@@ -10,16 +11,7 @@ namespace SinsOfACapitalismTycoon.Universe;
 /// <summary>Maps Astro catalog + hop graph into Economy hubs and corridors.</summary>
 internal static class AstroEconomyBridge
 {
-  /// <summary>
-  /// Soft-SF tramp cruise: 1.3 days per light-year.
-  /// Kernel corridors store hours = ceil(ly × days/ly × 24).
-  /// </summary>
-  public const double CruiseDaysPerLy = 1.3;
-
-  /// <summary>Ly covered per simulation hour (derived from <see cref="CruiseDaysPerLy"/>).</summary>
-  public const double CruiseLyPerHour = 1.0 / (CruiseDaysPerLy * 24.0);
-
-  public const double MaxRangeLy = 12.0;
+  public const double MaxRangeLy = SinsCatalog.MaxHopLy;
   public const decimal TollPerLy = 0.5m;
   public const decimal CorridorMaxCargo = 48m;
 
@@ -37,7 +29,8 @@ internal static class AstroEconomyBridge
     TransportHubId HubId,
     InventoryLocationId LocationId,
     TransportHub Hub,
-    SystemProfile Profile);
+    SystemProfile Profile,
+    StarSystem Star);
 
   public sealed record BridgeResult(
     IReadOnlyList<HubBinding> Hubs,
@@ -45,51 +38,58 @@ internal static class AstroEconomyBridge
     RouteGraph Graph,
     IReadOnlyDictionary<string, SystemRole> Roles,
     IReadOnlyDictionary<string, HubBinding> BySystemId,
-    IReadOnlyDictionary<string, SystemProfile> Profiles);
+    IReadOnlyDictionary<string, SystemProfile> Profiles,
+    RouteGraph CanonicalGraph,
+    IReadOnlyDictionary<TransportCorridorId, double> DistanceByCorridor);
 
   public static BridgeResult Build(StarCatalog catalog, EconomyWorldBuilder builder, ulong campaignSeed = CampaignSeed)
   {
-    var cost = RangeBandCostModel.CreatePrototypeCompatible();
-    var graph = RouteGraph.Build(catalog.All, MaxRangeLy, cost);
+    var canonicalGraph = SinsCatalog.BuildGraph(catalog);
+    var keys = catalog.All.ToDictionary(s => s.Id.Value, SinsCatalog.StationKey, StringComparer.OrdinalIgnoreCase);
     var generator = new SystemProfileGenerator();
-    var profiles = catalog.All.ToDictionary(
+    var canonicalProfiles = catalog.All.ToDictionary(
       s => s.Id.Value,
       s => generator.Generate(s, campaignSeed),
       StringComparer.OrdinalIgnoreCase);
-    var roles = RoleAssigner.Assign(catalog, graph, profiles);
+    var canonicalRoles = RoleAssigner.Assign(catalog, canonicalGraph, canonicalProfiles);
+    var roles = catalog.All.ToDictionary(SinsCatalog.StationKey,
+      s => s.Id.Value == SinsCatalog.Sol ? SystemRole.Capital : canonicalRoles[s.Id.Value],
+      StringComparer.OrdinalIgnoreCase);
+    var profiles = canonicalProfiles.ToDictionary(kv => keys[kv.Key], kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+    var graph = new RouteGraph(canonicalGraph.Adjacency.ToDictionary(
+      kv => keys[kv.Key], kv => (IReadOnlyList<RouteEdge>)kv.Value.Select(edge =>
+        new RouteEdge(new SystemId(keys[edge.From.Value]), new SystemId(keys[edge.To.Value]),
+          edge.DistanceLy, edge.Cost, edge.BandTag))
+        .OrderBy(edge => edge.DistanceLy).ThenBy(edge => edge.To.Value, StringComparer.Ordinal).ToArray(),
+      StringComparer.OrdinalIgnoreCase));
 
     // Only systems that appear on the hop graph become economic hubs.
     var onGraph = catalog.All
-      .Where(s => graph.Adjacency.TryGetValue(s.Id.Value, out var edges) && edges.Count > 0)
+      .Where(s => s.Id.Value == SinsCatalog.Sol || canonicalGraph.Adjacency[s.Id.Value].Count > 0)
       .OrderBy(s => s.Coords.DistanceFromOrigin)
       .ThenBy(s => s.Id.Value, StringComparer.Ordinal)
       .ToList();
-
-    // Always include Sol even if somehow isolated.
-    if (onGraph.All(s => !s.Id.Value.Equals("sol", StringComparison.OrdinalIgnoreCase)))
-    {
-      onGraph.Insert(0, catalog.GetRequired("sol"));
-    }
 
     var hubs = new List<HubBinding>();
     var bySystem = new Dictionary<string, HubBinding>(StringComparer.OrdinalIgnoreCase);
 
     foreach (var s in onGraph)
     {
-      var role = roles.GetValueOrDefault(s.Id.Value, SystemRole.Waypoint);
-      var profile = profiles[s.Id.Value];
+      var key = keys[s.Id.Value];
+      var role = roles[key];
+      var profile = profiles[key];
       var loc = InventoryLocationId.From(builder.NextGuid());
       var hubId = TransportHubId.From(builder.NextGuid());
-      var (dwellBase, berths) = HubOps(role);
-      var dwell = Math.Max(1L, (long)Math.Ceiling(dwellBase * (double)PortTier.DwellFactor(PortTier.ForRole(role))));
-      var hub = new TransportHub(hubId, loc, s.Name, dwell, berths);
-      var binding = new HubBinding(s.Id.Value, s.Name, role, hubId, loc, hub, profile);
+      var name = SinsCatalog.StationName(s);
+      var hub = new TransportHub(hubId, loc, name, CalypsoRouteTiming.NormalHubHours, Berths(role));
+      var binding = new HubBinding(key, name, role, hubId, loc, hub, profile, s);
       hubs.Add(binding);
-      bySystem[s.Id.Value] = binding;
+      bySystem[key] = binding;
       builder.AddHub(hub);
     }
 
     var corridors = new List<TransportCorridor>();
+    var distances = new Dictionary<TransportCorridorId, double>();
     var seenUndirected = new HashSet<string>(StringComparer.Ordinal);
 
     foreach (var (fromId, edges) in graph.Adjacency.OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -116,7 +116,7 @@ internal static class AstroEconomyBridge
 
         var a = bySystem[fromId];
         var b = bySystem[edge.To.Value];
-        var hours = TransitHours(edge.DistanceLy);
+        var hours = CalypsoRouteTiming.CorridorHours(edge.DistanceLy);
         var difficulty = edge.BandTag is "long" ? 3m : 1m;
         var tollFactor = Math.Max(
           PortTier.TollFactor(PortTier.ForRole(a.Role)),
@@ -133,27 +133,22 @@ internal static class AstroEconomyBridge
         builder.AddCorridor(ba);
         corridors.Add(ab);
         corridors.Add(ba);
+        distances.Add(ab.Id, edge.DistanceLy);
+        distances.Add(ba.Id, edge.DistanceLy);
       }
     }
 
-    return new BridgeResult(hubs, corridors, graph, roles, bySystem, profiles);
+    return new BridgeResult(hubs, corridors, graph, roles, bySystem, profiles, canonicalGraph, distances);
   }
 
-  public static long TransitHours(double distanceLy) =>
-    Math.Max(1, (long)Math.Ceiling(distanceLy / CruiseLyPerHour));
-
-  /// <summary>Transit duration in whole/fractional days (for UI).</summary>
-  public static double TransitDays(double distanceLy) =>
-    TransitHours(distanceLy) / 24.0;
-
-  private static (long Dwell, int Berths) HubOps(SystemRole role) => role switch
+  private static int Berths(SystemRole role) => role switch
   {
     // Time capacity: Capital dwell/berths bind unload rate.
-    SystemRole.Capital => (3, 3),
-    SystemRole.Industrial => (2, 4),
-    SystemRole.Inhabited => (2, 3),
-    SystemRole.Mining => (3, 2),
-    SystemRole.Transit => (1, 4),
-    _ => (2, 1),
+    SystemRole.Capital => 3,
+    SystemRole.Industrial => 4,
+    SystemRole.Inhabited => 3,
+    SystemRole.Mining => 2,
+    SystemRole.Transit => 4,
+    _ => 1,
   };
 }

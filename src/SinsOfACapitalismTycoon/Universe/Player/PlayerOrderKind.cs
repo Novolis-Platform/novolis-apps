@@ -21,6 +21,9 @@ internal enum PlayerOrderKind
   MarketBuy,
   /// <summary>Sell Calypso dock inventory into a BID (TransferGoodsForCash).</summary>
   MarketSell,
+  BuyCargo,
+  SellCargo,
+  HedgeCargo,
   /// <summary>Legacy alias — prefer CommitSpot.</summary>
   AcceptHaul = CommitSpot,
 }

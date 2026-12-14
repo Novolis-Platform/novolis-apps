@@ -33,6 +33,7 @@ internal static class CaptainJobBoard
     bool BidMoved = false)
   {
     public decimal QuotedLien { get; init; }
+    public CalypsoRouteTiming? Timing { get; init; }
 
     public string QuoteLine
     {
@@ -48,7 +49,8 @@ internal static class CaptainJobBoard
           : "";
         var receive = HaulQuote.Credits(HaulQuote.Payday(ContractPay));
         var lien = QuotedLien > 0m ? $" · Lien {HaulQuote.Credits(QuotedLien)}" : "";
-        return $"{HaulQuote.Days(Hours)} days · You receive {receive} · Fuel {HaulQuote.Credits(QuotedBunker)}{lien} · {result.ChangeText}{wear}{moved}";
+        var schedule = Timing?.Summary ?? $"{HaulQuote.Days(Hours)} days";
+        return $"{schedule} · You receive {receive} · Fuel {HaulQuote.Credits(QuotedBunker)}{lien} · {result.ChangeText}{wear}{moved}";
       }
     }
 
@@ -515,8 +517,9 @@ internal static class CaptainJobBoard
     if (!TryComputeSpotHaul(
           product, sell, buy, origin, dest, ids, profile, world, wage, fuelCost, bidAdjust,
           out var haulProfile, out var qty, out var lift, out var margin, out var haulCost,
-          out var hours, out var fuelUnits, out var fuelList, out var corridorToll))
+          out var timing, out var fuelUnits, out var fuelList, out var corridorToll))
       return false;
+    var hours = timing!.ScheduledHours;
     var sku = CampaignWorld.SkuLabel(product, ids);
     var atOrigin = currentHubId is { } ch && origin.Hub.HubId.Equals(ch);
     var unitBid = buy.LimitPrice.Amount + bidAdjust;
@@ -567,7 +570,7 @@ internal static class CaptainJobBoard
       hours,
       bunker,
       net,
-      bidAdjust != 0m);
+      bidAdjust != 0m) { Timing = timing };
     return true;
   }
 
@@ -588,7 +591,7 @@ internal static class CaptainJobBoard
     out decimal lift,
     out decimal margin,
     out decimal haulCost,
-    out long hours,
+    out CalypsoRouteTiming? timing,
     out decimal fuelUnits,
     out decimal fuelList,
     out decimal corridorToll)
@@ -598,7 +601,7 @@ internal static class CaptainJobBoard
     lift = 0m;
     margin = 0m;
     haulCost = 0m;
-    hours = 0;
+    timing = null;
     fuelUnits = 0m;
     fuelList = 0m;
     corridorToll = 0m;
@@ -630,7 +633,7 @@ internal static class CaptainJobBoard
     var unitBid = buy.LimitPrice.Amount + bidAdjust;
     lift = Math.Min(unitBid, sell.LimitPrice.Amount * 1.12m);
     haulCost = est.TotalVariableCost.Amount;
-    hours = est.UnderwayHours;
+    timing = CalypsoRouteTiming.Describe(itinerary, world, ids.Bridge, haulProfile);
     fuelUnits = est.FuelUnits;
     fuelList = est.FuelCost.Amount;
     corridorToll = est.Tolls.Amount;

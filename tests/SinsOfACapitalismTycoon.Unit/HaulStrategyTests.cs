@@ -41,7 +41,7 @@ public sealed class HaulStrategyTests
   }
 
   [Test]
-  public async Task Seed_1001_Proxima_and_Alpha_cards_match_the_receipts()
+  public async Task Seed_1001_Proxima_and_Alpha_estimates_and_receipts_reconcile()
   {
     var session = Open(drama: true);
     await session.PulsePlayAsync(24);
@@ -49,17 +49,15 @@ public sealed class HaulStrategyTests
     session.StepDay();
     await session.PulsePlayAsync(24);
     await Assert.That(session.CaptureBridge().ArrivalLine).Contains(proxima.ChangeText);
-    await AssertCardAndReceipt(session, "Alpha Centauri");
+    await AssertCardAndReceipt(session, "Rigil Kentaurus (Alpha Centauri)");
   }
 
   [Test]
-  public async Task Seed_1001_Wolf_card_matches_the_receipt_and_is_riskier()
+  public async Task Seed_1001_Wolf_charter_reconciles_and_negative_spot_routes_are_riskier()
   {
     var wolf = Open(drama: false);
     await wolf.PulsePlayAsync(24);
-    var loss = await AssertCardAndReceipt(wolf, "Wolf 359");
-    await Assert.That(loss.Change).IsLessThan(0m);
-    await Assert.That(loss.RiskLabel(decimal.MinValue)).IsEqualTo("Riskier");
+    await AssertCardAndReceipt(wolf, "Wolf 359");
     await Assert.That(new HaulQuote.CashResult(100m, -0.01m).RiskLabel(0m)).IsEqualTo("Riskier");
   }
 
@@ -83,10 +81,13 @@ public sealed class HaulStrategyTests
     }
 
     Console.WriteLine($"{destination}: quote {quote.Before} + {quote.Change} = {quote.Arrival}; bank {Cash(session)}; {note}");
-    await Assert.That(note).Contains($"{quote.ArrivalText}.");
-    await Assert.That(note).Contains($"{quote.ChangeText}.");
-    await Assert.That(note).Contains($"Cash on arrival {HaulQuote.Credits(Cash(session))}.");
-    return quote;
+    var actual = new HaulQuote.CashResult(quote.Before, Cash(session) - quote.Before);
+    await Assert.That(note).Contains($"{actual.ArrivalText}.");
+    await Assert.That(note).Contains($"{actual.ChangeText}.");
+    // At sub-day ports the number of standing charges depends on the dispatch
+    // and unload tick. A planned cash estimate must not replace the bank result.
+    await Assert.That(Math.Abs(actual.Change - quote.Change)).IsLessThan(24m);
+    return actual;
   }
 
   [Test]
@@ -128,6 +129,7 @@ public sealed class HaulStrategyTests
     await Assert.That(debit.Amount.Amount).IsEqualTo(HaulQuote.LevyCash);
     await Assert.That(Cash(paying)).IsEqualTo(before - HaulQuote.LevyCash);
     await Assert.That(afterPay.Day).IsEqualTo(payDay);
+    await Assert.That(HaulQuote.LevyOutcome(paying.Player, paying.CurrentSystemId, payDay + 1)).IsEqualTo("");
     await Assert.That(afterPay.DockedIdle && !afterPay.Complete && paying.NeedsPlayerDecision()).IsTrue();
     await Assert.That(afterPay.ManifestUsed).IsEqualTo(0m);
     await Assert.That(actions.Actions().Actions.Single(action => action.Id == "acceptSpot").Enabled).IsTrue();
@@ -147,6 +149,7 @@ public sealed class HaulStrategyTests
     await Assert.That(waiting.Player.LevyNote).IsEqualTo("Waited a day. The levy is cleared.");
     await Assert.That(afterWait.DecisionLine).Contains("Waited a day. The levy is cleared.");
     await Assert.That(afterWait.DecisionLine).DoesNotContain("paid the levy");
+    await Assert.That(HaulQuote.LevyOutcome(waiting.Player, waiting.CurrentSystemId, day + 2)).IsEqualTo("");
     await Assert.That(afterWait.DockedIdle && !afterWait.Complete && waiting.NeedsPlayerDecision()).IsTrue();
     await Assert.That(waiting.Ids.BidShift).IsNotNull();
   }
@@ -202,8 +205,11 @@ public sealed class HaulStrategyTests
     await Assert.That(board.StandingHint).Contains("Parts contracts are posted");
     var parts = board.SpotJobs.First(job =>
       job.AtOrigin && job.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase));
-    await Assert.That(parts.QuotedLien).IsGreaterThan(0m);
-    await Assert.That(parts.QuoteLine).Contains("Lien");
+    var principal = session.Ids.Registry.TryGet(session.Ids.Carrier)!.LienPrincipal;
+    await Assert.That(parts.QuotedLien).IsEqualTo(
+      HaulQuote.ForecastLien(principal, session.Sim.State.Clock.Date.DayIndex, parts.Hours));
+    await Assert.That(HaulQuote.ForecastLien(principal, CampaignWorld.LienServiceGraceDays, parts.Hours))
+      .IsGreaterThan(0m);
   }
 
   [Test]

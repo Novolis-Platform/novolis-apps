@@ -18,7 +18,7 @@ using SinsOfACapitalismTycoon.Universe;
 namespace SinsOfACapitalismTycoon.Ui;
 
 /// <summary>Captain’s bridge: voyage, travel, spot/charter intel, dock manifest.</summary>
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
   readonly RunOptions _options;
   readonly StudioChrome _chrome;
@@ -534,6 +534,7 @@ internal sealed class MainWindow : Window
 
     _intelTabs = new TabControl();
     AgentProperties.SetId(_intelTabs, "calypso.boards", AgentRoleNames.TabControl);
+    _intelTabs.Items.Add(MakeTab("Station market", BuildExchangeBoard()));
     _intelTabs.Items.Add(MakeTab("Spot freight", new StackPanel
     {
       Spacing = 8,
@@ -577,7 +578,7 @@ internal sealed class MainWindow : Window
         new WrapPanel { Children = { _btnAcceptCharter, _btnAcceptStandby, _btnRefuseStandby } },
       },
     }));
-    _intelTabs.Items.Add(MakeTab("Market", new StackPanel
+    _intelTabs.Items.Add(MakeTab("Dock orders", new StackPanel
     {
       Spacing = 8,
       Children =
@@ -991,6 +992,7 @@ internal sealed class MainWindow : Window
     _market.ItemsSource = bridge.MarketLots
       .Select(m => m.Summary)
       .ToList();
+    UpdateExchangeBoard(bridge);
     _manifest.ItemsSource = bridge.ManifestLines.Count > 0
       ? bridge.ManifestLines
       : new List<string> { "(empty — accept freight/charter at this dock)" };

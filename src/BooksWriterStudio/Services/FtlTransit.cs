@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Novolis.Apps.Shared;
 
 namespace BooksWriterStudio.Services;
 
@@ -9,19 +10,16 @@ namespace BooksWriterStudio.Services;
 /// </summary>
 internal static partial class FtlTransit
 {
-    public const double HoursPerLy = 3;
+    public const double HoursPerLy = CalypsoFtlClock.HoursPerLightYear;
     public const double EmergencyCruise = 2;
-    public const double TurnaroundHours = 6;
-    public const double EndpointHours = 4;
+    public const double TurnaroundHours = CalypsoFtlClock.FlythroughHours;
+    public const double EndpointHours = CalypsoFtlClock.EndpointHours;
 
     public static double Hours(IReadOnlyList<double> hops, double cruise)
     {
         if (hops.Count == 0 || cruise <= 0)
             return 0;
-        var jumpspace = 0d;
-        foreach (var hop in hops)
-            jumpspace += HoursPerLy * hop / cruise;
-        return jumpspace + (TurnaroundHours * (hops.Count - 1)) + (EndpointHours * 2);
+        return CalypsoFtlClock.Calculate(hops, cruise).ElapsedHours;
     }
 
     public static int DaysShort(double windowHours, double neededHours)

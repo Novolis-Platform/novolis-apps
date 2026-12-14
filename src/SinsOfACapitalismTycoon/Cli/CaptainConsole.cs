@@ -380,7 +380,7 @@ internal static class CaptainConsole
   private static bool IsFreeCommand(string line)
   {
     var cmd = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
-    return cmd is "status" or "spot" or "jobs" or "charters" or "market" or "manifest" or "help" or "?"
+    return cmd is "status" or "spot" or "jobs" or "charters" or "market" or "market-orders" or "manifest" or "help" or "?"
       or "board" or "profile" or "step" or "continue" or "resume" or "quit" or "exit"
       or "save" or "saves" or "load"
       or "travel-to-best" or "accept-at-dock" or "accept-remote" or "wait-dock-spot"
@@ -426,14 +426,18 @@ internal static class CaptainConsole
       "status" => CmdStatus(session),
       "spot" or "jobs" => CmdSpot(session),
       "charters" => CmdCharters(session),
-      "market" => CmdMarket(session),
+      "market" => CmdExchange(session, parts.Skip(1).FirstOrDefault()),
+      "market-orders" => CmdMarket(session),
+      "buy-cargo" => CmdTrade(bridge, session, parts, StationExchange.Buy),
+      "sell-cargo" => CmdTrade(bridge, session, parts, StationExchange.Sell),
+      "hedge" => CmdTrade(bridge, session, parts, StationExchange.Hedge),
       "manifest" => CmdManifest(session),
       "board" => CmdBoard(parts, session),
       "profile" => CmdProfile(parts, session),
       "accept" => CmdAccept(parts, session, bridge, flags),
       "accept-remote" => CmdAcceptRemote(session, flags),
       "accept-at-dock" or "accept-at-berth" => CmdAcceptAtDock(session, bridge, flags),
-      "depart" => CmdDepart(parts, bridge),
+      "depart" => CmdDepart(parts, session, bridge),
       "travel" => CmdTravel(parts, bridge, flags),
       "travel-to-best" => CmdTravelToBest(session, bridge, flags),
       "wait-dock-spot" => HandleResult.WaitBerth,
@@ -457,13 +461,17 @@ internal static class CaptainConsole
   {
     Console.WriteLine(
       """
-      status / spot / charters / market / manifest
+      status / market [systemId] / spot / charters / manifest
+      buy-cargo <provisions|ore|parts> <destSystemId>
+      travel <systemId>     Sail with owned cargo, or reposition empty
+      hedge <systemId>      Lock a buyer for the owned lot
+      sell-cargo           Sell the owned lot at this dock
       accept N              Commit freight spot N if AT load dock (else refuse)
       accept-at-dock       First AT-DOCK freight into manifest
       accept-charter N      Commit goods charter N (or standby)
-      buy N / sell N        Dock market ASK/BID into Calypso stock
+      market-orders        Legacy dock order book
+      buy N / sell N        Legacy dock ASK/BID into Calypso stock
       depart [sku]          Depart manifest lot
-      travel <systemId>     Empty reposition
       travel-to-best        Travel to best remote freight origin
       refuse / wait / premium / overhaul
       board mesh|dock       Spot intel filter (aliases: network|berth|local)
@@ -494,6 +502,48 @@ internal static class CaptainConsole
   private static HandleResult CmdMarket(CampaignRunner.LiveSession session)
   {
     PrintMarket(session);
+    return HandleResult.Ok;
+  }
+
+  private static HandleResult CmdExchange(CampaignRunner.LiveSession session, string? system)
+  {
+    var bridge = session.LastBridge;
+    if (bridge?.Exchange is not { } board)
+      return HandleResult.Ok;
+    Console.WriteLine($"{bridge.CurrentSystemName} · Cash {bridge.CashLine} · Protected reserve {StationExchange.CashReserve:0}");
+    if (board.PassageStatus is { } passage)
+      Console.WriteLine(passage);
+    foreach (var row in board.Local)
+      Console.WriteLine($"{row.Commodity.Name}: buy {row.Ask.Amount:0.00}, local bid {row.Bid.Amount:0.00}, stock {row.Stock}; {row.Reason}");
+    foreach (var route in board.Routes.Where(r => system is null || r.DestSystemId.Equals(system, StringComparison.OrdinalIgnoreCase)))
+    {
+      Console.WriteLine($"{route.Local.Commodity.Name} → {route.DestName}: {route.Units} units, "
+        + $"buy {route.Local.Ask.Amount:0.00}, forecast sell {route.Destination.Bid.Amount:0.00}; "
+        + $"{route.Timing.Summary} · {route.Risk} · {route.Destination.Confidence}% confidence · {route.Trade.NetText}");
+      if (system is not null)
+        Console.WriteLine($"{route.Timing.Calculation}\n{route.RiskNote}\nProjected arrival cash {route.Trade.ArrivalCash:0.00} credits\n{route.Trade.MathText}");
+    }
+    if (board.Sale is { } sale)
+      Console.WriteLine($"Current sale: {sale.NetText}\n{sale.ArrivalText}\n{sale.MathText}");
+    if (board.Receipt is { } receipt)
+      Console.WriteLine($"Trade settled: {receipt.NetText}\n{receipt.ArrivalText}\n{receipt.MathText}");
+    return HandleResult.Ok;
+  }
+
+  private static HandleResult CmdTrade(CaptainBridgeService bridge, CampaignRunner.LiveSession session,
+    string[] parts, string action)
+  {
+    var command = new AgentCommand { ActionId = action };
+    if (action == StationExchange.Buy && parts.Length == 3)
+      command.With(AgentCommandKeys.Sku, parts[1]).With(AgentCommandKeys.DestSystemId, parts[2]);
+    else if (action == StationExchange.Hedge && parts.Length == 2)
+      command.With(AgentCommandKeys.DestSystemId, parts[1]);
+    var result = bridge.Execute(command);
+    Console.WriteLine(result.Message);
+    if (!result.Ok)
+      return HandleResult.Fail;
+    if (action == StationExchange.Sell && session.LastBridge?.Exchange?.Receipt is { } receipt)
+      Console.WriteLine($"Trade settled: {receipt.NetText}\n{receipt.ArrivalText}\n{receipt.MathText}");
     return HandleResult.Ok;
   }
 
@@ -611,11 +661,14 @@ internal static class CaptainConsole
     return CommitAndContinue(session, bridge, job, flags);
   }
 
-  private static HandleResult CmdDepart(string[] parts, CaptainBridgeService bridge)
+  private static HandleResult CmdDepart(string[] parts, CampaignRunner.LiveSession session, CaptainBridgeService bridge)
   {
     var sku = parts.Length >= 2 ? parts[1] : null;
-    return CaptainAdvance(bridge, new AgentCommand { ActionId = AgentActionIds.Depart }
+    var payingLevy = PlayerTrampAgent.IsLevyPaymentDecision(session.Player, session.CurrentSystemId);
+    var result = CaptainAdvance(bridge, new AgentCommand { ActionId = AgentActionIds.Depart }
       .With(AgentCommandKeys.Sku, sku));
+    // Paying clears the dock decision synchronously; it does not advance the clock.
+    return payingLevy && result == HandleResult.Advanced ? HandleResult.Ok : result;
   }
 
   private static HandleResult CmdTravel(string[] parts, CaptainBridgeService bridge, HandleFlags flags)

@@ -114,7 +114,9 @@ Writer shorthand: **ten light-years is routine, twelve hurts, beyond that you ne
 Spend: mass hurts; distance hurts badly; **speed burns drive life**. Chaining short hops
 beats one long sprint. Dense feedstock ≈ harder than light ferry same hop.
 
-Sins corridor baseline (~1.3 d/ly) + `TransitProfile` is the sim expression of that brief.
+Sins uses the Calypso design-cruise clock (3 h/ly, 6 h per intermediate flythrough,
+4 h per endpoint). `TransitProfile` affects the simulated service schedule,
+not the catalog distance or that continuity baseline.
 
 ## Crime spectrum (soft regulator, not a second game)
 

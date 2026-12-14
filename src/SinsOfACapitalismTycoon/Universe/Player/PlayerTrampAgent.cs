@@ -55,6 +55,7 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
         {
           _state.Levy = LevyState.Cleared;
           _state.LevyWait = false;
+          _state.LevyResolvedDay = day;
           _state.LevyNote = HaulQuote.LevyWaitText;
           ArmBidShift(sim, here.Hub.SystemId);
         }
@@ -204,6 +205,16 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
       case PlayerOrderKind.MarketSell:
         MarketSell(order, context);
         return;
+      case PlayerOrderKind.BuyCargo:
+      case PlayerOrderKind.SellCargo:
+      case PlayerOrderKind.HedgeCargo:
+        var here = _ids.Sites[ResolveSystemId(CurrentHub)];
+        var result = _state.Exchange.Execute(GetSimulation(context), _ids, _state, here, order);
+        _state.LastAction = result;
+        LastDecision = result.Message;
+        _state.Exchange.DockActionComplete = true;
+        _state.Exchange.PublishDockResult = () => order.DockCompletion?.TrySetResult(result);
+        return;
       default:
         LastDecision = "unknown order";
         break;
@@ -230,6 +241,25 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
 
     var originHub = CurrentHub;
     var destHub = destSite.Hub.HubId;
+    var cargo = _state.Exchange.Cargo;
+    if (cargo is not null)
+    {
+      var originSystem = ResolveSystemId(originHub);
+      if (_state.Levy == LevyState.Due && _state.LevySystemId == originSystem)
+      {
+        LastDecision = "Resolve the dock levy before leaving";
+        _state.LastAction = PlayerActionResult.Fail(action, PlayerActionErrorCodes.Rejected, LastDecision);
+        return;
+      }
+
+      if (cargo.HedgeDestination is { } locked && locked != destSite.Hub.SystemId)
+      {
+        LastDecision = "Cargo is committed to its fixed buyer";
+        _state.LastAction = PlayerActionResult.Fail(action, PlayerActionErrorCodes.Rejected, LastDecision);
+        return;
+      }
+    }
+
     if (originHub.Equals(destHub))
     {
       LastDecision = "already at dock";
@@ -249,7 +279,7 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
 
     var profile = order.Profile;
     if (!ItineraryPlanner.TryPlan(
-          originHub, destHub, Quantity.Zero, _ids.Hull, context.World.Corridors, out var itinerary, profile)
+          originHub, destHub, Quantity.From(cargo?.Units ?? 0), _ids.Hull, context.World.Corridors, out var itinerary, profile)
         || itinerary.LegCount == 0)
     {
       LastDecision = $"no route → {destSite.Hub.Name}";
@@ -272,6 +302,13 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
     var have = context.World.Inventory.GetQuantity(fuelKey).Value;
     if (have + 0.0000001m < need)
     {
+      if (cargo is not null && order.Lifecycle == "spot-bunker")
+      {
+        LastDecision = "travel failed (bunker did not fill; review cash and fuel)";
+        _state.LastAction = PlayerActionResult.Fail(action, PlayerActionErrorCodes.Bunkering, LastDecision);
+        _state.IntentStack.MarkFailed(PlayerOrderKind.TravelTo, LastDecision);
+        return;
+      }
       var buyQty = Math.Max(12m, need - have + 4m);
       context.Enqueue(new PostHubOrder(
         FirmId, originHubObj.LocationId, _ids.Fuel, HubOrderSide.Buy,
@@ -281,15 +318,29 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
         Money.From(CampaignWorld.FuelUnitCost * 1.8m)));
       // Defer reposition one tick so MatchHubOrders / procure can fill the tank.
       _state.Orders.Enqueue(new PlayerOrder(
-        PlayerOrderKind.TravelTo, DestSystemId: order.DestSystemId, Profile: profile));
+        PlayerOrderKind.TravelTo, DestSystemId: order.DestSystemId, Profile: profile,
+        Lifecycle: cargo is null ? null : "spot-bunker"));
       LastDecision = $"bunkering for → {destSite.Hub.Name}";
       _state.LastAction = PlayerActionResult.Fail(action, PlayerActionErrorCodes.Bunkering, LastDecision);
       _state.IntentStack.MarkWaitingFuel(LastDecision);
       return;
     }
 
-    context.Enqueue(new PlanReposition(
-      FirmId, originHub.Value, destHub.Value, _ids.HullId.Value, (int)profile));
+    if (cargo is null)
+      context.Enqueue(new PlanReposition(FirmId, originHub.Value, destHub.Value, _ids.HullId.Value, (int)profile));
+    else
+    {
+      var stock = context.World.Inventory.GetQuantity(new InventoryKey(FirmId, originHubObj.LocationId, cargo.Commodity.Product));
+      if (stock.Value < cargo.Units)
+      {
+        LastDecision = "travel failed (cargo has not unloaded)";
+        _state.LastAction = PlayerActionResult.Fail(action, PlayerActionErrorCodes.Rejected, LastDecision);
+        return;
+      }
+      _state.Exchange.LoadingHour = GetSimulation(context).State.Clock.HourIndex;
+      context.Enqueue(new PlanShipment(FirmId, originHub.Value, destHub.Value, cargo.Commodity.Product,
+        Quantity.From(cargo.Units), _ids.HullId.Value, (int)profile));
+    }
     LastDecision = $"travel → {destSite.Hub.Name} [{profile}]";
     _state.LastAction = PlayerActionResult.Success(action, LastDecision);
     _state.IntentStack.MarkDone(PlayerOrderKind.TravelTo);
@@ -299,6 +350,12 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
   {
     _ = context;
     string outcome;
+    if (_state.Exchange.Cargo is not null)
+    {
+      LastDecision = "Sell the owned cargo before accepting a charter";
+      outcome = "owned-cargo";
+      goto LogCommit;
+    }
     if (_ids.Registry.CanOperate(FirmId) is false)
     {
       LastDecision = "registry hold — cannot operate";
@@ -545,7 +602,7 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
       Principal = Math.Round(lot.DestBid * shipQty, 2, MidpointRounding.AwayFromZero),
       Bunker = HaulQuote.Bunker(est.FuelUnits),
       PremiumPerDay = hull is null ? 0m : _ids.Registry.QuoteDailyPremium(hull),
-      DepartDay = GetSimulation(context).State.Clock.Date.DayIndex,
+      DepartHour = GetSimulation(context).State.Clock.HourIndex,
       DestName = destSite.Hub.Name,
       DestSystemId = destSite.Hub.SystemId,
     };
@@ -595,6 +652,7 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
     buyer.Post(AccountRole.TransportTollExpense, AccountRole.Cash, pay, date, "dock fuel levy");
     station.Post(AccountRole.Cash, AccountRole.Revenue, pay, date, "dock fuel levy");
     _state.Levy = LevyState.Paid;
+    _state.LevyResolvedDay = day;
     _state.LevyNote = $"Leave today · paid the levy {HaulQuote.LevyCash:0}. Cash {HaulQuote.Credits(before)} → {HaulQuote.Credits(buyer.Cash.Amount)}.";
     ArmBidShift(GetSimulation(context), originSystemId);
     return $" · paid the levy {HaulQuote.LevyCash:0}";
@@ -669,6 +727,12 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
 
   private void MarketBuy(PlayerOrder order, AgentContext context)
   {
+    if (_state.Exchange.Cargo is not null)
+    {
+      LastDecision = "Sell the owned cargo before trading on the freight book";
+      return;
+    }
+
     if (_ids.Registry.CanOperate(FirmId) is false)
     {
       LastDecision = "registry hold — cannot operate";
@@ -730,6 +794,12 @@ internal sealed class PlayerTrampAgent : IEconomicAgent
 
   private void MarketSell(PlayerOrder order, AgentContext context)
   {
+    if (_state.Exchange.Cargo is not null)
+    {
+      LastDecision = "Use Sell cargo for your exchange lot";
+      return;
+    }
+
     if (order.CounterpartyFirmId is null
         || string.IsNullOrWhiteSpace(order.SkuLabel)
         || order.Quantity < 1m

@@ -16,4 +16,5 @@ internal sealed record PlayerOrder(
   Guid? CounterpartyFirmId = null,
   string? CorrelationId = null,
   long? StateRevision = null,
-  string? Lifecycle = null);
+  string? Lifecycle = null,
+  TaskCompletionSource<PlayerActionResult>? DockCompletion = null);

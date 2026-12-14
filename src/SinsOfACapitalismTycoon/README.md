@@ -24,6 +24,19 @@ dotnet run --project src/SinsOfACapitalismTycoon -p:NovolisUseProjectReferences=
 
 After a quiet run, hunt `MILESTONE:` — grounding, famine, claims, upgrades, defaults.
 
+## Play the station market
+
+Start at Sol and compare the steadier Proxima provisions run with Alpha's premium,
+less predictable bid. Buy a whole quoted lot while keeping cash in reserve. The
+route rollup includes operating costs; the destination bid can still move in
+transit. Sail, then sell, wait, or carry the lot onward. A fixed buyer sacrifices
+upside for a known price and reputation. Freight charters and CCA escrow remain
+available separately.
+
+The captain CLI exposes `market [systemId]`, `buy-cargo <provisions|ore|parts>
+<destSystemId>`, `travel <destSystemId>`, `hedge <destSystemId>`, `sell-cargo`,
+and `step`. `market-orders` displays the original dock orders.
+
 ## Run (core smoke)
 
 ```powershell

@@ -43,13 +43,23 @@ internal static class CaptainActions
       return Fail(noRoute.ErrorCode!, noRoute.Message);
     }
 
+    if (bridge.Exchange?.Cargo is { } cargo)
+    {
+      if (cargo.HedgeDestination is { } committed && !committed.Equals(dest, StringComparison.OrdinalIgnoreCase))
+        return Fail(PlayerActionErrorCodes.Rejected, "Cargo is committed to its fixed buyer");
+      var quote = bridge.Exchange.Routes.FirstOrDefault(r => r.DestSystemId.Equals(dest, StringComparison.OrdinalIgnoreCase));
+      if (quote is null || !quote.CanBuy)
+        return Fail(PlayerActionErrorCodes.Rejected, "Route would spend the protected cash reserve, or is not surveyed");
+      session.Player.LastAction = null;
+    }
+
     session.Player.TravelTargetSystemId = dest;
     return Apply(
       session,
       new PlayerOrder(
         PlayerOrderKind.TravelTo,
         DestSystemId: dest,
-        Profile: session.Player.DefaultProfile),
+        Profile: bridge.Exchange?.Cargo is null ? session.Player.DefaultProfile : StationExchange.Profile),
       continueSession,
       $"Travel → {dest}");
   }
@@ -160,6 +170,41 @@ internal static class CaptainActions
       $"{(buy ? "Buy" : "Sell")} {lot.SkuLabel}");
   }
 
+  public static Result TradeCargo(CampaignRunner.LiveSession session, string action, string? sku, string? dest)
+  {
+    var bridge = session.LastBridge;
+    if (bridge is not { DockedIdle: true, Complete: false, Exchange: { } board })
+      return Fail(PlayerActionErrorCodes.Busy, "Trade at a dock");
+
+    var completion = new TaskCompletionSource<PlayerActionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    PlayerOrder order;
+    if (action == StationExchange.Sell)
+    {
+      if (board.Sale is not { } sale)
+        return Fail(PlayerActionErrorCodes.Rejected, "No funded buyer for this lot here");
+      order = new(PlayerOrderKind.SellCargo, OriginSystemId: bridge.CurrentSystemId, LiftLimit: sale.Gross,
+        DockCompletion: completion);
+    }
+    else
+    {
+      var route = board.Routes.FirstOrDefault(q => q.DestSystemId.Equals(dest, StringComparison.OrdinalIgnoreCase)
+        && q.Local.Commodity.Id.Equals(sku ?? board.Cargo?.Commodity.Id, StringComparison.OrdinalIgnoreCase));
+      if (route is null || !route.CanBuy)
+        return Fail(PlayerActionErrorCodes.Rejected, "Choose an affordable commodity and destination");
+      order = new(action == StationExchange.Buy ? PlayerOrderKind.BuyCargo : PlayerOrderKind.HedgeCargo,
+        OriginSystemId: bridge.CurrentSystemId, DestSystemId: route.DestSystemId, SkuLabel: route.Local.Commodity.Id,
+        Quantity: route.Units, LiftLimit: action == StationExchange.Buy ? route.Local.Ask.Amount : route.HedgeBid.Amount,
+        DockCompletion: completion);
+    }
+
+    session.Player.Orders.Enqueue(order);
+    session.Continue();
+    if (!completion.Task.Wait(TimeSpan.FromSeconds(4)))
+      return new(true, "Dock order queued");
+    var result = completion.Task.Result;
+    return new(result.Ok, result.Message, result.ErrorCode);
+  }
+
   public static Result Simple(
     CampaignRunner.LiveSession session,
     PlayerOrderKind kind,
@@ -225,6 +270,15 @@ internal static class CaptainActions
 
     var usedAfter = session.Player.Manifest.Used;
     var decisionAfter = session.Agents.CarrierPulse.LastDecision;
+    if (order.Kind == PlayerOrderKind.TravelTo && session.Player.Exchange.Cargo is not null
+        && session.Player.LastAction is { ActionId: AgentActionIds.Travel, Ok: true } sailing)
+    {
+      // The hour loop can replace the agent's decision text with "underway" before
+      // the command thread observes it. The structured travel result is retained.
+      session.Player.IntentStack.MarkDone(order.Kind);
+      return new Result(true, sailing.Message, Advanced: continueSession);
+    }
+
     if (levyPayment)
     {
       // Payment is deliberately a separate dock decision; it does not consume any cargo.

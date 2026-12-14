@@ -216,19 +216,20 @@ internal static class HaulQuote
     return $"Reputation {shown} · {left} paid {word} until Parts";
   }
 
-  public static string LevyClause(PlayerControlState player, string systemId)
+  public static string LevyOutcome(PlayerControlState player, string systemId, int day) =>
+    player.LevyResolvedDay == day && string.Equals(player.LevySystemId, systemId, StringComparison.OrdinalIgnoreCase)
+      ? player.LevyNote : "";
+
+  public static string LevyClause(PlayerControlState player, string systemId, int day)
   {
     if (player.LevySystemId is null
         || !player.LevySystemId.Equals(systemId, StringComparison.OrdinalIgnoreCase))
       return "";
 
-    return player.Levy switch
-    {
-      LevyState.Due => $" Leave today · pay {LevyCash:0}. Wait a day · free. Next Ore contract may move by {BidStep * OpeningCharter.LotSize:0} credits.",
-      LevyState.Paid => $" {player.LevyNote}",
-      LevyState.Cleared => $" {LevyWaitText}",
-      _ => "",
-    };
+    if (player.Levy == LevyState.Due)
+      return $" Leave today · pay {LevyCash:0}. Wait a day · free. Next Ore contract may move by {BidStep * OpeningCharter.LotSize:0} credits.";
+    var outcome = LevyOutcome(player, systemId, day);
+    return outcome.Length > 0 ? $" {outcome}" : "";
   }
 
   public static void Publish(CampaignRunner.LiveSession session)
@@ -254,6 +255,7 @@ internal static class HaulQuote
     {
       player.Levy = LevyState.Cleared;
       player.LevyWait = false;
+      player.LevyResolvedDay = dayNow;
       player.LevyNote = LevyWaitText;
       if (player.LevySystemId is not null && session.Ids.BidShift is null)
       {
@@ -278,7 +280,7 @@ internal static class HaulQuote
       return;
 
     var day = session.Sim.State.Clock.Date.DayIndex;
-    if (day <= slip.DepartDay)
+    if (session.Sim.State.Clock.HourIndex <= slip.DepartHour)
       return;
     if (!session.CurrentSystemId.Equals(slip.DestSystemId, StringComparison.OrdinalIgnoreCase))
       return;
@@ -291,7 +293,7 @@ internal static class HaulQuote
       slip.Receipt = ReceiptText(session, slip, cash);
     }
 
-    player.ArrivalNote = slip.Receipt + LevyClause(player, session.CurrentSystemId);
+    player.ArrivalNote = slip.Receipt + LevyClause(player, session.CurrentSystemId, day);
   }
 
   private static string ReceiptText(CampaignRunner.LiveSession session, VoyageSlip slip, decimal cash)
@@ -346,7 +348,7 @@ internal sealed class VoyageSlip
   public decimal Principal { get; init; }
   public decimal Bunker { get; init; }
   public decimal PremiumPerDay { get; init; }
-  public int DepartDay { get; init; }
+  public long DepartHour { get; init; }
   public string DestName { get; init; } = "";
   public string DestSystemId { get; init; } = "";
   public bool PaydaySeen { get; set; }

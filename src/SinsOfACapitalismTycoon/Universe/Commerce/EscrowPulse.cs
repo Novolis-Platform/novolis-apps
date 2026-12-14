@@ -28,6 +28,7 @@ internal sealed class EscrowBook
   private readonly HashSet<Guid> _seenShipments = [];
   private readonly List<ShipmentDelivered> _unsettled = [];
   private readonly HashSet<Guid> _settled = [];
+  private readonly HashSet<Guid> _spotShipments = [];
   private int _eventScan;
   /// <summary>Staged unit delivery pay (DestBid) for OwnerMaster hauls — firm escrow principal.</summary>
   private readonly Dictionary<string, decimal> _stagedUnitPay = new(StringComparer.OrdinalIgnoreCase);
@@ -43,6 +44,7 @@ internal sealed class EscrowBook
   private readonly List<EscrowNotice> _pendingNotices = [];
 
   public int OpenCount => _open.Count;
+  public void ExcludeSpotShipment(ShipmentId shipment) => _spotShipments.Add(shipment.Value);
   public decimal ReleasedTotal { get; private set; }
   public decimal ClawedTotal { get; private set; }
   public decimal IssuerFeesTotal { get; private set; }
@@ -171,7 +173,7 @@ internal sealed class EscrowBook
 
     foreach (var ev in sim.State.Events.Skip(_eventScan))
     {
-      if (ev is ShipmentDelivered delivered)
+      if (ev is ShipmentDelivered delivered && !_spotShipments.Contains(delivered.ShipmentId))
       {
         _unsettled.Add(delivered);
       }
@@ -304,7 +306,7 @@ internal sealed class EscrowBook
     SimulationDate date,
     MilestoneLog milestones)
   {
-    if (!_seenShipments.Add(ship.Id.Value) || _open.ContainsKey(ship.Id.Value))
+    if (_spotShipments.Contains(ship.Id.Value) || !_seenShipments.Add(ship.Id.Value) || _open.ContainsKey(ship.Id.Value))
     {
       return;
     }

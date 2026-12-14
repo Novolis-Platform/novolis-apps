@@ -55,6 +55,7 @@ internal sealed class CaptainBridgeModel
   public required bool MeshBoardUnlocked { get; init; }
   public required IReadOnlyList<CaptainJobBoard.CharterCandidate> Charters { get; init; }
   public required IReadOnlyList<CaptainJobBoard.MarketLot> MarketLots { get; init; }
+  public StationExchange.Board? Exchange { get; init; }
   public required IReadOnlyList<string> ManifestLines { get; init; }
   public required decimal ManifestUsed { get; init; }
   public required decimal DockStock { get; init; }
@@ -336,7 +337,7 @@ internal sealed class CaptainBridgeModel
 
   private static string DecisionWithLevy(CampaignRunner.LiveSession session, string decision)
   {
-    var note = session.Player.LevyNote;
+    var note = HaulQuote.LevyOutcome(session.Player, session.CurrentSystemId, session.Sim.State.Clock.Date.DayIndex);
     if (string.IsNullOrWhiteSpace(note) || decision.Contains("levy", StringComparison.OrdinalIgnoreCase))
       return decision;
     return $"{decision} {note}";
@@ -398,6 +399,9 @@ internal sealed class CaptainBridgeModel
       MeshBoardUnlocked = session.Player.MeshBoardUnlocked,
       Charters = a.Charters,
       MarketLots = a.Market,
+      Exchange = a.Session.Player is { Enabled: true, Autopilot: false }
+        ? a.Session.Player.Exchange.Project(a.Session, !a.DockedIdle)
+        : null,
       ManifestLines = a.ManifestLines,
       ManifestUsed = session.Player.Manifest.Used,
       DockStock = a.DockStock,

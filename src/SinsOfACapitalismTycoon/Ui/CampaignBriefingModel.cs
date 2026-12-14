@@ -100,7 +100,6 @@ internal sealed class CampaignBriefingModel
 
   private static MapProjection BuildMapProjection(CampaignWorld.Ids ids)
   {
-    var catalog = SinsCatalog.Load();
     var hubDetails = new Dictionary<string, HubDetail>(StringComparer.OrdinalIgnoreCase);
     var points = new List<StarMapPoint>(ids.Bridge.Hubs.Count);
     foreach (var hub in ids.Bridge.Hubs)
@@ -111,15 +110,12 @@ internal sealed class CampaignBriefingModel
         hub.Role.ToString(),
         $"Ag {hub.Profile.Potential.Agriculture:0.##} · Ind {hub.Profile.Potential.Industry:0.##} · Mine {hub.Profile.Potential.Mining:0.##}");
 
-      if (!catalog.TryGet(new SystemId(hub.SystemId), out var star) || star is null)
-        continue;
-
       points.Add(new StarMapPoint
       {
         Id = hub.SystemId,
         Label = $"{hub.Name} ({hub.Role})",
-        X = star.Coords.X,
-        Y = star.Coords.Y,
+        X = hub.Star.Coords.X,
+        Y = hub.Star.Coords.Y,
       });
     }
 

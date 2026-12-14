@@ -60,6 +60,7 @@ public sealed class App : Application
                 Mode = AppMode.Avalonia,
                 Engine = EngineKind.Campaign,
                 Player = true,
+                Seed = 42,
                 // Leave room for the first long Parts hauls and normal Drive maintenance.
                 DaysHours = 180L * 24,
                 Board = JobBoardScope.Dock,

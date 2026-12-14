@@ -78,6 +78,8 @@ internal static class CampaignRunner
         LastTrampMode = lastTramp,
         Drama = drama,
       };
+      if (playerControl && !autopilot)
+        Player.Exchange.Seed(sim, ids);
       Agents = SinsAgents.Create(sim, ids, Milestones, Biographies, playerControl ? Player : null);
       if (lastTramp)
       {

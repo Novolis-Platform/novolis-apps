@@ -126,6 +126,7 @@ internal sealed class CaptainBridgeService : IAgentHost
           AgentActionIds.AcceptCharter => ExecAcceptCharter(command),
           AgentActionIds.MarketBuy or "buy" => ExecMarket(command, buy: true),
           AgentActionIds.MarketSell or "sell" => ExecMarket(command, buy: false),
+          StationExchange.Buy or StationExchange.Sell or StationExchange.Hedge => ExecOwnedCargo(actionId, command),
           AgentActionIds.Depart => ExecDepart(command),
           AgentActionIds.RefuseStandby or "refuse" => MapSimple(
             AgentActionIds.RefuseStandby, PlayerOrderKind.RefuseStandby, "refuse standby"),
@@ -235,6 +236,13 @@ internal sealed class CaptainBridgeService : IAgentHost
     var r = CaptainActions.Simple(
       _session, PlayerOrderKind.DepartManifest, sku: command.Get(AgentCommandKeys.Sku), message: "Depart queued");
     return r.Ok ? Ok(AgentActionIds.Depart, r.Message) : Fail(AgentActionIds.Depart, r.ErrorCode ?? "error", r.Message);
+  }
+
+  private AgentCommandResult ExecOwnedCargo(string action, AgentCommand command)
+  {
+    var result = CaptainActions.TradeCargo(_session, action, command.Get(AgentCommandKeys.Sku),
+      command.Get(AgentCommandKeys.DestSystemId));
+    return result.Ok ? Ok(action, result.Message) : Fail(action, result.ErrorCode ?? "error", result.Message);
   }
 
   private AgentCommandResult ExecStep()
@@ -513,6 +521,8 @@ internal sealed class CaptainBridgeService : IAgentHost
     var levyDecision = PlayerTrampAgent.IsLevyPaymentDecision(_session.Player, bridge.CurrentSystemId);
     var canPayLevy = levyDecision && _session.Sim.State.World.Ledgers.TryGetValue(_session.Ids.Carrier, out var ledger)
                                  && ledger.Cash.Amount >= HaulQuote.LevyCash;
+    var market = bridge.Exchange;
+    var canTrade = bridge.DockedIdle && !bridge.Complete;
     return
     [
       Act(AgentActionIds.Travel, "Travel", canTravel,
@@ -530,6 +540,11 @@ internal sealed class CaptainBridgeService : IAgentHost
         "No ASK lots"),
       Act(AgentActionIds.MarketSell, "Market sell", bridge.DockedIdle && bridge.MarketLots.Any(m => !m.IsAsk),
         "No BID lots"),
+      Act(StationExchange.Buy, "Buy cargo", canTrade && market is { Cargo: null }
+        && market.Routes.Any(route => route.CanBuy), "No affordable lot"),
+      Act(StationExchange.Sell, "Sell cargo", canTrade && market?.Sale is not null, "No funded bid here"),
+      Act(StationExchange.Hedge, "Lock a fixed buyer", canTrade && market?.Cargo is { HedgeDestination: null }
+        && market.Routes.Any(route => route.CanBuy), "Load an uncommitted lot first"),
       Act(AgentActionIds.Depart, levyDecision ? $"Leave today · pay {HaulQuote.LevyCash:0}" : "Depart",
         bridge.DockedIdle && (levyDecision ? canPayLevy : bridge.ManifestLines.Count > 0 && bridge.ManifestAtCurrentDock),
         levyDecision ? "Not enough cash for the levy" : bridge.ManifestLines.Count == 0
@@ -585,6 +600,11 @@ internal sealed class CaptainBridgeService : IAgentHost
       AgentActionIds.AcceptCharter => ("Accept a charter", "Takes the selected charter.", "at-most-once", index),
       AgentActionIds.MarketBuy => ("Buy a market lot", "Buys the selected ask.", "at-most-once", index),
       AgentActionIds.MarketSell => ("Sell a market lot", "Sells into the selected bid.", "at-most-once", index),
+      StationExchange.Buy => ("Buy the quoted lot", "Pays for the whole lot; no departure.", "at-most-once",
+        AgentActionSchema.Object(["sku", "destSystemId"], ("sku", "string"), ("destSystemId", "string"))),
+      StationExchange.Sell => ("Sell owned cargo", "Settles the current dock bid into cash.", "at-most-once", null),
+      StationExchange.Hedge => ("Lock a buyer for owned cargo", "Commits the lot at a fixed price.", "at-most-once",
+        AgentActionSchema.Object(["destSystemId"], ("destSystemId", "string"))),
       AgentActionIds.Depart => ("Depart", "Leaves dock with the current manifest.", "at-most-once", null),
       AgentActionIds.Save => ("Save a checkpoint", "Writes a campaign checkpoint.", "repeatable",
         AgentActionSchema.Object(null, ("label", "string"))),

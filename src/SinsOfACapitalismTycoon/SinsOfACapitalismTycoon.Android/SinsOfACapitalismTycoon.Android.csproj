@@ -11,8 +11,9 @@
     <RootNamespace>SinsOfACapitalismTycoon.Android</RootNamespace>
     <AssemblyName>SinsOfACapitalismTycoon.Android</AssemblyName>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <AndroidFastDeployment Condition="'$(Configuration)' == 'Release'">false</AndroidFastDeployment>
-    <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Release'">true</EmbedAssembliesIntoApk>
+    <RuntimeIdentifiers Condition="'$(Configuration)' == 'Debug' and '$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
+    <AndroidFastDeployment>false</AndroidFastDeployment>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
   </PropertyGroup>
 
   <ItemGroup>

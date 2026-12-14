@@ -45,12 +45,7 @@ internal static class OpeningCharter
       var est = HaulCostEstimator.Estimate(
         itinerary, world.Corridors, ids.Hull,
         world.Policy.WageRatePerHour, world.TransportFuelUnitCost, profile);
-      long hours = 0;
-      foreach (var leg in itinerary.CorridorIds)
-      {
-        if (world.Corridors.TryGetValue(leg, out var corridor))
-          hours += TransitProfiles.EffectiveHours(corridor, profile);
-      }
+      var hours = CalypsoRouteTiming.Describe(itinerary, world, ids.Bridge, profile).ScheduledHours;
 
       if (hours <= 0 || est.TotalVariableCost.Amount <= 0m)
         continue;
@@ -71,9 +66,15 @@ internal static class OpeningCharter
         : string.Compare(a.Site.Hub.SystemId, b.Site.Hub.SystemId, StringComparison.Ordinal);
     });
 
-    var near = ranked[0];
-    var far = ranked
-      .Where(r => r.Hours >= near.Hours + 24 && r.Hours <= 16L * 24)
+    var familiar = originSystemId == "sol" ? "proxima-centauri"
+      : originSystemId == "proxima-centauri" ? "alpha-centauri" : null;
+    var near = ranked.FirstOrDefault(r => r.Site.Hub.SystemId == familiar);
+    if (near.Site is null)
+      near = ranked[0];
+    var far = originSystemId == "sol" ? ranked.FirstOrDefault(r => r.Site.Hub.SystemId == "wolf-359") : default;
+    if (far.Site is null)
+      far = ranked
+      .Where(r => r.Hours > near.Hours && r.Hours <= 16L * 24)
       .OrderByDescending(r => r.Haul)
       .FirstOrDefault();
 
@@ -92,15 +93,18 @@ internal static class OpeningCharter
     var farMargin = FarMargin;
     if (far.Site is not null)
     {
-      farMargin = Math.Max(FarMargin, nearMargin - 19m);
       var nearPay = Pay(liftUnit, near.Haul, nearMargin);
+      // One bid-price tick is enough to keep the longer job's gross higher.
+      var payoutFloor = Math.Max(FarMargin, nearPay + LotSize * 0.01m - liftUnit * LotSize - far.Haul);
+      farMargin = Math.Max(payoutFloor, nearMargin - 19m);
       var farPay = Pay(liftUnit, far.Haul, farMargin);
       var guard = 0;
       while (guard++ < 12
              && farPay > nearPay
+             && farMargin > payoutFloor
              && QuoteNet(farPay, liftUnit, far, premium) >= QuoteNet(nearPay, liftUnit, near, premium))
       {
-        farMargin = Math.Max(FarMargin, farMargin - 5m);
+        farMargin = Math.Max(payoutFloor, farMargin - 5m);
         farPay = Pay(liftUnit, far.Haul, farMargin);
       }
     }

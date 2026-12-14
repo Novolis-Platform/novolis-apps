@@ -416,7 +416,8 @@ internal static class SpectreHeadlessReport
   private static void WriteCurtain(IAnsiConsole console, ReportContext ctx)
   {
     console.MarkupLine(
-      $"[grey]Cruise:[/] {AstroEconomyBridge.CruiseDaysPerLy:0.##} d/ly  [grey]Milestones:[/] {ctx.Result.Milestones.Entries.Count}  [grey]Life:[/] {ctx.LifeHits}");
+      $"[grey]Calypso design cruise:[/] {Novolis.Apps.Shared.CalypsoFtlClock.HoursPerLightYear:0.##} h/ly"
+      + $"  [grey]Milestones:[/] {ctx.Result.Milestones.Entries.Count}  [grey]Life:[/] {ctx.LifeHits}");
     console.Write(new Rule("Curtain").RuleStyle("orange1"));
     console.MarkupLine(Markup.Escape(
       VoxBank.Format(VoxBank.SessionCurtain(ctx.Result.Milestones.Entries.Count, ctx.LifeHits))));
