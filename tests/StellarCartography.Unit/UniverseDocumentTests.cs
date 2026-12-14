@@ -47,4 +47,26 @@ public sealed class UniverseDocumentTests
         await Assert.That(star.Kind).IsEqualTo(CartographyStarKind.Relay);
         await Assert.That(star.Z).IsEqualTo(3);
     }
+
+    [Test]
+    public async Task A_named_route_round_trips_with_its_path()
+    {
+        var document = UniverseDocument.Empty();
+        document.Routes.Add(new UniverseRoute
+        {
+            Name = "Calypso run",
+            FromId = "19799",
+            ToId = "15471",
+            MaximumHopLy = 10,
+            PointIds = ["19799", "15471"],
+            DistanceLy = 8.5,
+        });
+
+        var loaded = UniverseDocument.FromJson(document.ToJson());
+
+        await Assert.That(loaded.Routes.Count).IsEqualTo(1);
+        await Assert.That(loaded.Routes[0].Name).IsEqualTo("Calypso run");
+        await Assert.That(loaded.Routes[0].PointIds).Contains("15471");
+        await Assert.That(loaded.Routes[0].DistanceLy).IsEqualTo(8.5);
+    }
 }

@@ -15,6 +15,8 @@ public sealed class UniverseDocument
 
     public List<UniversePlace> Places { get; set; } = [];
 
+    public List<UniverseRoute> Routes { get; set; } = [];
+
     public static UniverseDocument Empty() => new();
 
     public UniversePlace? Find(string id) =>
@@ -37,6 +39,7 @@ public sealed class UniverseDocument
         var document = JsonSerializer.Deserialize<UniverseDocument>(json, JsonOptions)
             ?? throw new InvalidOperationException("The universe file was empty.");
         document.Places ??= [];
+        document.Routes ??= [];
         if (string.IsNullOrWhiteSpace(document.Catalog))
             document.Catalog = "150pc";
         return document;

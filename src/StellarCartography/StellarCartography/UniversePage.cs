@@ -49,8 +49,29 @@ public sealed class UniversePage : UserControl
         Orientation = Orientation.Horizontal,
         Spacing = 6,
     };
+    readonly Expander _mobileMapControls = new()
+    {
+        Header = "Map controls",
+        IsExpanded = false,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+    readonly WrapPanel _mobileMapButtons = new() { Orientation = Orientation.Horizontal };
     readonly ComboBox _mobileViewPicker = new() { MinWidth = 180 };
     readonly CheckBox _multiSelect = new() { Content = "Multi-select" };
+    readonly Expander _routesExpander = new() { IsExpanded = false };
+    readonly TextBox _routeName = new() { PlaceholderText = "Route name" };
+    readonly ComboBox _routeFrom = new() { IsTextSearchEnabled = true, MaxDropDownHeight = 360 };
+    readonly ComboBox _routeTo = new() { IsTextSearchEnabled = true, MaxDropDownHeight = 360 };
+    readonly NumericUpDown _maximumRouteHop = new()
+    {
+        Minimum = 1,
+        Maximum = 100,
+        Increment = 1,
+        Value = 10,
+        FormatString = "0.0",
+    };
+    readonly TextBlock _routeReadout = new() { TextWrapping = TextWrapping.Wrap };
+    readonly StackPanel _savedRoutes = new() { Spacing = 2 };
     readonly TextBlock _hint;
     readonly Border _mapHost;
     readonly Border _editor;
@@ -63,6 +84,10 @@ public sealed class UniversePage : UserControl
     readonly Button _localButton;
     readonly Button _corewardButton;
     readonly Button _spinwardButton;
+    Button? _turnLeftButton;
+    Button? _turnRightButton;
+    Button? _tiltUpButton;
+    Button? _tiltDownButton;
     UniverseDocument _document;
     CartographyProject _project;
     string? _selectedId;
@@ -78,6 +103,15 @@ public sealed class UniversePage : UserControl
     bool _wide;
     bool _offeredWideCatalog;
     bool _updatingViewPicker;
+    RoutePointOption[] _routeOptions = [];
+    CartographyRouteResult? _plannedRoute;
+    readonly Dictionary<int, Point> _mapTouches = [];
+    double _pinchStartScale;
+    double _pinchStartDistance;
+    double _pinchAnchorX;
+    double _pinchAnchorY;
+    bool _touchPinching;
+    bool _touchMoved;
 
     public UniversePage(UniverseStore store, GitHubUniverseSync sync)
     {
@@ -92,7 +126,7 @@ public sealed class UniversePage : UserControl
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
         };
-        _hint = Muted("Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star.");
+        _hint = Muted("Drag the map to explore. Pinch to zoom; tap a star to select it.");
         foreach (var view in new[]
         {
             "3D",
@@ -116,6 +150,7 @@ public sealed class UniversePage : UserControl
             _catalog.Items.Add(volume);
         _catalog.SelectedItem = _document.Catalog;
         _catalog.SelectionChanged += (_, _) => ChangeCatalog();
+        UpdateRouteOptions();
         _perspectiveButton = ViewButton("3D", () => SetView(UniverseViewKind.Perspective));
         _isometricButton = ViewButton("Isometric", () => SetView(UniverseViewKind.Isometric));
         _galacticButton = ViewButton("Galactic plane", () => SetView(UniverseViewKind.GalacticPlane));
@@ -150,6 +185,7 @@ public sealed class UniversePage : UserControl
         SizeChanged += (_, e) => OnSizeChanged(e.NewSize.Width);
         RefreshMap(fit: true);
         RefreshDecided();
+        RefreshSavedRoutes();
     }
 
     Control Build()
@@ -249,9 +285,35 @@ public sealed class UniversePage : UserControl
         _mobileViewRow.Children.Add(Label("View"));
         _mobileViewRow.Children.Add(_mobileViewPicker);
         bar.Children.Add(_mobileViewRow);
+        bar.Children.Add(MapControls());
         bar.Children.Add(_hint);
         bar.Children.Add(_status);
         return bar;
+    }
+
+    Control MapControls()
+    {
+        _mobileMapButtons.Children.Add(TouchAction("Zoom −", _ => ZoomMap(1 / 1.25)));
+        _mobileMapButtons.Children.Add(TouchAction("Zoom +", _ => ZoomMap(1.25)));
+        _mobileMapButtons.Children.Add(TouchAction("Fit", _ => FitMap()));
+        _turnLeftButton = TouchAction("Turn ◀", _ => TurnMap(-0.25));
+        _turnRightButton = TouchAction("Turn ▶", _ => TurnMap(0.25));
+        _tiltUpButton = TouchAction("Tilt ▲", _ => TiltMap(0.18));
+        _tiltDownButton = TouchAction("Tilt ▼", _ => TiltMap(-0.18));
+        _mobileMapButtons.Children.Add(_turnLeftButton);
+        _mobileMapButtons.Children.Add(_turnRightButton);
+        _mobileMapButtons.Children.Add(_tiltUpButton);
+        _mobileMapButtons.Children.Add(_tiltDownButton);
+        _mobileMapControls.Content = _mobileMapButtons;
+        return _mobileMapControls;
+    }
+
+    static Button TouchAction(string label, Action<KeyModifiers> click)
+    {
+        var button = Action(label, click);
+        button.MinHeight = 44;
+        button.MinWidth = 82;
+        return button;
     }
 
     void AddDesktopAction(WrapPanel row, Control action)
@@ -267,10 +329,28 @@ public sealed class UniversePage : UserControl
         _desktopViews.IsVisible = wide;
         _mobileActions.IsVisible = !wide;
         _mobileViewRow.IsVisible = !wide;
+        _mobileMapControls.IsVisible = !wide;
         _insets.IsVisible = wide;
         _hint.Text = wide
             ? "Right-drag turns the view. 3D also tilts, and nearer stars grow. Ctrl+click adds a star."
-            : "Drag the map to explore. Tap a star to select it; use View to change projection.";
+            : "Drag the map to explore. Pinch to zoom; use the map controls for a precise view.";
+        UpdateMapControls();
+    }
+
+    void UpdateMapControls()
+    {
+        if (_turnLeftButton is null
+            || _turnRightButton is null
+            || _tiltUpButton is null
+            || _tiltDownButton is null)
+            return;
+
+        var spatial = Spatial;
+        _turnLeftButton.IsVisible = spatial;
+        _turnRightButton.IsVisible = spatial;
+        var perspective = _view == UniverseViewKind.Perspective;
+        _tiltUpButton.IsVisible = perspective;
+        _tiltDownButton.IsVisible = perspective;
     }
 
     StackPanel Form()
@@ -293,9 +373,42 @@ public sealed class UniversePage : UserControl
         form.Children.Add(_kind);
         form.Children.Add(_note);
         form.Children.Add(Action("Remember this", _ => Remember()));
+        form.Children.Add(RoutesForm());
         form.Children.Add(Label("Decided"));
         form.Children.Add(_decided);
         return form;
+    }
+
+    Control RoutesForm()
+    {
+        var body = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(12, 0, 12, 8),
+        };
+        body.Children.Add(Muted("Plan a shortest path between two stars. Select two stars with Multi-select to seed the endpoints."));
+        body.Children.Add(Label("Route name (optional)"));
+        body.Children.Add(_routeName);
+        body.Children.Add(Label("From"));
+        body.Children.Add(_routeFrom);
+        body.Children.Add(Label("To"));
+        body.Children.Add(_routeTo);
+        body.Children.Add(Label("Maximum hop (ly)"));
+        body.Children.Add(_maximumRouteHop);
+        var routeButtons = new WrapPanel { Orientation = Orientation.Horizontal };
+        routeButtons.Children.Add(Action("Plan route", _ => PlanRoute()));
+        routeButtons.Children.Add(Action("Save route", _ => SaveRoute()));
+        routeButtons.Children.Add(Action("Clear", _ => ClearRoute()));
+        body.Children.Add(routeButtons);
+        _routeReadout.Foreground = GraphicalProfile.TextBrush;
+        _routeReadout.FontSize = 12;
+        _routeReadout.Text = "No route selected.";
+        body.Children.Add(_routeReadout);
+        body.Children.Add(Label("Saved routes"));
+        body.Children.Add(_savedRoutes);
+        _routesExpander.Content = body;
+        UpdateRoutesHeader();
+        return _routesExpander;
     }
 
     void Search()
@@ -447,6 +560,170 @@ public sealed class UniversePage : UserControl
             ? parsed
             : CartographyStarKind.Star;
 
+    void UpdateRouteOptions()
+    {
+        var oldFrom = SelectedRouteId(_routeFrom);
+        var oldTo = SelectedRouteId(_routeTo);
+        _routeOptions = _project.Stars
+            .Select(star => new RoutePointOption(star.Id, star.Name))
+            .ToArray();
+        _routeFrom.ItemsSource = _routeOptions;
+        _routeTo.ItemsSource = _routeOptions;
+        _routeFrom.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == oldFrom)
+            ?? _routeOptions.FirstOrDefault();
+        _routeTo.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == oldTo)
+            ?? _routeOptions.Skip(1).FirstOrDefault()
+            ?? _routeOptions.FirstOrDefault();
+    }
+
+    string? SelectedRouteId(ComboBox box) => (box.SelectedItem as RoutePointOption)?.Id;
+
+    void UseSelectedRouteEndpoints()
+    {
+        if (_selectedIds.Count < 2)
+            return;
+
+        var selected = _project.Stars
+            .Where(star => _selectedIds.Contains(star.Id))
+            .Take(2)
+            .ToArray();
+        if (selected.Length < 2)
+            return;
+
+        _routeFrom.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == selected[0].Id);
+        _routeTo.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == selected[1].Id);
+    }
+
+    double MaximumRouteHop() => Math.Clamp((double)(_maximumRouteHop.Value ?? 10), 1, 100);
+
+    void PlanRoute()
+    {
+        UseSelectedRouteEndpoints();
+        var from = SelectedRouteId(_routeFrom);
+        var to = SelectedRouteId(_routeTo);
+        if (from is null || to is null)
+        {
+            _plannedRoute = null;
+            _routeReadout.Text = "Choose both route endpoints.";
+            RefreshMap(fit: false);
+            return;
+        }
+
+        var result = CartographyRoutePlanner.FindRoute(_project, from, to, MaximumRouteHop());
+        if (result is null)
+        {
+            _plannedRoute = null;
+            _routeReadout.Text = "No path exists within the current maximum-hop limit.";
+            RefreshMap(fit: false);
+            return;
+        }
+
+        _plannedRoute = result;
+        _routeReadout.Text = FormatRoute(result);
+        RefreshMap(fit: false);
+    }
+
+    void SaveRoute()
+    {
+        PlanRoute();
+        if (_plannedRoute is not { } result)
+            return;
+
+        var from = SelectedRouteId(_routeFrom);
+        var to = SelectedRouteId(_routeTo);
+        if (from is null || to is null)
+            return;
+
+        var name = (_routeName.Text ?? "").Trim();
+        if (name.Length == 0)
+            name = PointName(from) + " → " + PointName(to);
+        _routeName.Text = name;
+        var route = _document.Routes.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (route is null)
+        {
+            route = new UniverseRoute { Name = name };
+            _document.Routes.Add(route);
+        }
+
+        route.FromId = from;
+        route.ToId = to;
+        route.MaximumHopLy = MaximumRouteHop();
+        route.PointIds = result.Points.Select(point => point.Id).ToList();
+        route.DistanceLy = result.DistanceLy;
+        route.UpdatedUtc = DateTime.UtcNow;
+        _document.UpdatedUtc = route.UpdatedUtc;
+        _store.Save(_document);
+        RefreshSavedRoutes();
+        _routesExpander.IsExpanded = true;
+        SetStatus("Saved route " + name + ". " + StatusLine());
+    }
+
+    void ShowRoute(UniverseRoute route)
+    {
+        _routesExpander.IsExpanded = true;
+        _routeName.Text = route.Name;
+        _routeFrom.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == route.FromId);
+        _routeTo.SelectedItem = _routeOptions.FirstOrDefault(option => option.Id == route.ToId);
+        _maximumRouteHop.Value = (decimal)Math.Clamp(route.MaximumHopLy, 1, 100);
+        PlanRoute();
+        if (_plannedRoute is not null)
+            SetStatus("Showing route " + route.Name + ".");
+    }
+
+    void ClearRoute()
+    {
+        _plannedRoute = null;
+        _routeReadout.Text = "No route selected.";
+        _map.SetRoute(null);
+        SetStatus("Route cleared.");
+    }
+
+    void RefreshSavedRoutes()
+    {
+        _savedRoutes.Children.Clear();
+        if (_document.Routes.Count == 0)
+        {
+            _savedRoutes.Children.Add(Muted("No saved routes yet."));
+            UpdateRoutesHeader();
+            return;
+        }
+
+        foreach (var route in _document.Routes.OrderBy(route => route.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var saved = route;
+            var hops = Math.Max(0, route.PointIds.Count - 1);
+            var label = route.Name
+                + " · "
+                + PointName(route.FromId)
+                + " → "
+                + PointName(route.ToId)
+                + " · "
+                + hops.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " hops";
+            _savedRoutes.Children.Add(Action(label, _ => ShowRoute(saved)));
+        }
+
+        UpdateRoutesHeader();
+    }
+
+    void UpdateRoutesHeader() => _routesExpander.Header = _document.Routes.Count == 0
+        ? "Routes"
+        : "Routes (" + _document.Routes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+
+    string PointName(string id) => _project.Stars.FirstOrDefault(star =>
+        string.Equals(star.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id;
+
+    string FormatRoute(CartographyRouteResult result) =>
+        string.Join(" → ", result.Points.Select(point => point.Name))
+        + "\n"
+        + result.Edges.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + " hops · "
+        + result.DistanceLy.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+        + " ly total · max hop "
+        + MaximumRouteHop().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+        + " ly";
+
     void ImportBooks()
     {
         var result = UniverseBookImport.Import(_document, _project, _store.Settings.RepositoryRoot);
@@ -458,6 +735,7 @@ public sealed class UniversePage : UserControl
 
         foreach (var place in _document.Places)
             UniverseChart.Apply(_project, place);
+        UpdateRouteOptions();
         Save();
         RefreshDecided();
         RefreshMap(fit: true);
@@ -493,6 +771,35 @@ public sealed class UniversePage : UserControl
         RefreshMap(fit: true);
     }
 
+    void ZoomMap(double factor)
+    {
+        _map.ZoomBy(factor);
+        SetStatus("Zoom " + _map.Scale.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ". " + StatusLine());
+    }
+
+    void FitMap()
+    {
+        _map.FitToPoints();
+        SyncOverview();
+        SetStatus("Map fitted. " + StatusLine());
+    }
+
+    void TurnMap(double amount)
+    {
+        if (!Spatial)
+            return;
+        _yaw += amount;
+        RefreshMap(fit: false);
+    }
+
+    void TiltMap(double amount)
+    {
+        if (_view != UniverseViewKind.Perspective)
+            return;
+        _pitch = ClampPitch(_pitch + amount);
+        RefreshMap(fit: false);
+    }
+
     void MarkViews()
     {
         Mark(_perspectiveButton, _view == UniverseViewKind.Perspective);
@@ -504,6 +811,7 @@ public sealed class UniversePage : UserControl
         _updatingViewPicker = true;
         _mobileViewPicker.SelectedIndex = (int)_view;
         _updatingViewPicker = false;
+        UpdateMapControls();
     }
 
     static void Mark(Button button, bool active) =>
@@ -513,6 +821,12 @@ public sealed class UniversePage : UserControl
 
     void OnMapPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (IsTouch(e))
+        {
+            OnTouchPressed(e);
+            return;
+        }
+
         var point = e.GetCurrentPoint(_map);
         if (point.Properties.IsRightButtonPressed && Spatial)
         {
@@ -531,6 +845,12 @@ public sealed class UniversePage : UserControl
 
     void OnMapMoved(object? sender, PointerEventArgs e)
     {
+        if (IsTouch(e))
+        {
+            OnTouchMoved(e);
+            return;
+        }
+
         if (!_draggingOrbit)
             return;
         var point = e.GetPosition(_map);
@@ -544,12 +864,139 @@ public sealed class UniversePage : UserControl
 
     void OnMapReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (IsTouch(e))
+        {
+            OnTouchReleased(e);
+            return;
+        }
+
         if (!_draggingOrbit)
             return;
         _draggingOrbit = false;
         e.Pointer.Capture(null);
         e.Handled = true;
     }
+
+    static bool IsTouch(PointerEventArgs e) =>
+        e.Pointer.Type is PointerType.Touch or PointerType.Pen;
+
+    void OnTouchPressed(PointerPressedEventArgs e)
+    {
+        var point = e.GetPosition(_map);
+        _mapTouches[e.Pointer.Id] = point;
+        if (_mapTouches.Count >= 2)
+        {
+            e.PreventGestureRecognition();
+            e.Pointer.Capture(_map);
+            BeginTouchPinch();
+            e.Handled = true;
+        }
+    }
+
+    void OnTouchMoved(PointerEventArgs e)
+    {
+        if (!_mapTouches.TryGetValue(e.Pointer.Id, out var previous))
+            return;
+
+        var current = e.GetPosition(_map);
+        _mapTouches[e.Pointer.Id] = current;
+        if (_mapTouches.Count >= 2)
+        {
+            if (!_touchPinching)
+                BeginTouchPinch();
+            ApplyTouchPinch();
+            _touchMoved = true;
+            e.Handled = true;
+            return;
+        }
+
+        var delta = current - previous;
+        if (!_touchMoved && (delta.X * delta.X) + (delta.Y * delta.Y) < 9)
+            return;
+
+        _touchMoved = true;
+        var scale = Math.Max(_map.Scale, 0.5);
+        _map.SetCamera(
+            _map.WorldCenterX - (delta.X / scale),
+            _map.WorldCenterY + (delta.Y / scale),
+            _map.Scale);
+        e.Handled = true;
+    }
+
+    void OnTouchReleased(PointerReleasedEventArgs e)
+    {
+        if (!_mapTouches.Remove(e.Pointer.Id))
+            return;
+
+        e.Pointer.Capture(null);
+        if (_mapTouches.Count >= 2)
+            return;
+
+        if (_touchPinching)
+            _touchPinching = false;
+        if (_mapTouches.Count == 0)
+            _touchMoved = false;
+    }
+
+    void BeginTouchPinch()
+    {
+        if (!TryGetTouchPair(out var first, out var second))
+            return;
+
+        _touchPinching = true;
+        _touchMoved = true;
+        var midpoint = Midpoint(first, second);
+        _pinchStartDistance = Math.Max(1, Distance(first, second));
+        _pinchStartScale = _map.Scale;
+        var width = Math.Max(1, _map.Bounds.Width);
+        var height = Math.Max(1, _map.Bounds.Height);
+        _pinchAnchorX = _map.WorldCenterX + ((midpoint.X - (width / 2)) / _pinchStartScale);
+        _pinchAnchorY = _map.WorldCenterY - ((midpoint.Y - (height / 2)) / _pinchStartScale);
+    }
+
+    void ApplyTouchPinch()
+    {
+        if (!_touchPinching || !TryGetTouchPair(out var first, out var second))
+            return;
+
+        var midpoint = Midpoint(first, second);
+        var scale = Math.Clamp(
+            _pinchStartScale * (Distance(first, second) / _pinchStartDistance),
+            0.5,
+            200);
+        var width = Math.Max(1, _map.Bounds.Width);
+        var height = Math.Max(1, _map.Bounds.Height);
+        var centerX = _pinchAnchorX - ((midpoint.X - (width / 2)) / scale);
+        var centerY = _pinchAnchorY + ((midpoint.Y - (height / 2)) / scale);
+        _map.SetCamera(centerX, centerY, scale);
+    }
+
+    bool TryGetTouchPair(out Point first, out Point second)
+    {
+        first = default;
+        second = default;
+        if (_mapTouches.Count < 2)
+            return false;
+
+        using var enumerator = _mapTouches.Values.GetEnumerator();
+        if (!enumerator.MoveNext())
+            return false;
+        first = enumerator.Current;
+        if (!enumerator.MoveNext())
+            return false;
+        second = enumerator.Current;
+        return true;
+    }
+
+    static double Distance(Point first, Point second)
+    {
+        var dx = first.X - second.X;
+        var dy = first.Y - second.Y;
+        return Math.Sqrt((dx * dx) + (dy * dy));
+    }
+
+    static Point Midpoint(Point first, Point second) =>
+        new((first.X + second.X) / 2, (first.Y + second.Y) / 2);
 
     void Save()
     {
@@ -572,7 +1019,11 @@ public sealed class UniversePage : UserControl
             _project = UniverseChart.Open(_document);
             _catalog.SelectedItem = _document.Catalog;
             _store.Save(_document);
+            _plannedRoute = null;
+            _routeReadout.Text = "No route selected.";
+            UpdateRouteOptions();
             RefreshDecided();
+            RefreshSavedRoutes();
             RefreshMap(fit: true);
             SetStatus("Pulled " + _document.Places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " places. " + StatusLine());
         }, null);
@@ -596,6 +1047,9 @@ public sealed class UniversePage : UserControl
         _document.UpdatedUtc = DateTime.UtcNow;
         _project = UniverseChart.Open(_document);
         _selectedId = null;
+        _plannedRoute = null;
+        _routeReadout.Text = "No route selected.";
+        UpdateRouteOptions();
         RefreshMap(fit: true);
         SetStatus("Catalog is " + catalog + ". Save or push when the decisions should travel.");
     }
@@ -623,6 +1077,7 @@ public sealed class UniversePage : UserControl
         if (anchor is null)
         {
             _map.SetMap([]);
+            _map.SetRoute(null);
             return;
         }
 
@@ -634,6 +1089,7 @@ public sealed class UniversePage : UserControl
             points.Add(PointFor(star, anchor, labels));
 
         _map.SetMap(points);
+        _map.SetRoute(_plannedRoute is { } route ? ToMapEdges(route.Edges) : null);
         _map.SetShipMarker(0, 0, visible: false);
         if (fit && points.Count > 0)
             _map.FitToPoints();
@@ -658,6 +1114,16 @@ public sealed class UniversePage : UserControl
 
         return selected;
     }
+
+    static IReadOnlyList<StarMapEdge> ToMapEdges(IReadOnlyList<CartographyRouteEdge> edges) =>
+        edges.Select(edge => new StarMapEdge
+        {
+            Id = edge.Id,
+            FromId = edge.FromId,
+            ToId = edge.ToId,
+            BandTag = edge.BandTag,
+            Width = 3,
+        }).ToArray();
 
     double FieldSpan(CartographyStar anchor)
     {
@@ -800,6 +1266,8 @@ public sealed class UniversePage : UserControl
             : mirror;
         return _document.Places.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + " places · "
+            + _document.Routes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " routes · "
             + when
             + " · "
             + where;
