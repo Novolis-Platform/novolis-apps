@@ -123,7 +123,7 @@ internal static class IndexCatalog
     {
         var rows = new List<StudioIndexRow>();
         var catalog = ReferencePointerCatalog.Load(ReferencePointerCatalog.ContainersFor(book));
-        foreach (var group in GroupPlaces(chapters, catalog, ReferencePointerKind.Location, static meta => ReferencePointerCatalog.PlacePointers(meta.Location)))
+        foreach (var group in GroupPlaces(chapters, catalog, ReferencePointerKind.Location, static meta => ReferencePointerCatalog.LocationPointers(meta.Location)))
             rows.Add(new StudioIndexRow(group.Label, ChapterSpan(group.Chapters), null, group.PagePath));
 
         foreach (var group in GroupPlaces(

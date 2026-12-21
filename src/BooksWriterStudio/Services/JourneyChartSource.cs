@@ -39,20 +39,15 @@ internal static class JourneyChartSource
     static List<ChartPin> Places(ReferencePointerCatalog catalog, ManuscriptChapterMetadata meta, string chapter)
     {
         var pins = new List<ChartPin>();
-        foreach (var token in ReferencePointerCatalog.PlacePointers(meta.Location))
+        foreach (var token in ReferencePointerCatalog.LocationPointers(meta.Location))
         {
             if (!catalog.TryGetPage(ReferencePointerKind.Location, token, out var page) || page is null)
             {
-                pins.Add(new ChartPin(null, token, chapter));
+                pins.Add(new ChartPin(StarId(catalog, meta.System), token, chapter));
                 continue;
             }
 
-            string? star = null;
-            if (!string.IsNullOrWhiteSpace(page.SystemSlug)
-                && catalog.TryGetPage(ReferencePointerKind.System, page.SystemSlug, out var system)
-                && system is not null
-                && !string.IsNullOrWhiteSpace(system.StarId))
-                star = system.StarId.Trim();
+            var star = StarId(catalog, page.SystemSlug) ?? StarId(catalog, meta.System);
             pins.Add(new ChartPin(star, page.Name, chapter));
         }
 
@@ -77,6 +72,16 @@ internal static class JourneyChartSource
         foreach (var token in tokens)
             stops.Add(Anchor(catalog, token));
         return stops;
+    }
+
+    static string? StarId(ReferencePointerCatalog catalog, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)
+            || !catalog.TryGetPage(ReferencePointerKind.System, token, out var system)
+            || system is null
+            || string.IsNullOrWhiteSpace(system.StarId))
+            return null;
+        return system.StarId.Trim();
     }
 
     static ChartAnchor Anchor(ReferencePointerCatalog catalog, string token)

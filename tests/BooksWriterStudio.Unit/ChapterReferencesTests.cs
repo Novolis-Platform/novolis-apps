@@ -6,7 +6,7 @@ namespace BooksWriterStudio.Unit;
 public sealed class ChapterReferencesTests
 {
     [Test]
-    public async Task Places_and_chapter_hits_open_calypso_rooms_under_ships()
+    public async Task Places_and_chapter_hits_open_the_calypso_ship()
     {
         var root = Directory.CreateTempSubdirectory("writer-ship-rooms-");
         try
@@ -18,7 +18,7 @@ public sealed class ChapterReferencesTests
                 chapter,
                 """
                 ---
-                location: "Calypso, bridge"
+                location: "Calypso, Bridge, Pilots Console"
                 ---
 
                 # After the Breach
@@ -29,13 +29,13 @@ public sealed class ChapterReferencesTests
             ChapterReferences.Invalidate();
 
             var hits = ChapterReferences.Hits(session, ManuscriptMetadata.Read(File.ReadAllText(chapter)).Meta, infoBox: null);
-            var bridge = hits.Single(hit => hit.Title == "Bridge");
-            await Assert.That(bridge.Excerpt).IsEqualTo("");
-            await Assert.That(bridge.FilePath.Replace('\\', '/')).Contains("ships/calypso/rooms/bridge.md");
+            var ship = hits.Single(hit => hit.Title == "Calypso");
+            await Assert.That(ship.Excerpt).IsEqualTo("");
+            await Assert.That(ship.FilePath.Replace('\\', '/')).Contains("ships/calypso/ship-calypso.md");
 
             var rows = IndexCatalog.Build(book, IndexLens.Places);
-            var place = rows.Single(row => row.Title == "Bridge");
-            await Assert.That(place.PagePath!.Replace('\\', '/')).Contains("ships/calypso/rooms/bridge.md");
+            var place = rows.Single(row => row.Title == "Calypso");
+            await Assert.That(place.PagePath!.Replace('\\', '/')).Contains("ships/calypso/ship-calypso.md");
         }
         finally
         {
@@ -98,7 +98,7 @@ public sealed class ChapterReferencesTests
     }
 
     [Test]
-    public async Task Live_calypso_chapter_opens_the_bridge_room_when_the_book_is_present()
+    public async Task Live_calypso_chapter_opens_the_ship_when_the_book_is_present()
     {
         const string repo = @"D:\repos\books";
         if (!Directory.Exists(repo) || !ManuscriptWorkspace.TryOpen(repo, out var workspace) || workspace is null)
@@ -122,9 +122,9 @@ public sealed class ChapterReferencesTests
         {
             var read = ManuscriptMetadata.Read(File.ReadAllText(chapter.FilePath));
             var hits = ChapterReferences.Hits(session, read.Meta, read.InfoBox);
-            var bridge = hits.Single(hit => hit.Title == "Bridge");
-            await Assert.That(bridge.Excerpt).IsEqualTo("");
-            await Assert.That(bridge.FilePath.Replace('\\', '/')).Contains("ships/calypso/rooms/bridge.md");
+            var ship = hits.Single(hit => hit.Title == "Calypso");
+            await Assert.That(ship.Excerpt).IsEqualTo("");
+            await Assert.That(ship.FilePath.Replace('\\', '/')).Contains("ships/calypso/ship-calypso.md");
 
             var files = series.References.Concat(book.References).SelectMany(set => set.Files).ToArray();
             var rooms = files
