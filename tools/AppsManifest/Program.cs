@@ -293,6 +293,8 @@ internal static class Program
             foreach (var dir in Directory.GetDirectories(srcRoot))
             {
                 var name = Path.GetFileName(dir);
+                if (name.Equals("Shared", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 var matched = doc.Apps.Any(a =>
                     a.SourceRoot.Equals($"src/{name}", StringComparison.OrdinalIgnoreCase)
                     || a.SourceRoot.Equals($"src\\{name}", StringComparison.OrdinalIgnoreCase));

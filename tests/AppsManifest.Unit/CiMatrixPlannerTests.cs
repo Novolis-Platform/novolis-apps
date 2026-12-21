@@ -209,6 +209,7 @@ public sealed class CiMatrixPlannerTests
         var missing = Directory.GetDirectories(src)
             .Where(dir => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any())
             .Select(Path.GetFileName)
+            .Where(name => !string.Equals(name, "Shared", StringComparison.OrdinalIgnoreCase))
             .Where(name => document.Apps.All(app =>
                 !string.Equals(app.SourceRoot, $"src/{name}", StringComparison.OrdinalIgnoreCase)))
             .ToArray();
