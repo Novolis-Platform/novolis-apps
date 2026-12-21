@@ -1,5 +1,12 @@
 # Novolis CAD Studio
 
+## Opening Calypso
+
+Generate the vessel with CalypsoCad using `CALYPSO_BOOKS_ROOT` or `CALYPSO_BUNDLE`.
+Open `calypso.cadjson` in the output directory printed by `--generate-only`.
+The accompanying layers and shapes belong to the same run. Save experiments separately.
+The former October ship, CAD and Rev A exports are historical samples in Git.
+
 Windows desktop app for beginner/intermediate **2D + 3D CAD drafting** and explicit **Ship** authoring: appearance (materials / wall sides), limited mesh modelling, staging, and lit PNG render. Dual **Cad** and **Scene** agent surfaces share the same session `Execute` catalog the UI and LLM use — no parallel write paths.
 
 **Platform:** Windows x64 (Avalonia + WGL + Raylib).

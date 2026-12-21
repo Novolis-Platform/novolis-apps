@@ -3,8 +3,8 @@
 Sins of a Capitalism Tycoon is a **simulation stage** set in the same commercial weather as
 **The Calypso Cycle** (and the Galactic Confederation Review dossiers that share its law).
 
-Source library (author workstation): `D:\repos\books\content\series\the-calypso-cycle`
-— especially `references/` (registry, cargo, factions, stations, jump doctrine, arcs).
+Books owns vessel design. Use `src/Fiction/galactic-confederation/the-calypso-cycle/References/ships/calypso/README.md` in the private checkout.
+Simulation dimensions, routes and economy rules are adaptations. They have no authority over vessel revisions.
 
 This is **not** a novel dump into the game repo. It is a **flavor and systems bible**:
 names, doctrines, fee shapes, station tiers, and voices we may stage on the 100-star
@@ -50,7 +50,7 @@ Documented in sibling docs; not all coded yet:
 | **Personage** | Identity / personhood pressure on stations (secondary) |
 | **Infinite Brutality, Infinite Compassion** | Fleet boarding / institutional violence — soft edge flavor only |
 
-Primary commercial arc bible in Cycle refs: `references/Arcs/Eska.md`
+See `References/Arcs/Eska.md` for the commercial arc
 (Meridian options, Advanced Transport shell, EOE threshold, civilian completion crews).
 
 ## Related
