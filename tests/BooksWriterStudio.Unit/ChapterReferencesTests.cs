@@ -132,6 +132,17 @@ public sealed class ChapterReferencesTests
                 .ToArray();
             await Assert.That(rooms.Length).IsGreaterThanOrEqualTo(12);
             await Assert.That(files.Any(file => file.FilePath.Replace('\\', '/').Contains("places/ships/", StringComparison.OrdinalIgnoreCase))).IsFalse();
+
+            var battlecruiserChapter = book.Chapters.FirstOrDefault(item =>
+                Path.GetFileName(item.FilePath).Equals("140-buchanan-s-bridge.md", StringComparison.OrdinalIgnoreCase));
+            if (battlecruiserChapter is not null)
+            {
+                var battlecruiserRead = ManuscriptMetadata.Read(File.ReadAllText(battlecruiserChapter.FilePath));
+                var battlecruiserHits = ChapterReferences.Hits(session, battlecruiserRead.Meta, battlecruiserRead.InfoBox);
+                var battlecruiser = battlecruiserHits.Single(hit => hit.Title == "Earth Fleet battlecruiser");
+                await Assert.That(battlecruiser.Excerpt).IsEqualTo("");
+                await Assert.That(battlecruiser.FilePath.Replace('\\', '/')).Contains("ships/named/earth-fleet-battlecruiser.md");
+            }
         }
         finally
         {
