@@ -28,6 +28,7 @@ internal sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow(_host.Services.GetRequiredService<IHttpClientFactory>());
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(desktop.MainWindow);
             desktop.Exit += (_, _) => _host.Dispose();
         }
 

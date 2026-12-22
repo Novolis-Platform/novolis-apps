@@ -18,6 +18,7 @@ internal sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(desktop.MainWindow);
         }
 
         base.OnFrameworkInitializationCompleted();

@@ -27,6 +27,7 @@ public sealed class App : Application
             var services = Services ?? throw new InvalidOperationException(
                 "Sudoku services were not assigned before Avalonia startup.");
             desktop.MainWindow = services.GetRequiredService<MainWindow>();
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(desktop.MainWindow);
         }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
         {

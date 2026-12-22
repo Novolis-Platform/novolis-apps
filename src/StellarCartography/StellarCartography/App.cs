@@ -27,6 +27,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow { Content = page };
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(desktop.MainWindow);
             if (AgentHost.IsEnabledByEnvironment())
                 s_agentHost = AgentHost.Attach(desktop.MainWindow, AgentEndpoint);
         }

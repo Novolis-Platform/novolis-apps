@@ -18,7 +18,9 @@ internal static class LinuxUserInstaller
         string appKey,
         string displayName,
         string exeName,
-        string version)
+        string version,
+        string categories = "Utility;",
+        string mimeTypes = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(publishDir);
         ArgumentException.ThrowIfNullOrWhiteSpace(installerPath);
@@ -26,6 +28,7 @@ internal static class LinuxUserInstaller
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         ArgumentException.ThrowIfNullOrWhiteSpace(exeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
+        ArgumentException.ThrowIfNullOrWhiteSpace(categories);
 
         if (!Directory.Exists(publishDir))
             throw new DirectoryNotFoundException(publishDir);
@@ -36,7 +39,7 @@ internal static class LinuxUserInstaller
 
         ProcessRunner.Run("tar", publishDir, ["-czf", payloadPath, "."]);
 
-        var script = BuildScript(appKey, displayName, exeName, version);
+        var script = BuildScript(appKey, displayName, exeName, version, categories, mimeTypes);
         var directory = Path.GetDirectoryName(Path.GetFullPath(installerPath));
         if (!string.IsNullOrWhiteSpace(directory))
             Directory.CreateDirectory(directory);
@@ -53,12 +56,20 @@ internal static class LinuxUserInstaller
         return installerPath;
     }
 
-    internal static string BuildScript(string appKey, string displayName, string exeName, string version)
+    internal static string BuildScript(
+        string appKey,
+        string displayName,
+        string exeName,
+        string version,
+        string categories = "Utility;",
+        string mimeTypes = "")
     {
         var key = ShellQuote(appKey);
         var name = ShellQuote(displayName);
         var exe = ShellQuote(exeName);
         var ver = ShellQuote(version);
+        var cats = ShellQuote(categories);
+        var mimes = ShellQuote(mimeTypes ?? string.Empty);
 
         var script = string.Join('\n',
         [
@@ -70,6 +81,8 @@ internal static class LinuxUserInstaller
             $"APP_NAME={name}",
             $"EXE_NAME={exe}",
             $"APP_VERSION={ver}",
+            $"APP_CATEGORIES={cats}",
+            $"APP_MIME={mimes}",
             "",
             "if [ \"$(id -u)\" -eq 0 ]; then",
             "  echo \"Install $APP_NAME as your user. Do not run this installer with sudo.\"",
@@ -79,9 +92,12 @@ internal static class LinuxUserInstaller
             "DATA_HOME=\"${XDG_DATA_HOME:-$HOME/.local/share}\"",
             "INSTALL_ROOT=\"$DATA_HOME/novolis/programs/$APP_KEY\"",
             "DESKTOP_DIR=\"$DATA_HOME/applications\"",
-            "ICON_DIR=\"$DATA_HOME/icons/hicolor/256x256/apps\"",
+            "ICON_THEME=\"$DATA_HOME/icons/hicolor\"",
+            "ICON_DIR=\"$ICON_THEME/512x512/apps\"",
+            "PIXMAP_DIR=\"$DATA_HOME/pixmaps\"",
             "DESKTOP_FILE=\"$DESKTOP_DIR/novolis-$APP_KEY.desktop\"",
             "ICON_FILE=\"$ICON_DIR/novolis-$APP_KEY.png\"",
+            "PIXMAP_FILE=\"$PIXMAP_DIR/novolis-$APP_KEY.png\"",
             "",
             $"PAYLOAD_LINE=$(awk '/^{PayloadMarker}$/{{print NR + 1; exit}}' \"$0\")",
             "if [ -z \"$PAYLOAD_LINE\" ]; then",
@@ -99,15 +115,26 @@ internal static class LinuxUserInstaller
             "fi",
             "",
             "rm -rf \"$INSTALL_ROOT\"",
-            "mkdir -p \"$INSTALL_ROOT\" \"$DESKTOP_DIR\" \"$ICON_DIR\"",
+            "mkdir -p \"$INSTALL_ROOT\" \"$DESKTOP_DIR\" \"$ICON_DIR\" \"$PIXMAP_DIR\"",
             "cp -a \"$TMP\"/. \"$INSTALL_ROOT\"/",
             "chmod +x \"$INSTALL_ROOT/$EXE_NAME\"",
             "",
             "if [ -f \"$INSTALL_ROOT/icon.png\" ]; then",
             "  cp \"$INSTALL_ROOT/icon.png\" \"$ICON_FILE\"",
-            "  ICON_VALUE=\"novolis-$APP_KEY\"",
+            "  cp \"$INSTALL_ROOT/icon.png\" \"$PIXMAP_FILE\"",
+            "  ICON_VALUE=\"$PIXMAP_FILE\"",
             "else",
             "  ICON_VALUE=\"$INSTALL_ROOT/$EXE_NAME\"",
+            "fi",
+            "",
+            "if [ ! -f \"$ICON_THEME/index.theme\" ] && [ -f /usr/share/icons/hicolor/index.theme ]; then",
+            "  mkdir -p \"$ICON_THEME\"",
+            "  cp /usr/share/icons/hicolor/index.theme \"$ICON_THEME/index.theme\"",
+            "fi",
+            "",
+            "MIME_LINE=\"\"",
+            "if [ -n \"$APP_MIME\" ]; then",
+            "  MIME_LINE=\"MimeType=$APP_MIME\"",
             "fi",
             "",
             "cat > \"$DESKTOP_FILE\" <<EOF",
@@ -115,11 +142,13 @@ internal static class LinuxUserInstaller
             "Type=Application",
             "Name=$APP_NAME",
             "Comment=$APP_NAME $APP_VERSION",
-            "Exec=$INSTALL_ROOT/$EXE_NAME",
+            "Exec=\"$INSTALL_ROOT/$EXE_NAME\" %F",
             "Icon=$ICON_VALUE",
             "Terminal=false",
-            "Categories=Utility;",
+            "Categories=$APP_CATEGORIES",
+            "StartupWMClass=$EXE_NAME",
             "StartupNotify=true",
+            "$MIME_LINE",
             "EOF",
             "chmod +x \"$DESKTOP_FILE\"",
             "",
@@ -127,7 +156,10 @@ internal static class LinuxUserInstaller
             "#!/bin/sh",
             "set -eu",
             "rm -rf \"$INSTALL_ROOT\"",
-            "rm -f \"$DESKTOP_FILE\" \"$ICON_FILE\"",
+            "rm -f \"$DESKTOP_FILE\" \"$ICON_FILE\" \"$PIXMAP_FILE\" \"$ICON_THEME/256x256/apps/novolis-$APP_KEY.png\"",
+            "if command -v gtk-update-icon-cache >/dev/null 2>&1; then",
+            "  gtk-update-icon-cache -f -t \"$ICON_THEME\" >/dev/null 2>&1 || true",
+            "fi",
             "if command -v update-desktop-database >/dev/null 2>&1; then",
             "  update-desktop-database \"$DESKTOP_DIR\" >/dev/null 2>&1 || true",
             "fi",
@@ -135,6 +167,9 @@ internal static class LinuxUserInstaller
             "EOF",
             "chmod +x \"$INSTALL_ROOT/uninstall.sh\"",
             "",
+            "if command -v gtk-update-icon-cache >/dev/null 2>&1; then",
+            "  gtk-update-icon-cache -f -t \"$ICON_THEME\" >/dev/null 2>&1 || true",
+            "fi",
             "if command -v update-desktop-database >/dev/null 2>&1; then",
             "  update-desktop-database \"$DESKTOP_DIR\" >/dev/null 2>&1 || true",
             "fi",

@@ -33,6 +33,7 @@ public sealed class App : Application
             var tray = Services.GetRequiredService<ReachHostTrayController>();
             tray.Attach(window);
             desktop.MainWindow = window;
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(window);
             if (StartInTray)
                 Dispatcher.UIThread.Post(tray.HideToTray);
         }

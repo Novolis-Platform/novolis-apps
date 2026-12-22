@@ -19,6 +19,12 @@ public class LinuxUserInstallerTests
         await Assert.That(script).Contains("uninstall.sh");
         await Assert.That(script).Contains("exit 0\n" + LinuxUserInstaller.PayloadMarker);
         await Assert.That(script).Contains("APP_NAME='Books Writer Studio'");
+        await Assert.That(script).Contains("StartupWMClass=$EXE_NAME");
+        await Assert.That(script).Contains("pixmaps");
+        await Assert.That(script).Contains("gtk-update-icon-cache");
+        await Assert.That(script).Contains("index.theme");
+        await Assert.That(script).Contains("%F");
+        await Assert.That(script).Contains("256x256/apps/novolis-$APP_KEY.png");
     }
 
     [Test]

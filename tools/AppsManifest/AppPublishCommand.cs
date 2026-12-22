@@ -198,7 +198,9 @@ internal static class AppPublishCommand
             app.Key,
             app.DisplayName,
             app.Linux.ExeName,
-            packageVersion);
+            packageVersion,
+            LinuxDesktopCategories(app.Key),
+            LinuxDesktopMimeTypes(app.Key));
         Console.Error.WriteLine($"Linux installer: {installerPath}");
 
         return new PublishResult { TarPath = tarPath, InstallerPath = installerPath };
@@ -425,6 +427,28 @@ internal static class AppPublishCommand
 
         return null;
     }
+
+    private static string LinuxDesktopCategories(string appKey) => appKey switch
+    {
+        "books-writer-studio" => "Office;WordProcessor;",
+        "cad-studio" => "Graphics;Engineering;",
+        "sketch-studio" => "Graphics;",
+        "sins-of-a-capitalism-tycoon" => "Game;StrategyGame;",
+        "stellar-cartography" => "Education;Science;",
+        "reach" => "Network;RemoteAccess;",
+        "merglyph" => "Office;TextEditor;",
+        "novolis-pdf-reader" => "Office;Viewer;",
+        "asset-studio" => "Graphics;",
+        "sudoku" => "Game;LogicGame;",
+        _ => "Utility;",
+    };
+
+    private static string LinuxDesktopMimeTypes(string appKey) => appKey switch
+    {
+        "merglyph" => "text/markdown;text/x-markdown;",
+        "novolis-pdf-reader" => "application/pdf;",
+        _ => "",
+    };
 
     private static string GetRequiredOption(string[] args, string name)
     {

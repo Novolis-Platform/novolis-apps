@@ -26,6 +26,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new ReachClientWindow { Content = view };
+            Novolis.Apps.Branding.AppBrand.ApplyWindowIcon(desktop.MainWindow);
         }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
         {
