@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Reach.Protocol\Reach.Protocol.csproj" />
     <ProjectReference Include="..\Reach.Transport\Reach.Transport.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="H264Sharp" />
     <LibraryReference Include="Novolis.Transports.Discovery" />
     <LibraryReference Include="Novolis.Transports.Framing" />
     <LibraryReference Include="Novolis.Transports.Tailscale" />

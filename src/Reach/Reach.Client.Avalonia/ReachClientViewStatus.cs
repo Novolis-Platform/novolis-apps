@@ -183,10 +183,7 @@ internal sealed class ReachClientViewStatus(ReachClientView view)
 
         internal void OnSharingStateChanged(ReachSharingState state)
         {
-            view.OnStatusChanged(
-                state.IsPaused
-                    ? $"Host paused sharing: {state.Reason}"
-                    : "Host resumed sharing.");
+            view.OnStatusChanged(state.IsPaused ? state.Reason : "Host resumed sharing.");
         }
 
         internal void OnMediaConnectionLost()

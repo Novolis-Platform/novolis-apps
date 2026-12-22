@@ -17,7 +17,8 @@ implementation.
 | `Novolis.Reach.Host.Windows.Service` | Machine-wide Windows service; accepts remote clients, owns device lifecycle, and routes local IPC |
 | `Novolis.Reach.Host.Windows` | Per-user interactive session agent; owns capture/input/clipboard/audio plus the tray and debugging panel |
 | `Novolis.Reach.Client.Windows` | Windows client |
-| `Novolis.Reach.Client.Linux` | Linux client |
+| `Novolis.Reach.Client.Linux` | Linux client. Decodes the host H.264 stream with the bundled OpenH264 decoder. |
+| `Novolis.Reach.Host.Linux` | Linux host. Shares the logged-in desktop after the portal prompt, and accepts pointer, keyboard, typed text, and clipboard text. |
 | `Novolis.Reach.Client.Android` | Android client |
 
 The service binds to loopback, private IPv4, and Tailscale IPv4 addresses.

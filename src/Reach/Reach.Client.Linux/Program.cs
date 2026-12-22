@@ -14,6 +14,9 @@ internal static class Program
             .ConfigureServices(services =>
             {
                 services.AddSingleton<ReachClientSession>();
+                services.AddSingleton<IReachVideoPresenter>(
+                    _ => new H264ReachVideoPresenter(
+                        static (width, height) => new OpenH264FrameDecoder(width, height)));
                 services.AddSingleton<ReachClientView>();
             })
             .Build();
