@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>NovolisPdfReader.Desktop</RootNamespace>
+    <AssemblyName>NovolisPdfReader</AssemblyName>
+    <ApplicationTitle>Novolis PDF Reader</ApplicationTitle>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
+    <LibraryReference Include="Novolis.Avalonia.Agent" />
+    <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
+    <LibraryReference Include="Novolis.Pdf.Abstractions" />
+    <LibraryReference Include="Novolis.Pdf.Core" />
+    <LibraryReference Include="Novolis.Pdf.Parsing" />
+    <LibraryReference Include="Novolis.Pdf.Rendering" />
+    <LibraryReference Include="Novolis.Pdf.Rendering.Skia" />
+    <LibraryReference Include="Novolis.MSBuild.BuildReference" />
+  </ItemGroup>
+</Project>

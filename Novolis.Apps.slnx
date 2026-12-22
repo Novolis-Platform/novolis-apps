@@ -16,9 +16,11 @@
     <Project Path="src/LiveStudio/shared/LiveStudio.Shared.csproj" />
     <Project Path="src/LiveStudio/studio/LiveStudio.csproj" />
     <Project Path="src/Merglyph/Merglyph.Core/Merglyph.Core.csproj" />
+    <Project Path="src/Merglyph/Merglyph.Desktop/Merglyph.Desktop.csproj" />
     <Project Path="src/nMule/nMule.Core/nMule.Core.csproj" />
     <Project Path="src/NovolisMaps/NovolisMaps.Desktop/NovolisMaps.Desktop.csproj" />
     <Project Path="src/NovolisMaps/NovolisMaps/NovolisMaps.csproj" />
+    <Project Path="src/NovolisPdfReader/NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj" />
     <Project Path="src/PresenceLedger/PresenceLedger.App/PresenceLedger.App.csproj" />
     <Project Path="src/PresenceLedger/PresenceLedger.Core/PresenceLedger.Core.csproj" />
     <Project Path="src/PresenceLedger/PresenceLedger.Storage/PresenceLedger.Storage.csproj" />

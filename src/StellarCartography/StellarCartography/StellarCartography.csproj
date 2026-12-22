@@ -13,6 +13,8 @@
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
+    <LibraryReference Include="Novolis.Avalonia.Agent" />
+    <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
     <LibraryReference Include="Novolis.Avalonia.StarMap" />
     <LibraryReference Include="Novolis.Avalonia.Mobile" />
     <LibraryReference Include="Novolis.Astro.Catalog.Data" />

@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/NovolisPdfReader.Desktop/">
+    <Project Path="NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="NovolisPdfReader.csproj" />
   </Folder>

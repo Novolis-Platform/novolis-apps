@@ -122,10 +122,10 @@ public sealed class UniversePage : UserControl
         _status = new TextBlock
         {
             Text = StatusLine(),
-            Foreground = GraphicalProfile.MutedBrush,
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
         };
+        GraphicalProfileBinding.Bind(_status, TextBlock.ForegroundProperty, GraphicalProfile.MutedResourceKey);
         _hint = Muted("Drag the map to explore. Pinch to zoom; tap a star to select it.");
         foreach (var view in new[]
         {
@@ -170,16 +170,16 @@ public sealed class UniversePage : UserControl
         _mapHost = new Border
         {
             Margin = new Thickness(8, 0, 8, 8),
-            BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(1),
             Child = stage,
         };
+        GraphicalProfileBinding.Bind(_mapHost, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
         _editor = new Border
         {
-            BorderBrush = GraphicalProfile.BorderBrush,
             Child = new ScrollViewer { Content = Form() },
         };
-        Background = GraphicalProfile.BackgroundBrush;
+        GraphicalProfileBinding.Bind(_editor, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         FontFamily = GraphicalProfile.BodyFont;
         Content = Build();
         SizeChanged += (_, e) => OnSizeChanged(e.NewSize.Width);
@@ -400,7 +400,7 @@ public sealed class UniversePage : UserControl
         routeButtons.Children.Add(Action("Save route", _ => SaveRoute()));
         routeButtons.Children.Add(Action("Clear", _ => ClearRoute()));
         body.Children.Add(routeButtons);
-        _routeReadout.Foreground = GraphicalProfile.TextBrush;
+        GraphicalProfileBinding.Bind(_routeReadout, TextBlock.ForegroundProperty, GraphicalProfile.TextResourceKey);
         _routeReadout.FontSize = 12;
         _routeReadout.Text = "No route selected.";
         body.Children.Add(_routeReadout);
@@ -1273,29 +1273,41 @@ public sealed class UniversePage : UserControl
             + where;
     }
 
-    static TextBlock Title(string text) => new()
+    static TextBlock Title(string text)
     {
-        Text = text,
-        FontSize = 18,
-        Foreground = GraphicalProfile.TextBrush,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(0, 0, 12, 0),
-    };
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = 18,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        GraphicalProfileBinding.Bind(block, TextBlock.ForegroundProperty, GraphicalProfile.TextResourceKey);
+        return block;
+    }
 
-    static TextBlock Label(string text) => new()
+    static TextBlock Label(string text)
     {
-        Text = text,
-        Foreground = GraphicalProfile.TextBrush,
-        FontSize = 13,
-    };
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = 13,
+        };
+        GraphicalProfileBinding.Bind(block, TextBlock.ForegroundProperty, GraphicalProfile.TextResourceKey);
+        return block;
+    }
 
-    static TextBlock Muted(string text) => new()
+    static TextBlock Muted(string text)
     {
-        Text = text,
-        Foreground = GraphicalProfile.MutedBrush,
-        FontSize = 12,
-        TextWrapping = TextWrapping.Wrap,
-    };
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        GraphicalProfileBinding.Bind(block, TextBlock.ForegroundProperty, GraphicalProfile.MutedResourceKey);
+        return block;
+    }
 
     static Button Action(string label, Action<KeyModifiers> click)
     {
@@ -1303,12 +1315,12 @@ public sealed class UniversePage : UserControl
         {
             Content = label,
             Background = Brushes.Transparent,
-            Foreground = GraphicalProfile.TextBrush,
-            BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(8, 4),
             Margin = new Thickness(0, 0, 6, 0),
         };
+        GraphicalProfileBinding.Bind(button, Button.ForegroundProperty, GraphicalProfile.TextResourceKey);
+        GraphicalProfileBinding.Bind(button, Button.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
         var modifiers = KeyModifiers.None;
         button.AddHandler(InputElement.PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
         button.Click += (_, _) => click(modifiers);

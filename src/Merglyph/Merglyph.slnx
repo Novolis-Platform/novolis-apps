@@ -2,6 +2,9 @@
   <Folder Name="/Merglyph.Core/">
     <Project Path="Merglyph.Core/Merglyph.Core.csproj" />
   </Folder>
+  <Folder Name="/Merglyph.Desktop/">
+    <Project Path="Merglyph.Desktop/Merglyph.Desktop.csproj" />
+  </Folder>
   <Folder Name="/Merglyph/">
     <Project Path="Merglyph/Merglyph.csproj" />
   </Folder>

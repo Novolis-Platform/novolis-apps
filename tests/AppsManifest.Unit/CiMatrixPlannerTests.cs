@@ -137,7 +137,9 @@ public sealed class CiMatrixPlannerTests
         var reader = LoadManifest().Apps.Single(app => app.Key == "novolis-pdf-reader");
         await Assert.That(reader.Stack).IsEqualTo("maui");
         await Assert.That(reader.Ship.Contains("windows-inno")).IsTrue();
+        await Assert.That(reader.Ship.Contains("linux-tar")).IsTrue();
         await Assert.That(reader.Ship.Contains("android-apk")).IsTrue();
+        await Assert.That(reader.Linux?.Project).IsEqualTo("src/NovolisPdfReader/NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj");
         await Assert.That(reader.Android?.ApplicationId).IsEqualTo("com.novolis.pdfreader");
         await Assert.That(reader.Data?.AppDataRoot).Contains("pdf-reader");
         await Assert.That(reader.Windows?.FileAssociationsAllowed).IsTrue();
@@ -149,7 +151,9 @@ public sealed class CiMatrixPlannerTests
         var merglyph = LoadManifest().Apps.Single(app => app.Key == "merglyph");
         await Assert.That(merglyph.Stack).IsEqualTo("maui");
         await Assert.That(merglyph.Ship.Contains("windows-inno")).IsTrue();
+        await Assert.That(merglyph.Ship.Contains("linux-tar")).IsTrue();
         await Assert.That(merglyph.Ship.Contains("android-apk")).IsTrue();
+        await Assert.That(merglyph.Linux?.Project).IsEqualTo("src/Merglyph/Merglyph.Desktop/Merglyph.Desktop.csproj");
         await Assert.That(merglyph.Projects.PublishWindows).IsEqualTo("src/Merglyph/Merglyph/Merglyph.csproj");
         await Assert.That(merglyph.Projects.Maui).IsEqualTo("src/Merglyph/Merglyph/Merglyph.csproj");
         await Assert.That(merglyph.Windows?.ExeName).IsEqualTo("Merglyph.exe");

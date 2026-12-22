@@ -11,8 +11,8 @@ public sealed class MainWindow : Window
         Width = 1200;
         Height = 800;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = GraphicalProfile.BackgroundBrush;
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         FontFamily = GraphicalProfile.BodyFont;
-        Foreground = GraphicalProfile.TextBrush;
+        GraphicalProfileBinding.Bind(this, ForegroundProperty, GraphicalProfile.TextResourceKey);
     }
 }

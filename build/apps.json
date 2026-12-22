@@ -480,7 +480,7 @@
         ]
       },
       "local": ["windows", "linux", "android"],
-      "ship": ["android-apk"],
+      "ship": ["linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/StellarCartography/**", "tests/StellarCartography.Unit/**"],
         "runTests": true,
@@ -490,6 +490,10 @@
         "fanOutStacks": ["avalonia", "android"]
       },
       "windows": null,
+      "linux": {
+        "project": "src/StellarCartography/StellarCartography.Desktop/StellarCartography.Desktop.csproj",
+        "exeName": "StellarCartography"
+      },
       "android": {
         "project": "src/StellarCartography/StellarCartography.Android/StellarCartography.Android.csproj",
         "applicationId": "com.novolis.stellarcartography",
@@ -698,6 +702,7 @@
         "publishWindows": "src/Merglyph/Merglyph/Merglyph.csproj",
         "linuxCi": [
           "src/Merglyph/Merglyph.Core/Merglyph.Core.csproj",
+          "src/Merglyph/Merglyph.Desktop/Merglyph.Desktop.csproj",
           "tests/Merglyph.Core.Tests/Merglyph.Core.Tests.csproj",
           "tests/Merglyph.UiTests/Merglyph.UiTests.csproj"
         ],
@@ -707,19 +712,20 @@
         "all": [
           "src/Merglyph/Merglyph.Core/Merglyph.Core.csproj",
           "src/Merglyph/Merglyph/Merglyph.csproj",
+          "src/Merglyph/Merglyph.Desktop/Merglyph.Desktop.csproj",
           "tests/Merglyph.Core.Tests/Merglyph.Core.Tests.csproj",
           "tests/Merglyph.UiTests/Merglyph.UiTests.csproj"
         ]
       },
-      "local": ["windows", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "local": ["windows", "linux", "android"],
+      "ship": ["windows-inno", "linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/Merglyph/**", "tests/Merglyph.Core.Tests/**", "tests/Merglyph.UiTests/**"],
         "runTests": true,
         "androidCompile": true,
         "windowsWorkload": false,
         "linuxCi": true,
-        "fanOutStacks": ["maui", "android"]
+        "fanOutStacks": ["maui", "avalonia", "android"]
       },
       "windows": {
         "exeName": "Merglyph.exe",
@@ -730,6 +736,10 @@
         "scriptFile": "merglyph.iss",
         "closeApplicationsFilter": "Merglyph.exe",
         "fileAssociationsAllowed": true
+      },
+      "linux": {
+        "project": "src/Merglyph/Merglyph.Desktop/Merglyph.Desktop.csproj",
+        "exeName": "Merglyph"
       },
       "android": {
         "project": "src/Merglyph/Merglyph/Merglyph.csproj",
@@ -821,24 +831,28 @@
       "status": "public",
       "projects": {
         "publishWindows": "src/NovolisPdfReader/NovolisPdfReader.csproj",
-        "linuxCi": ["tests/NovolisPdfReader.UiTests/NovolisPdfReader.UiTests.csproj"],
+        "linuxCi": [
+          "src/NovolisPdfReader/NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj",
+          "tests/NovolisPdfReader.UiTests/NovolisPdfReader.UiTests.csproj"
+        ],
         "android": "src/NovolisPdfReader/NovolisPdfReader.csproj",
         "maui": "src/NovolisPdfReader/NovolisPdfReader.csproj",
         "tests": ["tests/NovolisPdfReader.UiTests/NovolisPdfReader.UiTests.csproj"],
         "all": [
           "src/NovolisPdfReader/NovolisPdfReader.csproj",
+          "src/NovolisPdfReader/NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj",
           "tests/NovolisPdfReader.UiTests/NovolisPdfReader.UiTests.csproj"
         ]
       },
-      "local": ["windows", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "local": ["windows", "linux", "android"],
+      "ship": ["windows-inno", "linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/NovolisPdfReader/**", "tests/NovolisPdfReader.UiTests/**"],
         "runTests": true,
         "androidCompile": true,
         "windowsWorkload": false,
         "linuxCi": true,
-        "fanOutStacks": ["maui", "android"]
+        "fanOutStacks": ["maui", "avalonia", "android"]
       },
       "windows": {
         "exeName": "NovolisPdfReader.exe",
@@ -849,6 +863,10 @@
         "scriptFile": "novolis-pdf-reader.iss",
         "closeApplicationsFilter": "NovolisPdfReader.exe",
         "fileAssociationsAllowed": true
+      },
+      "linux": {
+        "project": "src/NovolisPdfReader/NovolisPdfReader.Desktop/NovolisPdfReader.Desktop.csproj",
+        "exeName": "NovolisPdfReader"
       },
       "android": {
         "project": "src/NovolisPdfReader/NovolisPdfReader.csproj",

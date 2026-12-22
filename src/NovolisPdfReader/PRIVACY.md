@@ -6,8 +6,8 @@ Offline PDF reader host. No accounts, telemetry, or cloud sync.
 
 | | |
 |---|---|
-| Ship | `android-apk` only |
-| Local | Windows MAUI + Android |
+| Ship | `windows-inno`, `linux-tar`, `android-apk` |
+| Local | Windows MAUI, Linux Avalonia desktop, Android |
 
 ## Android
 
