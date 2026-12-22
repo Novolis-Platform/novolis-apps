@@ -522,7 +522,8 @@
       "projects": {
         "publishWindows": "src/Reach/Reach.Client.Windows/Reach.Client.Windows.csproj",
         "linuxCi": [
-          "src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj"
+          "src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj",
+          "src/Reach/Reach.Host.Linux/Reach.Host.Linux.csproj"
         ],
         "android": "src/Reach/Reach.Client.Android/Reach.Client.Android.csproj",
         "maui": null,
@@ -530,6 +531,7 @@
         "all": [
           "src/Reach/Reach.Client.Windows/Reach.Client.Windows.csproj",
           "src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj",
+          "src/Reach/Reach.Host.Linux/Reach.Host.Linux.csproj",
           "src/Reach/Reach.Client.Android/Reach.Client.Android.csproj",
           "src/Reach/Reach.Host.Windows.Service/Reach.Host.Windows.Service.csproj",
           "src/Reach/Reach.Host.Windows/Reach.Host.Windows.csproj"
