@@ -34,6 +34,10 @@ public sealed class AgentSmokeTests
                      CadSessionActionIds.SetStudioWorkspace,
                      CadSessionActionIds.ExtrudeProfile,
                      CadSessionActionIds.AddRect,
+                     CadSessionActionIds.Hole,
+                     CadSessionActionIds.Fillet,
+                     CadSessionActionIds.Chamfer,
+                     CadSessionActionIds.SetFeatureSize,
                  })
             await Assert.That(cadIds.Contains(id)).IsTrue().Because(id);
 

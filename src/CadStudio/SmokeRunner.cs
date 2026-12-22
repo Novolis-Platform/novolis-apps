@@ -90,6 +90,67 @@ public static class SmokeRunner
                 },
             });
             Check("cad extrudeprofile", extrude.Ok, extrude.Message);
+            Check("cad extrude kind", document.Document.Entities.Any(e => e.Kind == "extrude"));
+
+            var sized = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.SetFeatureSize,
+                EntityId = document.SelectedId,
+                Properties = new Dictionary<string, string>
+                {
+                    ["field"] = "height",
+                    ["value"] = "1.2",
+                },
+            });
+            Check("cad setfeaturesize", sized.Ok, sized.Message);
+            Check("cad extrude height", document.Document.Entities.Last(e => e.Kind == "extrude").Height == 1.2f);
+
+            var hole = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.Hole,
+                TargetId = document.Document.Entities.Last(e => e.Kind == "extrude").Id,
+                Center = [2f, 1.2f, 1.5f],
+                Properties = new Dictionary<string, string> { ["diameter"] = "0.4" },
+            });
+            Check("cad hole", hole.Ok, hole.Message);
+            Check("cad hole kind", document.Document.Entities.Any(e => e.Kind == "hole"));
+
+            var undoHole = cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Undo });
+            Check("cad undo hole", undoHole.Ok && document.Document.Entities.All(e => e.Kind != "hole"), undoHole.Message);
+            var redoHole = cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Redo });
+            Check("cad redo hole", redoHole.Ok && document.Document.Entities.Any(e => e.Kind == "hole"), redoHole.Message);
+
+            var box = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.AddBox,
+                Center = [6f, 0.5f, 0f],
+                Spacing = [0.5f, 0.5f, 0.5f],
+            });
+            Check("cad addbox", box.Ok, box.Message);
+            var fillet = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.Fillet,
+                TargetId = document.SelectedId,
+                Properties = new Dictionary<string, string> { ["radius"] = "0.05" },
+            });
+            Check("cad fillet", fillet.Ok, fillet.Message);
+            Check("cad fillet kind", document.Document.Entities.Any(e => e.Kind == "fillet"));
+
+            var box2 = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.AddBox,
+                Center = [8f, 0.5f, 0f],
+                Spacing = [0.5f, 0.5f, 0.5f],
+            });
+            Check("cad addbox chamfer host", box2.Ok, box2.Message);
+            var chamfer = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.Chamfer,
+                TargetId = document.SelectedId,
+                Properties = new Dictionary<string, string> { ["distance"] = "0.04" },
+            });
+            Check("cad chamfer", chamfer.Ok, chamfer.Message);
+            Check("cad chamfer kind", document.Document.Entities.Any(e => e.Kind == "chamfer"));
 
             var mat = cad.Execute(new CadCommandDto
             {
