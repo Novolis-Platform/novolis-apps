@@ -401,6 +401,9 @@ internal sealed class MainWindow : Window
         row.Children.Add(Btn("Hole", () => ExecCad(CadSessionActionIds.Hole, diameter: 0.008f), "cad.studio.tool.hole"));
         row.Children.Add(Btn("Fillet", () => ExecCad(CadSessionActionIds.Fillet, radius: 0.002f), "cad.studio.tool.fillet"));
         row.Children.Add(Btn("Chamfer", () => ExecCad(CadSessionActionIds.Chamfer, distance: 0.002f), "cad.studio.tool.chamfer"));
+        row.Children.Add(Btn("Mannequin", () => ExecCad(CadSessionActionIds.AddMannequin), "cad.studio.tool.mannequin"));
+        row.Children.Add(Btn("Sit", () => ExecCadPose("sit"), "cad.studio.tool.mannequin.sit"));
+        row.Children.Add(Btn("Stand", () => ExecCadPose("stand"), "cad.studio.tool.mannequin.stand"));
         row.Children.Add(Sep());
 
         row.Children.Add(SectionLabel("Snap"));
@@ -630,6 +633,23 @@ internal sealed class MainWindow : Window
 
     private void ExecTool(string tool) =>
         _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.SetTool, Tool = tool });
+
+    private void ExecCadPose(string pose)
+    {
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.PoseMannequin,
+            Mode = pose,
+            Properties = new Dictionary<string, string> { ["pose"] = pose },
+        });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _feedback.SetStatus($"OK — pose {pose}");
+            InvalidateDraftViews();
+        }
+    }
 
     private void ExecCad(string actionId, float? height = null, float? diameter = null, float? radius = null, float? distance = null)
     {

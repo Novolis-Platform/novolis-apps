@@ -152,6 +152,25 @@ public static class SmokeRunner
             Check("cad chamfer", chamfer.Ok, chamfer.Message);
             Check("cad chamfer kind", document.Document.Entities.Any(e => e.Kind == "chamfer"));
 
+            var mannequin = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.AddMannequin,
+                Properties = new Dictionary<string, string>
+                {
+                    ["name"] = "Pilot",
+                    ["pose"] = "stand",
+                    ["height"] = "1.8",
+                },
+            });
+            Check("cad addmannequin", mannequin.Ok, mannequin.Message);
+            Check("cad mannequin kind", document.Document.Entities.Any(e => e.Kind == "mannequin"));
+            var sit = cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.PoseMannequin,
+                Properties = new Dictionary<string, string> { ["name"] = "Pilot", ["pose"] = "sit" },
+            });
+            Check("cad posemannequin sit", sit.Ok && document.Document.Entities.Any(e => e.Kind == "mannequin" && e.Mode == "sit"), sit.Message);
+
             var mat = cad.Execute(new CadCommandDto
             {
                 ActionId = CadSessionActionIds.SetMaterial,

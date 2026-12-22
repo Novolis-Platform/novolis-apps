@@ -38,6 +38,8 @@ public sealed class AgentSmokeTests
                      CadSessionActionIds.Fillet,
                      CadSessionActionIds.Chamfer,
                      CadSessionActionIds.SetFeatureSize,
+                     CadSessionActionIds.AddMannequin,
+                     CadSessionActionIds.PoseMannequin,
                  })
             await Assert.That(cadIds.Contains(id)).IsTrue().Because(id);
 

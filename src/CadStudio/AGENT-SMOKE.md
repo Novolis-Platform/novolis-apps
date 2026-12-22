@@ -26,7 +26,7 @@ Cad and Scene transports attach only when the environment variables below are se
 ## LLM script (same as UI)
 
 ```text
-Cad: new → setstudioworkspace draft2d → addrect → extrudeprofile → setfeaturesize → hole → undo/redo → fillet → chamfer → setmaterial → exportplanpng
+Cad: new → setstudioworkspace draft2d → addrect → extrudeprofile → setfeaturesize → hole → undo/redo → fillet → chamfer → addmannequin → posemannequin → setmaterial → exportplanpng
 Cad: exportscene / bridgescene
 Scene: ensurestudiolights → setactivecamera → matchviewport → saverenderpng → dumpviewport
 ```
