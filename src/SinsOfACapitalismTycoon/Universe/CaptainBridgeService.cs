@@ -516,17 +516,25 @@ internal sealed class CaptainBridgeService : IAgentHost
   private AgentAction[] BuildActions(CaptainBridgeModel bridge)
   {
     var travelDest = bridge.TravelTargetSystemId;
-    var canTravel = bridge.DockedIdle && !string.IsNullOrEmpty(travelDest)
-                    && !travelDest.Equals(bridge.CurrentSystemId, StringComparison.OrdinalIgnoreCase);
+    // Empty / deadhead flight is first-class: Travel is enabled whenever docked; dest comes from the command.
+    var canTravel = bridge.DockedIdle && !bridge.Complete
+                    && (string.IsNullOrEmpty(travelDest)
+                        || !travelDest.Equals(bridge.CurrentSystemId, StringComparison.OrdinalIgnoreCase));
     var levyDecision = PlayerTrampAgent.IsLevyPaymentDecision(_session.Player, bridge.CurrentSystemId);
     var canPayLevy = levyDecision && _session.Sim.State.World.Ledgers.TryGetValue(_session.Ids.Carrier, out var ledger)
                                  && ledger.Cash.Amount >= HaulQuote.LevyCash;
     var market = bridge.Exchange;
     var canTrade = bridge.DockedIdle && !bridge.Complete;
+    var hasPassengers = _session.Player.Passengers.BunksUsed > 0;
     return
     [
-      Act(AgentActionIds.Travel, "Travel", canTravel,
-        bridge.DockedIdle ? (string.IsNullOrEmpty(travelDest) ? "No destination" : "Already here") : "Hull busy"),
+      Act(AgentActionIds.Travel, "Travel / depart empty", canTravel,
+        bridge.DockedIdle
+          ? (travelDest is not null
+             && travelDest.Equals(bridge.CurrentSystemId, StringComparison.OrdinalIgnoreCase)
+            ? "Already here"
+            : null)
+          : "Hull busy"),
       Act(AgentActionIds.AcceptSpot, "Accept spot",
         bridge.DockedIdle && bridge.SpotJobs.Any(j => j.AtOrigin) && bridge.ManifestUsed < CampaignWorld.HullCargoCapacity,
         bridge.DockedIdle
@@ -546,12 +554,15 @@ internal sealed class CaptainBridgeService : IAgentHost
       Act(StationExchange.Hedge, "Lock a fixed buyer", canTrade && market?.Cargo is { HedgeDestination: null }
         && market.Routes.Any(route => route.CanBuy), "Load an uncommitted lot first"),
       Act(AgentActionIds.Depart, levyDecision ? $"Leave today · pay {HaulQuote.LevyCash:0}" : "Depart",
-        bridge.DockedIdle && (levyDecision ? canPayLevy : bridge.ManifestLines.Count > 0 && bridge.ManifestAtCurrentDock),
-        levyDecision ? "Not enough cash for the levy" : bridge.ManifestLines.Count == 0
-          ? "Manifest empty"
-          : bridge.ManifestAtCurrentDock
-            ? "Hull busy"
-            : "Not at load dock"),
+        bridge.DockedIdle && (levyDecision
+          ? canPayLevy
+          : (bridge.ManifestLines.Count > 0 && bridge.ManifestAtCurrentDock) || hasPassengers),
+        levyDecision ? "Not enough cash for the levy"
+          : bridge.ManifestLines.Count == 0 && !hasPassengers
+            ? "Manifest empty — use Travel to depart empty"
+            : bridge.ManifestAtCurrentDock || hasPassengers
+              ? "Hull busy"
+              : "Not at load dock"),
       Act(AgentActionIds.RefuseStandby, "Refuse standby", bridge.StandbyOffer, "No standby"),
       Act(AgentActionIds.AcceptStandby, "Accept standby", bridge.StandbyOffer, "No standby"),
       Act(AgentActionIds.Wait, "Wait", true, null),

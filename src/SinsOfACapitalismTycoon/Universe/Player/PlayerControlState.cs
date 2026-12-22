@@ -41,12 +41,21 @@ internal sealed class PlayerControlState
   public double SimSpeedScale { get; set; } = 1.0;
 
   public DockManifest Manifest { get; } = new();
+  public PassengerManifest Passengers { get; } = new();
   public StationExchange Exchange { get; } = new();
+  /// <summary>Serialized mobile phase stack (Dock/Settlement/Map/…).</summary>
+  public string MobileNavState { get; set; } = "0";
 
   public OpportunitiesPool? Opportunities { get; set; }
 
   /// <summary>Map / CLI travel target system id.</summary>
   public string? TravelTargetSystemId { get; set; }
+
+  /// <summary>
+  /// When true, HardPause skips mid-hop voyage beats until the next dock decision
+  /// (explicit Arrive action). Cleared when <see cref="CampaignRunner.LiveSession.NeedsPlayerDecision"/> becomes true.
+  /// </summary>
+  public bool VoyageFastForward { get; set; }
 
   /// <summary>Last structured captain action result (travel, market, accept, …).</summary>
   public PlayerActionResult? LastAction { get; set; }

@@ -123,12 +123,12 @@ internal sealed partial class MobileView : UserControl
 
     private Control BuildLayout()
     {
-        _location.FontSize = 32;
-        _status.FontSize = 28;
+        _location.FontSize = 22;
+        _status.FontSize = 18;
         _status.FontWeight = FontWeight.SemiBold;
         _status.Foreground = HaulChrome.SkyInk;
-        _goal.FontSize = 16;
-        _standing.FontSize = 15;
+        _goal.FontSize = 14;
+        _standing.FontSize = 14;
 
         var header = new StackPanel
         {
@@ -153,6 +153,8 @@ internal sealed partial class MobileView : UserControl
             Spacing = 8,
             Children =
             {
+                _phaseBody,
+                _settlementActions,
                 _exchangePanel,
                 _offers,
                 _accept,
@@ -172,8 +174,8 @@ internal sealed partial class MobileView : UserControl
 
         var body = new StackPanel
         {
-            Margin = new Thickness(12, 16, 12, 88),
-            Spacing = 12,
+            Margin = new Thickness(0, 8, 0, 12),
+            Spacing = 10,
             Children = { header, orders },
         };
 
@@ -183,11 +185,9 @@ internal sealed partial class MobileView : UserControl
             Background = Brushes.Transparent,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Margin = new Thickness(12, 0, 12, 0),
         };
-        return new Grid
-        {
-            Children = { HaulChrome.Starfield(), scroll },
-        };
+        return BuildPhaseChrome(scroll);
     }
 
     private static Border Card(string heading, params Control[] content)
@@ -337,16 +337,15 @@ internal sealed partial class MobileView : UserControl
 
     private void ExecuteAccept()
     {
-        if (_receiptOpen)
+        if (_receiptOpen || _nav.Current == MobilePhase.Settlement)
         {
-            _receiptDismissed = true;
-            Refresh();
+            DismissSettlementToDock();
             return;
         }
 
         if (_spotIndex < 0)
         {
-            SetFeedback("Tap a route first.", ok: false);
+            SetFeedback("Tap a contract first.", ok: false);
             return;
         }
 
@@ -448,30 +447,37 @@ internal sealed partial class MobileView : UserControl
             return;
 
         _renderedBridge = bridge;
+        RestoreNav();
         var cash = WholeCredits(ParseCash(bridge.CashLine));
         var daysToLien = CampaignWorld.LienServiceGraceDays - bridge.Day;
         var lien = _session?.Ids.Registry.TryGet(_session.Ids.Carrier)?.LienPrincipal ?? 0m;
         var lienCopy = daysToLien > 0 ? $"Lien in {daysToLien} days"
-            : lien > 0m ? $"Lien {HaulQuote.Credits(lien)} remaining" : "Lien cleared";
+            : lien > 0m ? $"Debt {HaulQuote.Credits(lien)}" : "Debt cleared";
+        var pax = _session?.Player.Passengers.BunksUsed ?? 0;
         _location.Text = bridge.Complete
             ? $"Run complete · Day {bridge.Day}"
             : $"Day {bridge.Day} · {bridge.CurrentSystemName}";
-        _status.Text = $"Cash {cash}";
+        _status.Text = $"Cash {cash} · Drive {HullPercent(bridge.HullLine)}";
         _goal.Text = bridge.Underway
-            ? $"In transit · {lienCopy} · Drive {HullPercent(bridge.HullLine)}"
-            : $"{lienCopy} · Drive {HullPercent(bridge.HullLine)}";
+            ? $"In transit · {lienCopy}"
+            : $"{lienCopy} · Hold {bridge.ManifestUsed:0}/{CampaignWorld.HullCargoCapacity:0} · Pax {pax}";
         _location.Foreground = bridge.Underway ? HaulChrome.SkyMuted : HaulChrome.SkyInk;
         _standing.Text = ReputationLine(bridge);
         _decision.Text = DecisionCopy(bridge);
-        _manifest.Text = bridge.ManifestUsed < 1m
-            ? "Cargo: empty"
-            : $"Cargo aboard · {bridge.ManifestUsed:0} units";
-        _manifest.IsVisible = bridge.DockedIdle && !bridge.Complete && string.IsNullOrEmpty(bridge.ArrivalLine);
+        _manifest.Text = bridge.ManifestUsed < 1m && pax == 0
+            ? "Cargo hold empty · no passengers"
+            : $"Cargo {bridge.ManifestUsed:0}/{CampaignWorld.HullCargoCapacity:0} · passengers {pax} bunks";
+        _manifest.IsVisible = bridge.DockedIdle && !bridge.Complete && _nav.Current != MobilePhase.Settlement;
         RebuildOffers(bridge);
         ApplyActionGates(bridge);
         PresentActions(bridge);
         ShowReceipt(bridge);
-        ShowExchange(bridge);
+        if (_nav.Current is MobilePhase.Market or MobilePhase.Dock)
+            ShowExchange(bridge);
+        else
+            _exchangePanel.Children.Clear();
+        PresentPhase(bridge);
+        PersistNav();
     }
 
     private bool _receiptOpen;
@@ -483,12 +489,11 @@ internal sealed partial class MobileView : UserControl
             && _session?.Player is { Levy: LevyState.Paid } player
             && HaulQuote.LevyOutcome(player, bridge.CurrentSystemId, bridge.Day) is { Length: > 0 } paid)
         {
-            // The levy result is its own decision, not a rewrite of the last haul.
             _feedback.Text = paid;
             _receipt.IsVisible = true;
             HaulChrome.PaintReceipt(_receipt, ok: true);
             _receiptOpen = false;
-            _offers.IsVisible = bridge.ManifestUsed < 1m;
+            _offers.IsVisible = bridge.ManifestUsed < 1m && _nav.Current == MobilePhase.Jobs;
             return;
         }
         if (bridge.Underway || bridge.Complete || string.IsNullOrWhiteSpace(note))
@@ -496,8 +501,12 @@ internal sealed partial class MobileView : UserControl
             _receiptOpen = false;
             _receiptDismissed = false;
             _shownReceipt = "";
+            if (_nav.Current == MobilePhase.Settlement)
+                _nav.ResetToDock();
             _receipt.IsVisible = false;
-            _offers.IsVisible = !bridge.Underway && !bridge.Complete && bridge.ManifestUsed < 1m;
+            _offers.IsVisible = !bridge.Underway && !bridge.Complete
+                                && bridge.ManifestUsed < 1m
+                                && _nav.Current == MobilePhase.Jobs;
             return;
         }
 
@@ -505,13 +514,40 @@ internal sealed partial class MobileView : UserControl
         {
             _shownReceipt = note;
             _receiptDismissed = false;
+            // Disembark passengers at this dock through the existing manifest.
+            if (_session is not null)
+            {
+                var left = _session.Player.Passengers.DisembarkAt(
+                    bridge.CurrentSystemId, bridge.Day,
+                    out var fare, out var compensation, out var hits);
+                if (left.Count > 0)
+                {
+                    note += fare > 0m
+                        ? $"\nPassenger fares +{fare:0.00}"
+                        : "";
+                    if (compensation > 0m)
+                        note += $"\nMissed-connection compensation −{compensation:0.00}";
+                    if (hits > 0)
+                        _session.Ids.Reputation.Bump(_session.Ids.Carrier, -hits * 2m, "late-passenger");
+                }
+            }
         }
 
         if (_receiptDismissed)
         {
             _receiptOpen = false;
             _receipt.IsVisible = false;
-            _offers.IsVisible = true;
+            _offers.IsVisible = _nav.Current == MobilePhase.Jobs;
+            return;
+        }
+
+        // Do not steal Map / Jobs / Ship / Ledger after an intentional hub navigation.
+        // Settlement overlay is only forced while the captain is still on Dock (or already settling).
+        if (_nav.Current is not (MobilePhase.Dock or MobilePhase.Settlement or MobilePhase.InFlight))
+        {
+            _receiptOpen = false;
+            _receipt.IsVisible = false;
+            _offers.IsVisible = _nav.Current == MobilePhase.Jobs;
             return;
         }
 
@@ -522,22 +558,23 @@ internal sealed partial class MobileView : UserControl
             : "";
         var hasLevyClause = levyClause.Length > 0 && note.EndsWith(levyClause, StringComparison.Ordinal);
         var trip = hasLevyClause ? note[..^levyClause.Length] : note;
-        _feedback.Text = trip.StartsWith("Cash on arrival ", StringComparison.Ordinal)
-            ? trip.TrimEnd('.').Replace(". ", "\n", StringComparison.Ordinal)
-            : trip;
+        var waterfall = FormatSettlementWaterfall(
+            bridge,
+            trip.StartsWith("Cash on arrival ", StringComparison.Ordinal)
+                ? trip.TrimEnd('.').Replace(". ", "\n", StringComparison.Ordinal)
+                : trip);
         if (hasLevyClause && !LevyDue(bridge))
-            _feedback.Text += $"\n\n{levyClause.TrimStart()}";
+            waterfall += $"\n\n{levyClause.TrimStart()}";
+        _feedback.Text = waterfall;
         _receipt.IsVisible = true;
         HaulChrome.PaintReceipt(_receipt, !note.Contains("has not paid", StringComparison.OrdinalIgnoreCase));
-        if (!LevyDue(bridge))
+        if (!LevyDue(bridge) && _nav.Current is MobilePhase.Dock or MobilePhase.Settlement or MobilePhase.InFlight)
         {
+            // Never trap on a single "Choose the next load" path — settlement actions own the next step.
             _depart.IsVisible = false;
             _step.IsVisible = false;
-            _accept.IsVisible = true;
-            _accept.Content = "Choose the next load";
-            AutomationProperties.SetName(_accept, "Choose the next load");
-            CalypsoTheme.StyleButton(_accept, CalypsoButtonKind.Primary);
-            _accept.IsEnabled = true;
+            _accept.IsVisible = false;
+            _nav.OpenSettlement();
         }
     }
 
@@ -556,7 +593,7 @@ internal sealed partial class MobileView : UserControl
         if (bridge.Complete)
             return $"The run is over at {bridge.CurrentSystemName}. Cash {bridge.CashLine} is the result. Reload a checkpoint to play a choice again.";
         if (bridge.Underway)
-            return "You are sailing. The next choice is at the dock you are heading for. Wait, or step a day.";
+            return "In FTL. Continue voyage one day, or Arrive to run the remaining schedule to dock.";
 
         var coach = bridge.CoachLine;
         if (coach.StartsWith("NEXT:", StringComparison.Ordinal))
@@ -636,7 +673,8 @@ internal sealed partial class MobileView : UserControl
 
     private void RebuildOffers(CaptainBridgeModel bridge)
     {
-        var jobs = bridge.SpotJobs.Take(2).ToList();
+        // Full board — no Take(2). Jobs phase owns the rich contract list; Dock keeps a compact preview.
+        var jobs = bridge.SpotJobs.ToList();
         if (_spotIndex >= jobs.Count)
             _spotIndex = -1;
         if (_spotIndex < 0 && jobs.Count > 0)
@@ -655,17 +693,21 @@ internal sealed partial class MobileView : UserControl
         var signature = string.Join(
             "|",
             jobs.Select(job => $"{job.OriginSystemId}:{job.DestSystemId}:{job.SkuLabel}:{job.QuotedNet}:{job.AtOrigin}"))
-            + $"#{_spotIndex}:{quoteCash}";
+            + $"#{_spotIndex}:{quoteCash}:{_nav.Current}";
         if (signature == _offerSignature && _offers.Children.Count > 0)
             return;
         _offerSignature = signature;
 
         _offers.Children.Clear();
+        // Jobs phase owns the rich TrampContractBoard list in _exchangePanel — do not duplicate spots here.
+        if (_nav.Current != MobilePhase.Dock)
+            return;
+
         if (jobs.Count == 0)
         {
             _offers.Children.Add(new TextBlock
             {
-                Text = "No loads posted. Wait a day.",
+                Text = "0 contracts here. Open Map to depart empty, wait a day, or check the market.",
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = GraphicalProfile.TextBrush,
                 FontSize = 16,
@@ -673,12 +715,24 @@ internal sealed partial class MobileView : UserControl
             return;
         }
 
-        for (var i = 0; i < jobs.Count; i++)
+        var preview = jobs.Take(5).ToList();
+        if (jobs.Count > 5)
         {
-            var job = jobs[i];
-            var index = i;
-            var compare = jobs.Count > 1
-                ? jobs[i == 0 ? 1 : 0].QuotedNet
+            _offers.Children.Add(new TextBlock
+            {
+                Text = $"{jobs.Count} contracts posted · showing top 5 · open Jobs for the full board",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = HaulChrome.SkyMuted,
+                FontSize = 14,
+            });
+        }
+
+        for (var i = 0; i < preview.Count; i++)
+        {
+            var job = preview[i];
+            var index = jobs.IndexOf(job);
+            var compare = preview.Count > 1
+                ? preview[(i + 1) % preview.Count].QuotedNet
                 : decimal.MinValue;
             var result = new HaulQuote.CashResult(quoteCash, job.QuotedNet);
             var button = RouteCard(job, index == _spotIndex, result, compare, DrivePoints(HullPercent(bridge.HullLine)));
@@ -758,12 +812,14 @@ internal sealed partial class MobileView : UserControl
 
     private void PresentActions(CaptainBridgeModel bridge)
     {
-        var jobs = bridge.SpotJobs.Take(2).ToList();
+        var jobs = bridge.SpotJobs.ToList();
         var selected = _spotIndex >= 0 && _spotIndex < jobs.Count ? jobs[_spotIndex] : null;
         var levy = LevyDue(bridge);
-        var loaded = bridge.ManifestUsed >= 1m && bridge.DockedIdle && !bridge.Complete;
+        var loaded = (bridge.ManifestUsed >= 1m || (_session?.Player.Passengers.BunksUsed ?? 0) > 0)
+                     && bridge.DockedIdle && !bridge.Complete;
 
-        if (bridge.Complete)
+        if (bridge.Complete || _nav.Current is MobilePhase.Settlement or MobilePhase.Map
+            or MobilePhase.Ship or MobilePhase.Ledger or MobilePhase.Departure or MobilePhase.InFlight)
         {
             _accept.IsVisible = false;
             _depart.IsVisible = false;
@@ -774,7 +830,7 @@ internal sealed partial class MobileView : UserControl
         if (levy && bridge.DockedIdle)
         {
             _accept.IsVisible = false;
-            _offers.IsVisible = true;
+            _offers.IsVisible = _nav.Current is MobilePhase.Dock or MobilePhase.Jobs;
             _depart.IsVisible = true;
             _step.IsVisible = true;
             const string leave = "Leave today · pay 40";
@@ -793,8 +849,8 @@ internal sealed partial class MobileView : UserControl
         if (loaded)
         {
             _accept.IsVisible = false;
-            _depart.IsVisible = true;
-            var name = selected?.DestName ?? jobs.FirstOrDefault()?.DestName ?? "this dock";
+            _depart.IsVisible = _nav.Current is MobilePhase.Dock or MobilePhase.Jobs or MobilePhase.Ship;
+            var name = selected?.DestName ?? jobs.FirstOrDefault()?.DestName ?? "destination";
             var fuel = WholeCredits(selected?.QuotedBunker ?? jobs.FirstOrDefault()?.QuotedBunker ?? 0m);
             var label = $"Leave for {name} · Fuel {fuel}";
             _depart.Content = label;
@@ -805,8 +861,9 @@ internal sealed partial class MobileView : UserControl
         }
 
         _depart.IsVisible = false;
-        _accept.IsVisible = bridge.DockedIdle;
-        if (selected is not null)
+        _accept.IsVisible = bridge.DockedIdle && _nav.Current is MobilePhase.Dock or MobilePhase.Jobs
+                            && selected is not null;
+        if (selected is not null && _accept.IsVisible)
         {
             var label = $"Take {selected.DestName}";
             _accept.Content = label;

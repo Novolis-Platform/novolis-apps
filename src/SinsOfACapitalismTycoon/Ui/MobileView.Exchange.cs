@@ -320,10 +320,22 @@ internal sealed partial class MobileView
         Refresh();
     }
 
-    private void AddTradeButton(string text, string id, CalypsoButtonKind kind, Action action, bool enabled = true) =>
-        _exchangePanel.Children.Add(MarketButton(text, id, kind, action, enabled));
+    private void AddTradeButton(
+        string text,
+        string id,
+        CalypsoButtonKind kind,
+        Action action,
+        bool enabled = true,
+        string? accessibleName = null) =>
+        _exchangePanel.Children.Add(MarketButton(text, id, kind, action, enabled, accessibleName));
 
-    private static Button MarketButton(string text, string id, CalypsoButtonKind kind, Action action, bool enabled = true)
+    private static Button MarketButton(
+        string text,
+        string id,
+        CalypsoButtonKind kind,
+        Action action,
+        bool enabled = true,
+        string? accessibleName = null)
     {
         var button = new Button();
         ConfigureButton(button, text, id, kind, action);
@@ -334,7 +346,8 @@ internal sealed partial class MobileView
             Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = 19,
             Foreground = kind == CalypsoButtonKind.Quiet ? HaulChrome.SkyInk : button.Foreground,
         };
-        AutomationProperties.SetName(button, text.Replace('\n', ' '));
+        var access = (accessibleName ?? text).Replace('\n', ' ').Trim();
+        AutomationProperties.SetName(button, access);
         return button;
     }
 

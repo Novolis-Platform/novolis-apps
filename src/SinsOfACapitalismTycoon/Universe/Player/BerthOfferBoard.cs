@@ -5,23 +5,17 @@ namespace SinsOfACapitalismTycoon.Universe;
 /// <summary>Build Fat/Fair/Thin berth offers from dock/mesh spots + live freight.</summary>
 internal static class BerthOfferBoard
 {
+  /// <summary>No artificial two-offer cap — show the full dock/mesh board.</summary>
+  public const int MaxOffers = 64;
+
   public static string MarginBand(decimal margin)
   {
     if (margin > CampaignWorld.BerthMarginFat)
-    {
       return "Fat";
-    }
-
     if (margin >= CampaignWorld.BerthMarginFair)
-    {
       return "Fair";
-    }
-
     if (margin > 0m)
-    {
       return "Thin";
-    }
-
     return "None";
   }
 
@@ -29,26 +23,18 @@ internal static class BerthOfferBoard
   public static string TimeValueHint(TransitProfile profile, string distanceHint)
   {
     if (profile == TransitProfile.PriorityCommercial)
-    {
       return "time-sensitive · delay eats pay";
-    }
-
     if (profile == TransitProfile.SlowEconomic)
-    {
       return "bulk forgives delay";
-    }
-
     if (distanceHint.Contains("long", StringComparison.OrdinalIgnoreCase)
         || distanceHint.Contains("12", StringComparison.Ordinal))
-    {
       return "long haul · clock matters";
-    }
-
     return "standard clock";
   }
 
   /// <summary>
-  /// Dock mode: locals + live rumors. Mesh mode: digests only; empty → Wait (honest).
+  /// Dock mode: all locals + live rumors. Mesh mode: digests; empty → Wait (honest).
+  /// Counts are market-driven: 0, 1, 2, 7, 12+ are all valid.
   /// </summary>
   public static (IReadOnlyList<BerthOffer> Offers, IReadOnlyList<CaptainJobBoard.SpotCandidate> Spots)
     Build(
@@ -56,19 +42,20 @@ internal static class BerthOfferBoard
       IReadOnlyList<CaptainJobBoard.SpotCandidate> liveFreight,
       bool dockBoardOnly)
   {
-    var offers = new List<BerthOffer>(3);
-    var spots = new List<CaptainJobBoard.SpotCandidate>(3);
+    var offers = new List<BerthOffer>(16);
+    var spots = new List<CaptainJobBoard.SpotCandidate>(16);
     var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     void AddSpotOffer(CaptainJobBoard.SpotCandidate s, BerthOfferKind kind)
     {
+      if (offers.Count >= MaxOffers)
+        return;
+
       var key = string.IsNullOrEmpty(s.LogicalKey)
         ? $"{s.OriginSystemId}|{s.DestSystemId}|{s.SkuLabel}|{s.Quantity:0}"
         : s.LogicalKey;
       if (!seen.Add(key))
-      {
         return;
-      }
 
       spots.Add(s);
       var idx = spots.Count - 1;
@@ -102,84 +89,51 @@ internal static class BerthOfferBoard
     var locals = boardSpots
       .Where(s => s.AtOrigin)
       .OrderByDescending(s => s.Margin)
+      .ThenBy(s => s.DestSystemId, StringComparer.OrdinalIgnoreCase)
       .ToList();
 
     if (dockBoardOnly)
     {
       foreach (var s in liveFreight.Where(x => x.AtOrigin).OrderByDescending(x => x.Margin))
       {
-        if (locals.Count >= 2)
-        {
-          break;
-        }
-
         var key = string.IsNullOrEmpty(s.LogicalKey)
           ? $"{s.OriginSystemId}|{s.DestSystemId}|{s.SkuLabel}|{s.Quantity:0}"
           : s.LogicalKey;
         if (locals.Any(l =>
-              (string.IsNullOrEmpty(l.LogicalKey) ? $"{l.OriginSystemId}|{l.DestSystemId}|{l.SkuLabel}|{l.Quantity:0}" : l.LogicalKey)
-                .Equals(key, StringComparison.OrdinalIgnoreCase)))
-        {
+              (string.IsNullOrEmpty(l.LogicalKey)
+                ? $"{l.OriginSystemId}|{l.DestSystemId}|{l.SkuLabel}|{l.Quantity:0}"
+                : l.LogicalKey)
+              .Equals(key, StringComparison.OrdinalIgnoreCase)))
           continue;
-        }
-
         locals.Add(s);
       }
     }
 
-    var picked = locals.Take(2).ToList();
-    var capital = locals.FirstOrDefault(s =>
-      s.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase));
-    if (capital is not null && picked.All(s => !s.SkuLabel.Equals("Capital", StringComparison.OrdinalIgnoreCase)))
-    {
-      if (picked.Count >= 2)
-        picked[1] = capital;
-      else
-        picked.Add(capital);
-    }
-
-    foreach (var s in picked)
-    {
+    foreach (var s in locals)
       AddSpotOffer(s, BerthOfferKind.Local);
-    }
 
-    if (dockBoardOnly && offers.Count < 2)
+    if (dockBoardOnly)
     {
       foreach (var s in liveFreight.Where(x => !x.AtOrigin).OrderByDescending(x => x.Margin))
-      {
-        if (offers.Count >= 2)
-        {
-          break;
-        }
-
         AddSpotOffer(s, BerthOfferKind.Rumor);
-      }
     }
-    else if (!dockBoardOnly && offers.Count < 2)
+    else
     {
-      // Mesh digests that are remote to this berth — still Mesh truth, not live fill.
       foreach (var s in boardSpots.Where(x => !x.AtOrigin).OrderByDescending(x => x.Margin))
-      {
-        if (offers.Count >= 2)
-        {
-          break;
-        }
-
         AddSpotOffer(s, BerthOfferKind.Rumor);
-      }
     }
 
     if (offers.Count == 0)
     {
       var hook = dockBoardOnly
-        ? "Nothing on this berth — wait or steam when a rumor appears"
+        ? "Nothing on this berth — wait, open the market, change destination, or depart empty"
         : "Mesh digests empty — switch to Dock for live berth";
       offers.Add(new BerthOffer(
         BerthOfferKind.Wait,
         "Hold berth",
         "None",
         hook,
-        "Wait · next board pulse ~2d",
+        "Explore systems · neighborhood map",
         Spot: null,
         SpotIndex: -1,
         WaitDaysHint: 2));

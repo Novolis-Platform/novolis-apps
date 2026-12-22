@@ -262,7 +262,8 @@ internal static class CampaignRunner
     /// <summary>
     /// True when Calypso is idle on dock (or grounded) and James must act,
     /// or the intent stack is blocked waiting on fuel/cargo/input.
-    /// Underway / pending departure / queued orders keep time flowing.
+    /// Underway / pending departure / queued orders keep time flowing for
+    /// <see cref="NeedsPlayerDecision"/> — voyage pacing uses <see cref="NeedsVoyageBeat"/>.
     /// </summary>
     public bool NeedsPlayerDecision()
     {
@@ -296,6 +297,23 @@ internal static class CampaignRunner
 
       // Docked idle (any LastDecision — including refuse/fail lines) needs James.
       return true;
+    }
+
+    /// <summary>
+    /// HardPause voyage beat: pause after each pulse while Calypso is in transit or
+    /// has a pending plan so Continue / Arrive are real playable actions (no silent teleport).
+    /// Schedule math stays <see cref="CalypsoFtlClock"/> / <see cref="CalypsoRouteTiming"/>.
+    /// </summary>
+    public bool NeedsVoyageBeat()
+    {
+      if (!Player.Enabled || Player.Autopilot || Player.VoyageFastForward)
+        return false;
+
+      var world = Sim.State.World;
+      var firm = Ids.Carrier;
+      return CarrierUnderway()
+             || world.PendingPlanShipments.Any(p => p.FirmId.Equals(firm))
+             || world.PendingPlanRepositions.Any(p => p.FirmId.Equals(firm));
     }
 
     /// <summary>Sticky decision attention + sim speed (0..1).</summary>
@@ -463,6 +481,16 @@ internal static class CampaignRunner
       {
         ct.ThrowIfCancellationRequested();
         var step = (int)Math.Min(hoursPerPulse, _remaining);
+        // HardPause voyage beat: advance hour-by-hour while Calypso is in transit / pending
+        // so short HYG hops cannot finish inside a single silent 24h Continue.
+        if (Player.Attention == DecisionAttention.HardPause
+            && !Player.VoyageFastForward
+            && (NeedsVoyageBeat()
+                || Player.Orders.Count > 0))
+        {
+          step = Math.Min(step, 1);
+        }
+
         var ran = await _pulse.PulseDaysAsync(step).ConfigureAwait(false);
         if (ran <= 0)
         {
@@ -532,13 +560,19 @@ internal static class CampaignRunner
           PauseMode = CaptainPauseMode.UntilDecision;
         }
 
+        // Clear fast-forward once the hull is idle on dock again.
+        if (Player.VoyageFastForward && NeedsPlayerDecision())
+          Player.VoyageFastForward = false;
+
         var shouldWait = (Player.SoftFailRaised && !Player.Autopilot) || PauseMode switch
         {
           CaptainPauseMode.Never => false,
           CaptainPauseMode.EveryDay => true,
-          // HardPause only for ordinary decisions; RunAlways / SoftSlow never hard-gate those.
+          // HardPause gates dock decisions and each underway day (voyage beat).
+          // VoyageFastForward skips mid-hop pauses until the next dock decision.
           CaptainPauseMode.UntilDecision =>
-            Player.Attention == DecisionAttention.HardPause && NeedsPlayerDecision(),
+            Player.Attention == DecisionAttention.HardPause
+            && (NeedsPlayerDecision() || NeedsVoyageBeat()),
           _ => false
         };
 
