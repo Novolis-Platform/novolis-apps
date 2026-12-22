@@ -23,6 +23,7 @@
     <Project Path="src/PresenceLedger/PresenceLedger.Core/PresenceLedger.Core.csproj" />
     <Project Path="src/PresenceLedger/PresenceLedger.Storage/PresenceLedger.Storage.csproj" />
     <Project Path="src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj" />
+    <Project Path="src/Reach/Reach.Host.Linux/Reach.Host.Linux.csproj" />
     <Project Path="src/ReadAloud/ReadAloud.Desktop/ReadAloud.Desktop.csproj" />
     <Project Path="src/ReadAloud/ReadAloud/ReadAloud.csproj" />
     <Project Path="src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.Core.csproj" />
