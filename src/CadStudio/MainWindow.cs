@@ -395,6 +395,12 @@ internal sealed class MainWindow : Window
         row.Children.Add(Btn("Dim", () => ExecTool("dimension"), "cad.studio.tool.dimension"));
         row.Children.Add(Btn("Box", () => ExecPrompt("Box(1,1,1)"), "cad.studio.tool.box"));
         row.Children.Add(Btn("Extrude", () => ExecPrompt("Extrude(2.4)"), "cad.studio.tool.extrude"));
+        row.Children.Add(Btn("Sketch", () => ExecCad(CadSessionActionIds.AddSketch), "cad.studio.tool.sketch"));
+        row.Children.Add(Btn("Cut", () => ExecCad(CadSessionActionIds.ExtrudeCut, height: 0.01f), "cad.studio.tool.cut"));
+        row.Children.Add(Btn("Revolve", () => ExecCad(CadSessionActionIds.Revolve), "cad.studio.tool.revolve"));
+        row.Children.Add(Btn("Hole", () => ExecCad(CadSessionActionIds.Hole, diameter: 0.008f), "cad.studio.tool.hole"));
+        row.Children.Add(Btn("Fillet", () => ExecCad(CadSessionActionIds.Fillet, radius: 0.002f), "cad.studio.tool.fillet"));
+        row.Children.Add(Btn("Chamfer", () => ExecCad(CadSessionActionIds.Chamfer, distance: 0.002f), "cad.studio.tool.chamfer"));
         row.Children.Add(Sep());
 
         row.Children.Add(SectionLabel("Snap"));
@@ -624,6 +630,27 @@ internal sealed class MainWindow : Window
 
     private void ExecTool(string tool) =>
         _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.SetTool, Tool = tool });
+
+    private void ExecCad(string actionId, float? height = null, float? diameter = null, float? radius = null, float? distance = null)
+    {
+        var props = new Dictionary<string, string>();
+        if (height is { } h)
+            props["height"] = h.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (diameter is { } d)
+            props["diameter"] = d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (radius is { } r)
+            props["radius"] = r.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (distance is { } dist)
+            props["distance"] = dist.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var result = _cad.Execute(new CadCommandDto { ActionId = actionId, Properties = props });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _feedback.SetStatus($"OK — {actionId}");
+            InvalidateDraftViews();
+        }
+    }
 
     private void ExecPrompt(string prompt)
     {
