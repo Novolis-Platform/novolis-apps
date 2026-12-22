@@ -22,7 +22,8 @@ internal sealed class ChapterRail : Border
 
     public ChapterRail()
     {
-        BorderBrush = GraphicalProfile.BorderBrush;
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
+        GraphicalProfileBinding.Bind(this, BorderBrushProperty, GraphicalProfile.BorderResourceKey);
         BorderThickness = new Thickness(0, 0, 1, 0);
         ColumnsButton = new Button
         {
@@ -31,11 +32,11 @@ internal sealed class ChapterRail : Border
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(8, 2),
             Background = Brushes.Transparent,
-            BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(1),
-            Foreground = GraphicalProfile.TextBrush,
             FontSize = 12,
         };
+        GraphicalProfileBinding.Bind(ColumnsButton, Button.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
+        GraphicalProfileBinding.Bind(ColumnsButton, Button.ForegroundProperty, GraphicalProfile.TextResourceKey);
         _scroll.Content = _rows;
         var host = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(ColumnsButton, Dock.Top);
@@ -69,6 +70,18 @@ internal sealed class ChapterRail : Border
         _keep = true;
         for (var i = 0; i < chapters.Count; i++)
             Paint(_slots[i], chapters[i], showPov, showLocation, showDate, showStatus);
+    }
+
+    public void RefreshTheme()
+    {
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
+        GraphicalProfileBinding.Bind(this, BorderBrushProperty, GraphicalProfile.BorderResourceKey);
+        foreach (var slot in _slots)
+        {
+            slot.Button.Background = slot.Button.BorderThickness.Left > 0
+                ? GraphicalProfile.RaisedBrush
+                : Brushes.Transparent;
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -107,18 +120,18 @@ internal sealed class ChapterRail : Border
         {
             var title = new TextBlock
             {
-                Foreground = GraphicalProfile.TextBrush,
                 FontFamily = GraphicalProfile.BodyFont,
                 TextWrapping = TextWrapping.Wrap,
             };
+            GraphicalProfileBinding.Bind(title, TextBlock.ForegroundProperty, GraphicalProfile.TextResourceKey);
             var meta = new TextBlock
             {
                 FontSize = 11,
-                Foreground = GraphicalProfile.TextBrush,
                 Opacity = 0.62,
                 FontFamily = GraphicalProfile.BodyFont,
                 TextWrapping = TextWrapping.Wrap,
             };
+            GraphicalProfileBinding.Bind(meta, TextBlock.ForegroundProperty, GraphicalProfile.TextResourceKey);
             var stack = new StackPanel();
             stack.Children.Add(title);
             stack.Children.Add(meta);

@@ -100,19 +100,40 @@ internal sealed class StudioSurface : UserControl
     public event EventHandler<ColumnWidths>? ColumnsResized;
     public event EventHandler? IssueSelectionChanged;
     public event EventHandler<DateSkewRequest>? DatesSkewed;
+    public event EventHandler? ThemeRefreshRequested;
 
     string? _openIssueId;
     double _issueHeight = 200;
 
     public StudioSurface()
     {
-        Background = GraphicalProfile.BackgroundBrush;
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         _pdf = PdfViewer(packetPath: null);
         _chapters.ChapterChosen += (_, id) => ChapterChosen?.Invoke(this, id);
         _chapters.InsertRequested += (_, where) => InsertChapterRequested?.Invoke(this, where);
         _chapters.ColumnsButton.Flyout = new Flyout { Content = ColumnsMenu() };
         _markdown.ZoomScaleChanged += (_, scale) => SetPreviewZoom(scale);
         _pdf.ZoomChanged += (_, scale) => SetPreviewZoom(scale);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (Application.Current is { } app)
+            app.ActualThemeVariantChanged += OnThemeVariantChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (Application.Current is { } app)
+            app.ActualThemeVariantChanged -= OnThemeVariantChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    void OnThemeVariantChanged(object? sender, EventArgs e)
+    {
+        _chapters.RefreshTheme();
+        ThemeRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public void UpdatePageStatus(bool dirty, bool canPush)
@@ -373,12 +394,8 @@ internal sealed class StudioSurface : UserControl
         Pin(unpin, Dock.Bottom);
         root.Children.Add(unpin);
         var activity = _issueActivity.TryGetValue(open.Id.Value, out var found) ? found : WorkIssueActivity.None;
-        var theme = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light
-            ? MarkdownPreviewTheme.GitHubLight
-            : MarkdownPreviewTheme.StudioDark;
         var preview = new MarkdownPreviewPane
         {
-            PreviewTheme = theme,
             SideMarginFraction = 0,
             Markdown = IssueMarkdown(open, activity),
         };
@@ -746,10 +763,7 @@ internal sealed class StudioSurface : UserControl
 
     Control MarkdownView(string markdown)
     {
-        var theme = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light
-            ? MarkdownPreviewTheme.GitHubLight
-            : MarkdownPreviewTheme.StudioDark;
-        _markdown.PreviewTheme = theme;
+        var theme = MarkdownPreviewThemeResolver.FromApplication();
         var source = markdown.Replace("\r\n", "\n", StringComparison.Ordinal);
         var html = MarkdownPreviewHtml.ToBodyHtml(source, theme)
             .Replace("<hr>", "<div style=\"height:2.4em\"></div>", StringComparison.Ordinal)

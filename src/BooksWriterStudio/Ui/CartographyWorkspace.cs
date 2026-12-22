@@ -213,9 +213,9 @@ internal sealed class CartographyWorkspace : UserControl
     {
         var root = new DockPanel
         {
-            Background = GraphicalProfile.BackgroundBrush,
             LastChildFill = true,
         };
+        GraphicalProfileBinding.Bind(root, DockPanel.BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
 
         var toolbar = new StackPanel
         {

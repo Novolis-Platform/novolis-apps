@@ -65,6 +65,7 @@ internal sealed class PagePresenter
             _shell.WorkItems.UnpinWorking(new Novolis.Work.WorkIssueId(id));
             Show();
         };
+        _shell.Surface.ThemeRefreshRequested += (_, _) => Show();
     }
 
     public void OpenPreview(PreviewLayout layout, PreviewRender render)

@@ -18,7 +18,6 @@ internal sealed class ReadAnythingPane : Border
 {
     readonly MarkdownPreviewPane _preview = new()
     {
-        PreviewTheme = MarkdownPreviewTheme.StudioDark,
         ZoomScale = 1.08,
         SideMarginFraction = 0.10,
         IsVisible = false,
@@ -57,7 +56,7 @@ internal sealed class ReadAnythingPane : Border
 
     public ReadAnythingPane()
     {
-        Background = GraphicalProfile.BackgroundBrush;
+        GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
 
