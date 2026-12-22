@@ -12,10 +12,10 @@ public sealed class CiMatrixPlannerTests
 
         await Assert.That(document.Apps).Count().IsEqualTo(23);
         await Assert.That(plan.Linux).Count().IsEqualTo(17);
-        await Assert.That(plan.Android).Count().IsEqualTo(14);
+        await Assert.That(plan.Android).Count().IsEqualTo(15);
         await Assert.That(plan.Windows).Count().IsEqualTo(10);
-        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(42);
-        await Assert.That(plan.Summary.EstimatedWorkloadInstalls).IsEqualTo(14);
+        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(43);
+        await Assert.That(plan.Summary.EstimatedWorkloadInstalls).IsEqualTo(15);
     }
 
     [Test]
@@ -60,7 +60,7 @@ public sealed class CiMatrixPlannerTests
 
         await Assert.That(plan.Summary.SelectedApps).IsEqualTo(23);
         await Assert.That(plan.Linux).Count().IsEqualTo(17);
-        await Assert.That(plan.Android).Count().IsEqualTo(14);
+        await Assert.That(plan.Android).Count().IsEqualTo(15);
     }
 
     [Test]
