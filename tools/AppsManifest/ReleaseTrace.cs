@@ -53,7 +53,13 @@ internal static class ReleaseTrace
         return args;
     }
 
-    internal static void WriteStamp(string publishDir, string name, string appId, string version, string? commit)
+    internal static void WriteStamp(
+        string publishDir,
+        string name,
+        string appId,
+        string version,
+        string? commit,
+        string channel = "windows-inno")
     {
         var stamp = new ReleaseStamp
         {
@@ -61,7 +67,7 @@ internal static class ReleaseTrace
             AppId = appId,
             Version = version,
             Commit = string.IsNullOrWhiteSpace(commit) ? null : commit,
-            Channel = "windows-inno",
+            Channel = channel,
             Repository = Repository,
             Release = $"{Repository}/releases/tag/v{version}",
             BuiltAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),

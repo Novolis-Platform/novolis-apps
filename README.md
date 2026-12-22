@@ -59,9 +59,9 @@ dotnet run --project d:\novolis\novolis-apps\tools\AppsManifest\AppsManifest.csp
 | | Meaning |
 |---|---|
 | **Local** | Platforms you can restore/build/debug (may include Linux or Windows MAUI without shipping them) |
-| **Ship** | GitHub Release channels that produce artifacts (`windows-inno`, `android-apk`) |
+| **Ship** | GitHub Release channels that produce artifacts (`windows-inno`, `linux-tar`, `android-apk`) |
 
-Reach is the only app that ships `linux-tar`. Other apps keep Linux as a local or PR capability where the stack supports it.
+Linux desktop apps that already run on Linux ship `linux-tar`: a per-user installer and a portable tarball. Windows-only hosts stay on `windows-inno`.
 
 ## Releases
 
@@ -71,7 +71,7 @@ PR/merge CI validates **changed apps only** (scoped solutions + tests; Android c
 |---------|-----------|
 | `windows-inno` | Per-user Inno under `%LocalAppData%\Programs\Novolis\…` + one installer `.exe` per app + SHA-256 |
 | `android-apk` | Installable APK + SHA-256 |
-| `linux-tar` | Self-contained `linux-x64` tarball. Declared only by Reach |
+| `linux-tar` | Per-user `.run` installer under `~/.local/share/novolis/programs/…` plus a self-contained `linux-x64` tarball |
 
 Version format: `YEAR.MAJOR.MINOR.BUILD` from `build/version.json` plus workflow run number.
 
@@ -98,10 +98,10 @@ pwsh -File d:\novolis\novolis-apps\scripts\build-installer.ps1 -App CadStudio
 
 | App | Stack | Ship | Local |
 |-----|-------|------|-------|
-| Books Writer Studio | avalonia-desktop | windows-inno | windows, linux |
-| Novolis CAD Studio | avalonia-desktop | windows-inno | windows, linux |
-| Sketch Studio | avalonia-mobile | windows-inno, android-apk | windows, linux, android |
-| Sins of a Capitalism Tycoon | avalonia-mobile | windows-inno, android-apk | windows, linux, android |
+| Books Writer Studio | avalonia-desktop | windows-inno, linux-tar | windows, linux |
+| Novolis CAD Studio | avalonia-desktop | windows-inno, linux-tar | windows, linux |
+| Sketch Studio | avalonia-mobile | windows-inno, linux-tar, android-apk | windows, linux, android |
+| Sins of a Capitalism Tycoon | avalonia-mobile | windows-inno, linux-tar, android-apk | windows, linux, android |
 | Live Studio | avalonia-desktop | windows-inno | windows, linux |
 | Books Mobile | avalonia-mobile | windows-inno, android-apk | windows, linux, android |
 | Read Aloud | avalonia-mobile | windows-inno, android-apk | windows, linux, android |

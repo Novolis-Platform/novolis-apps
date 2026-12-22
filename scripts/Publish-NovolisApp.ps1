@@ -377,55 +377,26 @@ function Publish-NovolisLinuxApp {
         Select-Object -First 1
     if (-not $app) { throw "Unknown linux-tar app key: $AppKey" }
 
-    $project = Join-Path $RepoRoot $ProjectRelativePath
-    $stagingDir = Join-Path $RepoRoot "artifacts/$AppKey/linux"
-    $publishDir = Join-Path $stagingDir 'app'
-    New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
-
-    $versionArgs = @(
-        "-p:PackageVersion=$PackageVersion"
-        "-p:AssemblyVersion=$AssemblyVersion"
-        "-p:FileVersion=$FileVersion"
-        "-p:InformationalVersion=$PackageVersion"
-    )
-    $cfgArgs = @()
-    $nugetConfig = Join-Path $RepoRoot 'nuget.config'
-    if (Test-Path $nugetConfig) {
-        $cfgArgs = @('--configfile', $nugetConfig)
+    $manifestTool = Join-Path $RepoRoot 'tools/AppsManifest/AppsManifest.csproj'
+    $json = & dotnet run --project $manifestTool --no-launch-profile -- publish `
+        --repo $RepoRoot `
+        --app $AppKey `
+        --channel linux-tar `
+        --version $PackageVersion `
+        --assembly-version $AssemblyVersion `
+        --file-version $FileVersion
+    if ($LASTEXITCODE -ne 0) { throw "Linux publish failed with exit code $LASTEXITCODE." }
+    $item = $json | ConvertFrom-Json
+    if (-not $item.tarPath -or -not $item.installerPath) {
+        throw "Linux publish did not return the tarball and installer for $AppKey."
     }
-
-    Write-Host "Publishing $AppKey $PackageVersion (linux-x64)..."
-    & dotnet restore $project -r linux-x64 @cfgArgs @versionArgs | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Restore failed with exit code $LASTEXITCODE." }
-
-    & dotnet publish $project `
-        -c Release `
-        -r linux-x64 `
-        --self-contained true `
-        --no-restore `
-        -o $publishDir `
-        @versionArgs | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Publish failed with exit code $LASTEXITCODE." }
-
-    $executable = Join-Path $publishDir $app.ExeName
-    if (-not (Test-Path -LiteralPath $executable)) {
-        throw "Expected Linux executable not found: $executable"
-    }
-
-    $tarName = $app.ArtifactPrefix + '-' + $PackageVersion + '-linux-x64.tar.gz'
-    $tarPath = Join-Path $stagingDir $tarName
-    if (Test-Path -LiteralPath $tarPath) {
-        Remove-Item -LiteralPath $tarPath -Force
-    }
-
-    & tar -C $publishDir -czf $tarPath .
-    if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE." }
-    Write-Host "Linux tarball: $tarPath"
 
     $artifact = New-Object System.Collections.Hashtable
     $artifact['AppKey'] = $AppKey
-    $artifact['TarPath'] = $tarPath
-    $artifact['TarName'] = $tarName
+    $artifact['TarPath'] = $item.tarPath
+    $artifact['TarName'] = Split-Path $item.tarPath -Leaf
+    $artifact['InstallerPath'] = $item.installerPath
+    $artifact['InstallerName'] = Split-Path $item.installerPath -Leaf
     return (New-Object PSObject -Property $artifact)
 }
 

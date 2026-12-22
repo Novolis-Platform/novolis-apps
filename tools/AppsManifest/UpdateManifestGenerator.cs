@@ -147,6 +147,7 @@ internal static class UpdateManifestGenerator
         {
             "windowsinstaller" => ("windowsInstaller", "windows", "win-x64", "x64", "application/vnd.microsoft.portable-executable"),
             "windowsportable" => ("windowsPortable", "windows", "win-x64", "x64", "application/zip"),
+            "linuxinstaller" => ("linuxInstaller", "linux", "linux-x64", "x64", "application/x-shar"),
             "linuxtargz" => ("linuxTarGz", "linux", "linux-x64", "x64", "application/gzip"),
             "androidapk" => ("androidApk", "android", null, null, "application/vnd.android.package-archive"),
             _ => throw new InvalidOperationException($"Unsupported update artifact kind '{kind}'."),

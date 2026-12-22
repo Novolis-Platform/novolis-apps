@@ -711,7 +711,7 @@ internal static class Program
         channel.ToLowerInvariant() switch
         {
             "windows-inno" => ["windowsInstaller", "windowsPortable"],
-            "linux-tar" => ["linuxTarGz"],
+            "linux-tar" => ["linuxInstaller", "linuxTarGz"],
             "android-apk" => ["androidApk"],
             _ => [],
         };

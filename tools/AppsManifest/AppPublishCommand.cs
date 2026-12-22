@@ -170,6 +170,16 @@ internal static class AppPublishCommand
         if (!File.Exists(executable))
             throw new InvalidOperationException($"Expected Linux executable not found: {executable}");
 
+        var icon = Path.Combine(repoRoot, "icon.png");
+        if (File.Exists(icon))
+            File.Copy(icon, Path.Combine(publishDir, "icon.png"), overwrite: true);
+
+        var commit = ReleaseTrace.ResolveCommit(repoRoot);
+        var appId = string.IsNullOrWhiteSpace(app.Update?.AppId)
+            ? app.Windows?.AppId ?? $"Novolis.{app.Choice}"
+            : app.Update.AppId;
+        ReleaseTrace.WriteStamp(publishDir, app.DisplayName, appId, packageVersion, commit, "linux-tar");
+
         var tarName = $"{app.ArtifactPrefix}-{packageVersion}-linux-x64.tar.gz";
         var tarPath = Path.Combine(stagingDir, tarName);
         if (File.Exists(tarPath))
@@ -178,7 +188,20 @@ internal static class AppPublishCommand
         ProcessRunner.Run("tar", repoRoot, ["-C", publishDir, "-czf", tarPath, "."]);
         Console.Error.WriteLine($"Linux tarball: {tarPath}");
 
-        return new PublishResult { TarPath = tarPath };
+        var installerName = $"{app.ArtifactPrefix}-{packageVersion}-linux-x64-setup.run";
+        var installerPath = Path.Combine(stagingDir, installerName);
+        if (File.Exists(installerPath))
+            File.Delete(installerPath);
+        LinuxUserInstaller.Build(
+            publishDir,
+            installerPath,
+            app.Key,
+            app.DisplayName,
+            app.Linux.ExeName,
+            packageVersion);
+        Console.Error.WriteLine($"Linux installer: {installerPath}");
+
+        return new PublishResult { TarPath = tarPath, InstallerPath = installerPath };
     }
 
     private static void DotnetRestore(

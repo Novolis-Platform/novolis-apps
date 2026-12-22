@@ -163,6 +163,9 @@ public sealed class CiMatrixPlannerTests
 
         await Assert.That(reach.Ship.Contains("windows-inno")).IsTrue();
         await Assert.That(reach.Ship.Contains("linux-tar")).IsTrue();
+        var books = LoadManifest().Apps.Single(app => app.Key == "books-writer-studio");
+        await Assert.That(books.Ship.Contains("linux-tar")).IsTrue();
+        await Assert.That(books.Linux?.ExeName).IsEqualTo("BooksWriterStudio");
         await Assert.That(reach.Ship.Contains("android-apk")).IsTrue();
         await Assert.That(reach.Linux?.Project)
             .IsEqualTo("src/Reach/Reach.Client.Linux/Reach.Client.Linux.csproj");

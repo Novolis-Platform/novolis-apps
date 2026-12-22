@@ -17,8 +17,8 @@
     "linux-tar": {
       "id": "linux-tar",
       "runner": "ubuntu-latest",
-      "artifacts": ["tar.gz", "sha256"],
-      "description": "Self-contained Linux client tarball for direct installation."
+      "artifacts": ["installer", "tar.gz", "sha256"],
+      "description": "Per-user Linux installer plus a self-contained linux-x64 tarball."
     }
   },
   "apps": [
@@ -40,7 +40,7 @@
         "all": ["src/BooksWriterStudio/BooksWriterStudio.csproj", "tests/BooksWriterStudio.Unit/BooksWriterStudio.Unit.csproj"]
       },
       "local": ["windows", "linux"],
-      "ship": ["windows-inno"],
+      "ship": ["windows-inno", "linux-tar"],
       "validation": {
         "changedPathGlobs": ["src/BooksWriterStudio/**", "tests/BooksWriterStudio.Unit/**"],
         "runTests": true,
@@ -60,6 +60,10 @@
         "fileAssociationsAllowed": false
       },
       "android": null,
+      "linux": {
+        "project": "src/BooksWriterStudio/BooksWriterStudio.csproj",
+        "exeName": "BooksWriterStudio"
+      },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\books-writer-studio",
         "cacheRoot": "%LOCALAPPDATA%\\Novolis\\books-writer-studio\\cache",
@@ -88,7 +92,7 @@
         "all": ["src/CadStudio/CadStudio.csproj", "tests/CadStudio.Unit/CadStudio.Unit.csproj"]
       },
       "local": ["windows", "linux"],
-      "ship": ["windows-inno"],
+      "ship": ["windows-inno", "linux-tar"],
       "validation": {
         "changedPathGlobs": ["src/CadStudio/**", "tests/CadStudio.Unit/**"],
         "runTests": true,
@@ -108,6 +112,10 @@
         "fileAssociationsAllowed": false
       },
       "android": null,
+      "linux": {
+        "project": "src/CadStudio/CadStudio.csproj",
+        "exeName": "CadStudio"
+      },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\CAD Studio",
         "cacheRoot": "%LOCALAPPDATA%\\Novolis\\CAD Studio\\cache",
@@ -139,7 +147,7 @@
         ]
       },
       "local": ["windows", "linux", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "ship": ["windows-inno", "linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/SketchStudio/**"],
         "runTests": false,
@@ -167,6 +175,10 @@
         "usesCleartextTraffic": false,
         "permissionAllowlist": [],
         "networkPolicy": "none"
+      },
+      "linux": {
+        "project": "src/SketchStudio/SketchStudio.csproj",
+        "exeName": "SketchStudio"
       },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\sketch-studio",
@@ -205,7 +217,7 @@
         ]
       },
       "local": ["windows", "linux", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "ship": ["windows-inno", "linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/SinsOfACapitalismTycoon/**", "tests/SinsOfACapitalismTycoon.Unit/**"],
         "runTests": true,
@@ -233,6 +245,10 @@
         "usesCleartextTraffic": false,
         "permissionAllowlist": ["android.permission.INTERNET"],
         "networkPolicy": "loopback-session"
+      },
+      "linux": {
+        "project": "src/SinsOfACapitalismTycoon/SinsOfACapitalismTycoon.csproj",
+        "exeName": "SinsOfACapitalismTycoon"
       },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\sins-of-a-capitalism-tycoon",
@@ -1020,7 +1036,7 @@
         ]
       },
       "local": ["windows", "linux"],
-      "ship": ["windows-inno"],
+      "ship": ["windows-inno", "linux-tar"],
       "validation": {
         "changedPathGlobs": ["src/AssetStudio/**", "tests/AssetStudio.Unit/**"],
         "runTests": true,
@@ -1041,6 +1057,10 @@
         "fileAssociationsAllowed": false
       },
       "android": null,
+      "linux": {
+        "project": "src/AssetStudio/AssetStudio.csproj",
+        "exeName": "AssetStudio"
+      },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\asset-studio",
         "cacheRoot": "%LOCALAPPDATA%\\Novolis\\asset-studio\\cache",
@@ -1143,7 +1163,7 @@
         ]
       },
       "local": ["windows", "linux", "android"],
-      "ship": ["windows-inno", "android-apk"],
+      "ship": ["windows-inno", "linux-tar", "android-apk"],
       "validation": {
         "changedPathGlobs": ["src/Sudoku/**", "tests/Sudoku.App.Tests/**", "tests/Sudoku.Core.Tests/**", "tests/Sudoku.Storage.Tests/**"],
         "runTests": true,
@@ -1172,6 +1192,10 @@
         "usesCleartextTraffic": false,
         "permissionAllowlist": [],
         "networkPolicy": "none"
+      },
+      "linux": {
+        "project": "src/Sudoku/Sudoku.Desktop/Sudoku.Desktop.csproj",
+        "exeName": "Novolis.Sudoku"
       },
       "data": {
         "appDataRoot": "%LOCALAPPDATA%\\Novolis\\sudoku",

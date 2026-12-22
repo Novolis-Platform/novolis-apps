@@ -25,7 +25,16 @@ library workflow `dotnet-release-publish`. Either can become an input on this
 release later. Neither runs now, and neither copies or replaces the GitHub
 Release assets.
 
-A full release builds only channels listed in `ship`. Reach is the only `linux-tar`. Apps that do not declare a channel do not get that artifact.
+A full release builds only channels listed in `ship`. Apps that do not declare a channel do not get that artifact.
+
+### linux-tar
+
+- Self-contained `linux-x64` publish
+- Per-user installer `.run`, no root: `chmod +x` the download, then run it
+- Installs under `~/.local/share/novolis/programs/<app>` and adds an applications-menu entry
+- Portable `.tar.gz` of the same payload
+- Uninstall with `uninstall.sh` in the install directory; documents and settings stay
+- `Novolis.Release.json` sits beside the program
 
 ## Channels
 
