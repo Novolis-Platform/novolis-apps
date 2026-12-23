@@ -27,7 +27,7 @@ using Novolis.Modeling;
 
 namespace CadStudio;
 
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
     private readonly CadSessionService _cad;
     private readonly CadSessionService _shipCad;
@@ -150,6 +150,7 @@ internal sealed class MainWindow : Window
 
         toolbar.Children.Add(SectionLabel("File"));
         toolbar.Children.Add(Btn("New", () => _ = OnNewAsync(), "cad.studio.tool.new"));
+        toolbar.Children.Add(Btn("References…", () => _ = BrowseReferencesAsync(), "cad.studio.tool.references"));
         toolbar.Children.Add(Btn("Open…", () => _ = OnOpenAsync(), "cad.studio.tool.open"));
         toolbar.Children.Add(Btn("Save", OnSave, "cad.studio.tool.save"));
         toolbar.Children.Add(Btn("Save As…", () => _ = OnSaveAsAsync(), "cad.studio.tool.saveAs"));
