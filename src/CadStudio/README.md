@@ -3,8 +3,10 @@
 ## Opening Calypso
 
 Generate the vessel with CalypsoCad using `CALYPSO_BOOKS_ROOT` or `CALYPSO_BUNDLE`.
-Open `calypso.cadjson` in the output directory printed by `--generate-only`.
-The accompanying layers and shapes belong to the same run. Save experiments separately.
+Open the working vessel `src/Fiction/galactic-confederation/the-calypso-cycle/Cad/calypso/engineering/vessel/calypso.cadjson`.
+Keep `c40.cadjson`, layers, and shapes beside it. Save experiments separately.
+
+Isolate subgraph opens the selected assembly, such as the captain-chair plinth and related parts, as a working set. Isolate space opens a named space such as `BRIDGE`. Local space rebases that working set so the assembly or space sits near the origin. Uncheck Local space to edit in ship / document coordinates. Commit writes the working set back by entity ID. Save while a working set is open commits into the parent file and does not replace the vessel with the subgraph.
 The former October ship, CAD and Rev A exports are historical samples in Git.
 
 Windows desktop app for beginner/intermediate **2D + 3D CAD drafting** and explicit **Ship** authoring: appearance (materials / wall sides), limited mesh modelling, staging, and lit PNG render. Dual **Cad** and **Scene** agent surfaces share the same session `Execute` catalog the UI and LLM use — no parallel write paths.

@@ -70,6 +70,10 @@ internal sealed partial class MainWindow : Window
     private Control _undoBtn = null!;
     private Control _redoBtn = null!;
     private Control _deleteBtn = null!;
+    private Control _isolateSubgraphBtn = null!;
+    private Control _isolateSpaceBtn = null!;
+    private Control _commitWorkingSetBtn = null!;
+    private CheckBox _localSpaceCheck = null!;
     private Control _bridgeBtn = null!;
     private StudioWorkspace _workspace = StudioWorkspace.Draft2D;
     private bool _scenePresenting;
@@ -166,6 +170,40 @@ internal sealed partial class MainWindow : Window
         toolbar.Children.Add(_undoBtn);
         toolbar.Children.Add(_redoBtn);
         toolbar.Children.Add(_deleteBtn);
+        toolbar.Children.Add(Sep());
+        toolbar.Children.Add(SectionLabel("Working set"));
+        _isolateSubgraphBtn = Btn("Isolate subgraph", OnIsolateSubgraph, "cad.studio.isolate.subgraph", "Edit the selected assembly in local space");
+        _isolateSpaceBtn = Btn("Isolate space", OnIsolateSpace, "cad.studio.isolate.space", "Edit a named space such as BRIDGE in local space");
+        _commitWorkingSetBtn = Btn("Commit", OnCommitWorkingSet, "cad.studio.isolate.commit", "Write the working set back into the parent document");
+        _localSpaceCheck = new CheckBox
+        {
+            Content = "Local space",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 8, 0),
+            IsChecked = true,
+        };
+        ToolTip.SetTip(_localSpaceCheck, "Local space rebases the working set. Uncheck for ship / document coordinates.");
+        AgentProperties.SetId(_localSpaceCheck, "cad.studio.isolate.local", AgentRoleNames.CheckBox);
+        _localSpaceCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncingDraftUi || !_doc.InWorkingSet)
+                return;
+            var result = _cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.SetWorkingSpace,
+                Mode = _localSpaceCheck.IsChecked == true ? "local" : "document",
+            });
+            if (!result.Ok)
+                _feedback.FlashError(result.Message);
+            else
+                _feedback.Flash(result.Message);
+            _bridgeDirty = true;
+            RefreshTitle();
+        };
+        toolbar.Children.Add(_isolateSubgraphBtn);
+        toolbar.Children.Add(_isolateSpaceBtn);
+        toolbar.Children.Add(_commitWorkingSetBtn);
+        toolbar.Children.Add(_localSpaceCheck);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(SectionLabel("Workspace"));
         toolbar.Children.Add(Btn("Draft 2D", () => SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.ws.draft2d", "Plan drafting (XZ)"));
@@ -932,6 +970,10 @@ internal sealed partial class MainWindow : Window
         _undoBtn.IsVisible = draft;
         _redoBtn.IsVisible = draft;
         _deleteBtn.IsVisible = draft;
+        _isolateSubgraphBtn.IsVisible = draft;
+        _isolateSpaceBtn.IsVisible = draft;
+        _commitWorkingSetBtn.IsVisible = draft;
+        _localSpaceCheck.IsVisible = draft;
         _bridgeBtn.IsVisible = !ship;
         _draftBarHost.IsVisible = draft;
         _commandBar.IsVisible = draft;
@@ -1313,7 +1355,67 @@ internal sealed partial class MainWindow : Window
                     ? Path.GetFileName(scenePath)
                     : _scene.Document.Name + " (bridged)")
                 : Path.GetFileName(_doc.DocumentPath);
+        if (_workspace != StudioWorkspace.Ship && !IsSceneWorkspace(_workspace) && _doc.InWorkingSet)
+        {
+            var mode = CadWorkFrame.IsLocal(_doc.Document) ? "local" : "document";
+            active = $"{Path.GetFileName(_doc.ParentPath ?? _doc.DocumentPath)} / {_doc.Document.Name} [{mode}]";
+        }
+
         Title = $"Novolis CAD Studio — {StudioWorkspaceIds.ToDisplay(_workspace)} — {active}{(dirty ? " *" : "")}";
+        SyncWorkingSetUi();
+    }
+
+    private void SyncWorkingSetUi()
+    {
+        _syncingDraftUi = true;
+        _localSpaceCheck.IsEnabled = _doc.InWorkingSet;
+        _localSpaceCheck.IsChecked = !_doc.InWorkingSet || CadWorkFrame.IsLocal(_doc.Document);
+        _commitWorkingSetBtn.IsEnabled = _doc.InWorkingSet;
+        _isolateSubgraphBtn.IsEnabled = !_doc.InWorkingSet;
+        _isolateSpaceBtn.IsEnabled = !_doc.InWorkingSet;
+        _syncingDraftUi = false;
+    }
+
+    private void OnIsolateSubgraph()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateSubgraph, Mode = "local" });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+        }
+
+        RefreshTitle();
+    }
+
+    private void OnIsolateSpace()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateSpace, Mode = "local" });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+        }
+
+        RefreshTitle();
+    }
+
+    private void OnCommitWorkingSet()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.CommitWorkingSet });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+        }
+
+        RefreshTitle();
     }
 
     private static string PortStatusLine()
