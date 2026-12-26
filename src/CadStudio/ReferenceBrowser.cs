@@ -27,7 +27,7 @@ internal sealed partial class MainWindow
         {
             var catalogue = JsonSerializer.Deserialize<ReferenceList>(await File.ReadAllBytesAsync(path), JsonSerializerOptions.Web);
             if (catalogue is not { Schema: 1, Items: not null }) throw new InvalidDataException("Unsupported catalogue.");
-            var query = new TextBox { PlaceholderText = "Search title or compartment" };
+            var query = new TextBox { PlaceholderText = "Search title or area" };
             var list = new ListBox { ItemsSource = catalogue.Items };
             var status = new TextBlock { Text = "Select an item to inspect its reference path." };
             var pick = new Button { Content = "Select in current CAD document", IsEnabled = false };

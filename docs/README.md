@@ -29,6 +29,12 @@ Interconnected product docs live under **[sketch-studio/](sketch-studio/README.m
 | [smoke-and-release](sketch-studio/smoke-and-release.md) | `--smoke`, Inno, assets |
 | [ux-chrome](sketch-studio/ux-chrome.md) | Toolbar, F1, status |
 
+## CAD Studio
+
+| Doc | Topic |
+| --- | --- |
+| [cad-studio/ux-rulebook.md](cad-studio/ux-rulebook.md) | 3D CAD UX contract: viewport, Object Manager, Attributes, tool availability |
+
 ## Other per-app docs (under `src/`)
 
 | App | Docs folder |

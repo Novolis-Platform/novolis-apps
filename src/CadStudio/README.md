@@ -1,15 +1,12 @@
 # Novolis CAD Studio
 
-## Opening Calypso
-
-Generate the vessel with CalypsoCad using `CALYPSO_BOOKS_ROOT` or `CALYPSO_BUNDLE`.
-Open the working vessel `src/Fiction/galactic-confederation/the-calypso-cycle/Cad/calypso/engineering/vessel/calypso.cadjson`.
-Keep `c40.cadjson`, layers, and shapes beside it. Save experiments separately.
-
-Isolate subgraph opens the selected assembly, such as the captain-chair plinth and related parts, as a working set. Isolate space opens a named space such as `BRIDGE`. Local space rebases that working set so the assembly or space sits near the origin. Uncheck Local space to edit in ship / document coordinates. Commit writes the working set back by entity ID. Save while a working set is open commits into the parent file and does not replace the vessel with the subgraph.
-The former October ship, CAD and Rev A exports are historical samples in Git.
-
 Windows desktop app for beginner/intermediate **2D + 3D CAD drafting** and explicit **Ship** authoring: appearance (materials / wall sides), limited mesh modelling, staging, and lit PNG render. Dual **Cad** and **Scene** agent surfaces share the same session `Execute` catalog the UI and LLM use — no parallel write paths.
+
+Open any `.cadjson` document. The default CAD modes work on generic geometry, layers, spaces, tags, and assemblies. Isolate subgraph opens the selected assembly as a working set. Isolate space opens a named space. Local space rebases that working set so the assembly or space sits near the origin. Uncheck Local space to edit in document coordinates. Commit writes the working set back by entity ID. Save while a working set is open commits into the parent file and does not replace the document with the subgraph.
+
+Ship mode is optional and stays on `.shipjson`.
+
+UI work follows the [3D CAD UX rulebook](../../docs/cad-studio/ux-rulebook.md): viewport first, Object Manager on the left, Attributes on the right, and tools that change with the current mode.
 
 **Platform:** Windows x64 (Avalonia + WGL + Raylib).
 

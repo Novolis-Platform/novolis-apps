@@ -31,8 +31,8 @@ internal static class StudioWorkspaceIds
     {
         StudioWorkspace.Draft3D => "Draft 3D",
         StudioWorkspace.Model => "Model",
-        StudioWorkspace.Stage => "Stage / Render",
+        StudioWorkspace.Stage => "Stage",
         StudioWorkspace.Ship => "Ship",
-        _ => "Draft 2D",
+        _ => "Plan",
     };
 }

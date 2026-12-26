@@ -1,0 +1,178 @@
+# 3D CAD UX rulebook
+
+This is the design contract for Novolis CAD Studio and the Avalonia CAD editor. Follow it when adding chrome, tools, panels, or viewport behavior.
+
+The primary reference is Cinema 4D: a dominant viewport, an Object Manager for the model tree, an Attribute Manager for the current selection, and layouts that change with the task. Supporting practice comes from professional CAD and DCC tools (SketchUp, Fusion, SolidWorks, Blender): shared selection, mode-specific tools, predictable navigation, and progressive disclosure.
+
+Sources:
+
+- [Cinema 4D user interface](https://help.maxon.net/c4d/en-us/Content/html/5220.html)
+- [Cinema 4D Object Manager](https://help.maxon.net/c4d/en-us/Content/html/5743.html)
+- [Cinema 4D operation and managers](https://help.maxon.net/c4d/en-us/Content/html/5425.html)
+- [SketchUp UX guidelines](https://developer.sketchup.com/article-ux-guidelines)
+- [Ansys Discovery tool usage](https://developer.synopsys.com/docs/discovery/discovery-quick-reference-for-tool-usage/reference)
+
+## 1. Viewport first
+
+The model view is the work. Chrome exists to serve it.
+
+- Give the viewport the center of the window and the majority of the pixels. Side panels stay narrow and collapsible.
+- Keep persistent chrome to a menu/command strip, a compact mode bar, the object tree, the attribute panel, and a status line.
+- Put document-wide settings (units, grid, snap) in a quiet options strip or the status bar. Keep them reachable and visually secondary.
+- Open a working-set banner only while a working set is active. Show Isolate, Local/Document space, and Commit there.
+- Prefer one row of tools for the current mode. Wrap extra tools into overflow, a flyout, or the menu.
+- Use short mouse paths. Place the tools used every minute next to the viewport.
+
+## 2. Cinema 4D layout
+
+Default CAD layout, left to right:
+
+```text
+┌ Menu / document commands ─────────────────────────────────────┐
+│ Mode: Plan | Draft 3D | Model | Stage | Ship     Fit  Undo     │
+│ Mode tools (Select, draw, modify)     view options            │
+├──────────────┬──────────────────────────────┬─────────────────┤
+│ Objects      │                              │ Attributes      │
+│ hierarchy    │         Viewport             │ of selection    │
+│ filter       │                              │                 │
+│ visibility   │                              │                 │
+├──────────────┴──────────────────────────────┴─────────────────┤
+│ Status: tool hint · selection · units · level · snap          │
+│ Command line (optional, for exact input and agents)           │
+└───────────────────────────────────────────────────────────────┘
+```
+
+Managers stay live together:
+
+- Clicking in the viewport selects in the object tree and fills Attributes.
+- Clicking in the object tree selects in the viewport and fills Attributes.
+- Editing a value in Attributes updates the viewport immediately.
+- Changing mode swaps the tool strip and the default Attributes hint. The document, selection, and camera stay.
+
+Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
+
+| Mode | Viewport | Tools | Attributes focus |
+| --- | --- | --- | --- |
+| Plan | Fitted plan of the current level | Select, Line, Circle, Rect, Wall, Dim | 2D size, level, layer, space |
+| Draft 3D | Orbit wireframe | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
+| Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
+| Stage | Lit preview | Lights, camera, render | Appearance |
+| Ship | Ship plan / model | Ship authoring | Ship design fields |
+
+## 3. Object Manager
+
+The left panel is the model, named the way a designer thinks about it.
+
+- Show the ownership hierarchy only: document or assembly root, systems, parts, then entities. Expand the first level. Collapse deep entity lists until the user opens them or filters.
+- Treat hierarchy, space, layer, and tag as perpendicular axes. Spaces, layers, and tags never appear as sibling branches of assemblies.
+- Filter the tree by name, and by space, layer, and tag. Those filters combine with AND. Filtering expands matches and keeps ancestors visible.
+- Use readable names. Show kind as a quiet suffix or icon, and show child counts on groups.
+- Selecting a group selects its members and frames them.
+- Selecting in the viewport highlights the matching tree row and its parents.
+- Provide a visibility toggle on groups and entities, matching Cinema 4D viewport dots. Hidden objects leave the viewport and stay in the tree.
+- Keep tags, layer, and space as attributes and filters. The tree itself stays a hierarchy.
+- Double-click a name to rename when rename is supported. Until then, rename lives in Attributes.
+
+## 4. Attribute Manager
+
+The right panel always describes the current selection.
+
+- With nothing selected, show document defaults and a one-line hint for the current mode.
+- With one object selected, show name, kind, and the editable fields for that kind: size, placement, material, level, layer, space, tags.
+- With many objects selected, show shared fields and mark mixed values.
+- Apply edits through the same session commands the viewport and agent use.
+- Keep identity (id, parent) in a collapsed Details section.
+- Stay bound to the live selection. Clearing selection clears the object fields.
+
+## 5. Feature availability
+
+Every command has a home. Frequency decides how close that home sits to the viewport.
+
+| Frequency | Home |
+| --- | --- |
+| Constant | Mode tool strip, viewport HUD, status |
+| Often | Menu plus shortcut |
+| Occasional | Menu, overflow, or Attributes |
+| Rare / dangerous | Menu, with confirmation when data would be lost |
+
+Rules:
+
+- Show tools that belong to the current mode. Hide tools that belong to another mode.
+- Keep a visible command enabled when it can run. When it cannot run, disable it and put the reason in the tooltip ("Select a space to isolate").
+- Support both orders: select then command, or command then select. If a command needs a selection and none exists, enter a pick state and say what to pick.
+- Keep the active tool selected after it finishes, unless the tool is a one-shot such as Fit.
+- Esc cancels the current tool step and returns the tool to its idle state.
+- Highlight the active tool in the strip.
+- Put every toolbar command in a menu so it can be found and later given a shortcut.
+- Keep the context menu for actions on the clicked object: Isolate, Hide, Frame, Properties.
+
+## 6. Selection and picking
+
+- Hover pre-highlights the object a click would take.
+- Click selects. Ctrl/Cmd toggles. Shift adds. Empty click clears.
+- Selection is one session state shared by viewport, tree, Attributes, isolate, and agents.
+- Framing follows an explicit Frame/Fit command or a tree selection of a group. A single viewport click keeps the current camera.
+- In Plan, pick the visible footprint. In 3D, pick the visible solid or mesh.
+
+## 7. Navigation
+
+Navigation must feel the same on a small part and on a large assembly.
+
+- Plan: wheel zooms to cursor, middle-drag or space-drag pans, Fit frames the document or selection.
+- 3D: orbit, pan, zoom to cursor, Fit.
+- Standard views are one click or one key away.
+- Zoom and pan speed follow the distance to the model.
+- Fit runs on open and when the user asks. Camera stays put during ordinary selection clicks in the viewport.
+
+## 8. Tools and exact input
+
+- Each tool does one job. Split tools when the selection type changes the operation.
+- Show the current tool step in the status line: "Line: pick end point. Esc ends."
+- Accept typed lengths and coordinates while a tool is active.
+- Keep the command line for scripts, exact verbs, and agents. The default prompt is the active tool hint.
+- Snap, grid, axis lock, and continuous line are tool modifiers. Show them beside the tools, with the current state visible.
+
+## 9. Working sets and isolation
+
+Isolation is a temporary room, like entering a Cinema 4D group.
+
+- Isolate subgraph from the selected assembly or part. Isolate space from a named space.
+- While isolated, show a banner: working-set name, Local or Document space, Commit, Leave.
+- Local space rebases the working set to the origin and the plan elevation to the local floor.
+- Commit writes by entity id into the parent document. Leave without commit asks when the working set is dirty.
+- The object tree inside a working set shows that working set's hierarchy.
+
+## 10. Feedback, undo, and safety
+
+- One user gesture is one undo step.
+- Status text reports what happened. Errors say what to do next.
+- Disable Save-destructive actions until they are valid. Confirm overwrite and discard.
+- Opening a document fits the view, binds the hierarchy, and selects nothing until the user picks.
+- Agent commands and UI commands share one Execute path, so the UI always reflects agent edits.
+
+## 11. Language
+
+- Use designer words in the UI: Objects, Attributes, Plan, Isolate, Commit, Level, Space.
+- Keep internal ids and GUIDs out of the primary labels.
+- Tooltips are one sentence that says what the command does.
+- Mode names stay stable: Plan, Draft 3D, Model, Stage, Ship.
+
+## 12. Review checklist
+
+Before calling a CAD UI change done:
+
+1. Open a CAD document. The plan is fitted and the object tree shows hierarchy.
+2. Select in the tree, then in the viewport. Attributes, tree, and viewport agree.
+3. Switch Plan / Draft 3D. Tools and Attributes follow the mode. Selection remains.
+4. Isolate a named space in local space. The banner appears, a member is selectable, Commit returns to the document.
+5. Unavailable commands are disabled with a reason.
+6. Esc cancels the active tool step.
+7. The viewport still owns most of the window at 1480×920 and at the minimum size.
+
+## Current Studio gaps this rulebook still targets
+
+First chrome pass: menu + mode bar, Plan vs Draft 3D tools, Objects / Attributes titles, working-set banner, tool-hint command line. Objects shows the ownership hierarchy; space, layer, and tag are independent filters.
+
+This pass added visibility dots, object context menus, hover pre-highlight, rename and classification editors in Attributes, multi-selection, Leave on the working-set banner, dirty-document confirmation, Frame selection, tool highlight, and Draft 3D overflow.
+
+The commercial pass added typed lengths and coordinates while a draw tool is active, one-click and keyed standard 3D views, and Isolate pick-state when Isolate is chosen with nothing selected.

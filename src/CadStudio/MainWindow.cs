@@ -72,9 +72,28 @@ internal sealed partial class MainWindow : Window
     private Control _deleteBtn = null!;
     private Control _isolateSubgraphBtn = null!;
     private Control _isolateSpaceBtn = null!;
+    private Control _toolbarIsolateSubgraphBtn = null!;
+    private Control _toolbarIsolateSpaceBtn = null!;
     private Control _commitWorkingSetBtn = null!;
     private CheckBox _localSpaceCheck = null!;
     private Control _bridgeBtn = null!;
+    private Button _modePlan = null!;
+    private Button _modeDraft3D = null!;
+    private Button _modeModel = null!;
+    private Button _modeStage = null!;
+    private Button _modeShip = null!;
+    private Border _workingSetBanner = null!;
+    private TextBlock _workingSetLabel = null!;
+    private readonly List<Control> _planTools = [];
+    private readonly List<Control> _draft3dTools = [];
+    private string? _isolatePick;
+    private readonly Dictionary<string, Button> _toolButtons = new(StringComparer.OrdinalIgnoreCase);
+    private Control _objectsHost = null!;
+    private Control _attributesHost = null!;
+    private Grid _cadLayout = null!;
+    private bool _objectsVisible = true;
+    private bool _attributesVisible = true;
+    private bool _forceClose;
     private StudioWorkspace _workspace = StudioWorkspace.Draft2D;
     private bool _scenePresenting;
     private IDisposable? _shipAttachment;
@@ -122,19 +141,23 @@ internal sealed partial class MainWindow : Window
         {
             _bridgeDirty = true;
             RefreshTitle();
+            TryCompleteIsolatePick();
+            if (IsDraftWorkspace(_workspace))
+            {
+                SyncDraftOptionsUi();
+                _feedback.SetStatus(DraftStatusLine());
+            }
         };
         _bus.Changed += RefreshTitle;
         _scene.DocumentChanged += RefreshTitle;
-        _dispatcher.ToolChanged += () => _commandBar.PromptLabel = _tools.PromptHint;
+        _dispatcher.ToolChanged += () =>
+        {
+            _commandBar.PromptLabel = _tools.PromptHint;
+            StyleActiveTool();
+        };
 
         Opened += OnOpened;
-        Closing += (_, _) =>
-        {
-            if (_scenePresenting)
-                _sceneEditor.StopPresenting();
-            _shipAttachment?.Dispose();
-            _settings.Save();
-        };
+        Closing += OnClosing;
         KeyDown += OnKeyDown;
     }
 
@@ -145,87 +168,18 @@ internal sealed partial class MainWindow : Window
         AgentProperties.SetId(chrome.StatusLine, "cad.studio.status");
         AgentProperties.SetId(chrome.FlashLine, "cad.studio.flash");
 
-        var toolbar = new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(10, 8, 10, 4),
-        };
-        AgentProperties.SetId(toolbar, "cad.studio.toolbar");
-
-        toolbar.Children.Add(SectionLabel("File"));
-        toolbar.Children.Add(Btn("New", () => _ = OnNewAsync(), "cad.studio.tool.new"));
-        toolbar.Children.Add(Btn("References…", () => _ = BrowseReferencesAsync(), "cad.studio.tool.references"));
-        toolbar.Children.Add(Btn("Open…", () => _ = OnOpenAsync(), "cad.studio.tool.open"));
-        toolbar.Children.Add(Btn("Save", OnSave, "cad.studio.tool.save"));
-        toolbar.Children.Add(Btn("Save As…", () => _ = OnSaveAsAsync(), "cad.studio.tool.saveAs"));
-        _exportPhysBtn = Btn("Export Phys…", () => _ = OnExportPhysAsync(), "cad.studio.tool.exportPhys");
-        _dumpBtn = Btn("Dump…", () => _ = OnDumpArtifactsAsync(), "cad.studio.tool.dump");
-        toolbar.Children.Add(_exportPhysBtn);
-        toolbar.Children.Add(_dumpBtn);
-        toolbar.Children.Add(Sep());
-        toolbar.Children.Add(SectionLabel("Edit"));
-        _undoBtn = Btn("Undo", OnUndo, "cad.studio.undo");
-        _redoBtn = Btn("Redo", OnRedo, "cad.studio.redo");
-        _deleteBtn = Btn("Delete", OnDelete, "cad.studio.delete");
-        toolbar.Children.Add(_undoBtn);
-        toolbar.Children.Add(_redoBtn);
-        toolbar.Children.Add(_deleteBtn);
-        toolbar.Children.Add(Sep());
-        toolbar.Children.Add(SectionLabel("Working set"));
-        _isolateSubgraphBtn = Btn("Isolate subgraph", OnIsolateSubgraph, "cad.studio.isolate.subgraph", "Edit the selected assembly in local space");
-        _isolateSpaceBtn = Btn("Isolate space", OnIsolateSpace, "cad.studio.isolate.space", "Edit a named space such as BRIDGE in local space");
-        _commitWorkingSetBtn = Btn("Commit", OnCommitWorkingSet, "cad.studio.isolate.commit", "Write the working set back into the parent document");
-        _localSpaceCheck = new CheckBox
-        {
-            Content = "Local space",
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 8, 0),
-            IsChecked = true,
-        };
-        ToolTip.SetTip(_localSpaceCheck, "Local space rebases the working set. Uncheck for ship / document coordinates.");
-        AgentProperties.SetId(_localSpaceCheck, "cad.studio.isolate.local", AgentRoleNames.CheckBox);
-        _localSpaceCheck.IsCheckedChanged += (_, _) =>
-        {
-            if (_syncingDraftUi || !_doc.InWorkingSet)
-                return;
-            var result = _cad.Execute(new CadCommandDto
-            {
-                ActionId = CadSessionActionIds.SetWorkingSpace,
-                Mode = _localSpaceCheck.IsChecked == true ? "local" : "document",
-            });
-            if (!result.Ok)
-                _feedback.FlashError(result.Message);
-            else
-                _feedback.Flash(result.Message);
-            _bridgeDirty = true;
-            RefreshTitle();
-        };
-        toolbar.Children.Add(_isolateSubgraphBtn);
-        toolbar.Children.Add(_isolateSpaceBtn);
-        toolbar.Children.Add(_commitWorkingSetBtn);
-        toolbar.Children.Add(_localSpaceCheck);
-        toolbar.Children.Add(Sep());
-        toolbar.Children.Add(SectionLabel("Workspace"));
-        toolbar.Children.Add(Btn("Draft 2D", () => SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.ws.draft2d", "Plan drafting (XZ)"));
-        toolbar.Children.Add(Btn("Draft 3D", () => SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.ws.draft3d", "Orbit wireframe drafting — Avalonia, not Raylib"));
-        toolbar.Children.Add(Btn("Model", () => SetStudioWorkspace(StudioWorkspace.Model), "cad.studio.ws.model", "Bridged mesh scene"));
-        toolbar.Children.Add(Btn("Stage", () => SetStudioWorkspace(StudioWorkspace.Stage), "cad.studio.ws.stage", "Lights / render"));
-        toolbar.Children.Add(Btn("Ship", () => SetStudioWorkspace(StudioWorkspace.Ship), "cad.studio.ws.ship", "Ship authoring mode"));
-        toolbar.Children.Add(Sep());
-        _bridgeBtn = Btn("Bridge", OnBridge, "cad.studio.bridge", "Cad → Scene meshes");
-        toolbar.Children.Add(_bridgeBtn);
-        toolbar.Children.Add(Btn("Export Scene…", () => _ = OnExportSceneAsync(), "cad.studio.exportScene"));
-        toolbar.Children.Add(Btn("Fit", FitActiveView, "cad.studio.fit"));
-
+        var menu = BuildMenu();
+        var toolbar = BuildModeBar();
         _draftBarHost = BuildDraftOptionsBar();
+        _workingSetBanner = BuildWorkingSetBanner();
 
         _modeBanner = new TextBlock
         {
-            Margin = new Thickness(12, 2, 12, 6),
-            FontSize = 13,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = GraphicalProfile.TextBrush,
-            Text = "Draft 2D — plan (XZ)",
+            Margin = new Thickness(12, 2, 12, 4),
+            FontSize = 12,
+            Foreground = GraphicalProfile.MutedBrush,
+            Text = "Plan",
+            IsVisible = false,
         };
         AgentProperties.SetId(_modeBanner, "cad.studio.modeBanner");
 
@@ -236,7 +190,7 @@ internal sealed partial class MainWindow : Window
         AgentProperties.SetId(_cadEditor.SceneTree, "cad.studio.sceneTree");
         AgentProperties.SetId(_cadEditor.PropertyPanel, "cad.studio.properties");
 
-        _cadHost = BuildCadHost(_cadEditor, _draftBarHost);
+        _cadHost = BuildCadHost(_cadEditor);
 
         _shipEditor = new CadEditorSurface(
             _shipCad.Document,
@@ -276,9 +230,20 @@ internal sealed partial class MainWindow : Window
             }
         }
 
-        _commandBar.PromptLabel = "Line(Point(0,1), Point(1,1)); Extrude(2.4); Snap(on); AxisLock(x);";
+        _commandBar.PromptLabel = _tools.PromptHint;
         _commandBar.Submitted += (_, e) =>
         {
+            if (_tools.IsDrawingTool && CadToolController.LooksLikeTypedInput(e.Text))
+            {
+                if (!_tools.TryApplyTyped(e.Text))
+                    _feedback.FlashError("Type a length, x,z, or width x depth.");
+                else
+                    _feedback.SetStatus(DraftStatusLine());
+                _commandBar.PromptLabel = _tools.PromptHint;
+                InvalidateDraftViews();
+                return;
+            }
+
             var result = _cad.Execute(new CadCommandDto
             {
                 ActionId = CadSessionActionIds.RunCommand,
@@ -303,7 +268,10 @@ internal sealed partial class MainWindow : Window
         };
 
         var topStack = new StackPanel { Spacing = 0 };
+        topStack.Children.Add(menu);
         topStack.Children.Add(toolbar);
+        topStack.Children.Add(_workingSetBanner);
+        topStack.Children.Add(_draftBarHost);
         topStack.Children.Add(_modeBanner);
 
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
@@ -320,7 +288,7 @@ internal sealed partial class MainWindow : Window
             Opacity = 0.75,
             Foreground = GraphicalProfile.TextBrush,
             Text = PortStatusLine(),
-            IsVisible = Program.CadSurface is not null || Program.SceneSurface is not null,
+            IsVisible = false,
         };
         AgentProperties.SetId(_portsLine, "cad.studio.ports");
 
@@ -344,12 +312,171 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private Control BuildCadHost(CadEditorSurface editor, Control draftBar)
+    private Menu BuildMenu()
     {
-        var left = new DockPanel { Margin = new Thickness(4), Width = 260 };
+        var file = new MenuItem { Header = "File" };
+        file.Items.Add(MenuCmd("New", () => _ = OnNewAsync(), "cad.studio.tool.new", new KeyGesture(Key.N, KeyModifiers.Control)));
+        file.Items.Add(MenuCmd("Open…", () => _ = OnOpenAsync(), "cad.studio.tool.open", new KeyGesture(Key.O, KeyModifiers.Control)));
+        file.Items.Add(MenuCmd("Save", OnSave, "cad.studio.tool.save", new KeyGesture(Key.S, KeyModifiers.Control)));
+        file.Items.Add(MenuCmd("Save As…", () => _ = OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
+        file.Items.Add(new Separator());
+        file.Items.Add(MenuCmd("References…", () => _ = BrowseReferencesAsync(), "cad.studio.tool.references"));
+        _exportPhysBtn = MenuCmd("Export Phys…", () => _ = OnExportPhysAsync(), "cad.studio.tool.exportPhys");
+        _dumpBtn = MenuCmd("Dump…", () => _ = OnDumpArtifactsAsync(), "cad.studio.tool.dump");
+        file.Items.Add(_exportPhysBtn);
+        file.Items.Add(_dumpBtn);
+        file.Items.Add(MenuCmd("Export Scene…", () => _ = OnExportSceneAsync(), "cad.studio.exportScene"));
+
+        var edit = new MenuItem { Header = "Edit" };
+        _undoBtn = MenuCmd("Undo", OnUndo, "cad.studio.undo", new KeyGesture(Key.Z, KeyModifiers.Control));
+        _redoBtn = MenuCmd("Redo", OnRedo, "cad.studio.redo", new KeyGesture(Key.Y, KeyModifiers.Control));
+        _deleteBtn = MenuCmd("Delete", OnDelete, "cad.studio.delete", new KeyGesture(Key.Delete));
+        edit.Items.Add(_undoBtn);
+        edit.Items.Add(_redoBtn);
+        edit.Items.Add(_deleteBtn);
+        edit.Items.Add(new Separator());
+        edit.Items.Add(MenuCmd("Hide", OnHide, "cad.studio.hide", new KeyGesture(Key.H)));
+        edit.Items.Add(MenuCmd("Show", OnShow, "cad.studio.show", new KeyGesture(Key.H, KeyModifiers.Shift)));
+        edit.Items.Add(MenuCmd("Rename", OnRename, "cad.studio.rename", new KeyGesture(Key.F2)));
+
+        var isolate = new MenuItem { Header = "Isolate" };
+        _isolateSubgraphBtn = MenuCmd("Isolate subgraph", OnIsolateSubgraph, "cad.studio.isolate.subgraph");
+        _isolateSpaceBtn = MenuCmd("Isolate space", OnIsolateSpace, "cad.studio.isolate.space");
+        _commitWorkingSetBtn = MenuCmd("Commit working set", OnCommitWorkingSet, "cad.studio.isolate.commit");
+        isolate.Items.Add(_isolateSubgraphBtn);
+        isolate.Items.Add(_isolateSpaceBtn);
+        isolate.Items.Add(_commitWorkingSetBtn);
+        isolate.Items.Add(MenuCmd("Leave working set", OnLeaveWorkingSet, "cad.studio.isolate.leave"));
+
+        var modify = new MenuItem { Header = "Modify" };
+        modify.Items.Add(MenuCmd("Boolean union", () => ExecCad(CadSessionActionIds.Boolean), "cad.studio.modify.boolean"));
+        modify.Items.Add(MenuCmd("Weld", () => ExecCad(CadSessionActionIds.Weld), "cad.studio.modify.weld"));
+        modify.Items.Add(MenuCmd("Optimize", () => ExecCad(CadSessionActionIds.Optimize), "cad.studio.modify.optimize"));
+        modify.Items.Add(MenuCmd("Mesh from solid", () => ExecCad(CadSessionActionIds.MeshFromSolid), "cad.studio.modify.mesh"));
+        modify.Items.Add(MenuCmd("Group", () => ExecCad(CadSessionActionIds.Group), "cad.studio.modify.group"));
+
+        var view = new MenuItem { Header = "View" };
+        view.Items.Add(MenuCmd("Fit", FitActiveView, "cad.studio.fit", new KeyGesture(Key.F)));
+        view.Items.Add(MenuCmd("Frame selection", FrameSelection, "cad.studio.frame", new KeyGesture(Key.F, KeyModifiers.Shift)));
+        view.Items.Add(MenuCmd("Top", () => SetStandardView(CadStandardView.Top), "cad.studio.view.top"));
+        view.Items.Add(MenuCmd("Front", () => SetStandardView(CadStandardView.Front), "cad.studio.view.front"));
+        view.Items.Add(MenuCmd("Right", () => SetStandardView(CadStandardView.Right), "cad.studio.view.right"));
+        view.Items.Add(MenuCmd("Iso", () => SetStandardView(CadStandardView.Iso), "cad.studio.view.iso"));
+        view.Items.Add(MenuCmd("Objects", ToggleObjects, "cad.studio.view.objects"));
+        view.Items.Add(MenuCmd("Attributes", ToggleAttributes, "cad.studio.view.attributes"));
+        _bridgeBtn = MenuCmd("Bridge to Model", OnBridge, "cad.studio.bridge");
+        view.Items.Add(_bridgeBtn);
+
+        var mode = new MenuItem { Header = "Mode" };
+        mode.Items.Add(MenuCmd("Plan", () => SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
+        mode.Items.Add(MenuCmd("Draft 3D", () => SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
+        mode.Items.Add(MenuCmd("Model", () => SetStudioWorkspace(StudioWorkspace.Model), "cad.studio.menu.model"));
+        mode.Items.Add(MenuCmd("Stage", () => SetStudioWorkspace(StudioWorkspace.Stage), "cad.studio.menu.stage"));
+        mode.Items.Add(MenuCmd("Ship", () => SetStudioWorkspace(StudioWorkspace.Ship), "cad.studio.menu.ship"));
+
+        var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
+        AgentProperties.SetId(menu, "cad.studio.menu");
+        menu.Items.Add(file);
+        menu.Items.Add(edit);
+        menu.Items.Add(modify);
+        menu.Items.Add(isolate);
+        menu.Items.Add(view);
+        menu.Items.Add(mode);
+        return menu;
+    }
+
+    private Control BuildModeBar()
+    {
+        var toolbar = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(10, 4, 10, 4),
+        };
+        AgentProperties.SetId(toolbar, "cad.studio.toolbar");
+
+        _modePlan = ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan drafting (XZ)");
+        _modeDraft3D = ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Orbit wireframe drafting");
+        _modeModel = ModeBtn("Model", StudioWorkspace.Model, "cad.studio.ws.model", "Bridged mesh scene");
+        _modeStage = ModeBtn("Stage", StudioWorkspace.Stage, "cad.studio.ws.stage", "Lights and render");
+        _modeShip = ModeBtn("Ship", StudioWorkspace.Ship, "cad.studio.ws.ship", "Ship authoring");
+        toolbar.Children.Add(_modePlan);
+        toolbar.Children.Add(_modeDraft3D);
+        toolbar.Children.Add(_modeModel);
+        toolbar.Children.Add(_modeStage);
+        toolbar.Children.Add(_modeShip);
+        toolbar.Children.Add(Sep());
+        toolbar.Children.Add(Btn("Undo", OnUndo, "cad.studio.toolbar.undo"));
+        toolbar.Children.Add(Btn("Redo", OnRedo, "cad.studio.toolbar.redo"));
+        toolbar.Children.Add(Btn("Fit", FitActiveView, "cad.studio.toolbar.fit", "Frame the document or working set"));
+        toolbar.Children.Add(Btn("Frame", FrameSelection, "cad.studio.toolbar.frame", "Frame the current selection"));
+        toolbar.Children.Add(Sep());
+        _toolbarIsolateSubgraphBtn = Btn("Isolate subgraph", OnIsolateSubgraph, "cad.studio.toolbar.isolate.subgraph", "Edit the selected assembly in local space");
+        _toolbarIsolateSpaceBtn = Btn("Isolate space", OnIsolateSpace, "cad.studio.toolbar.isolate.space", "Edit the selected named space in local space");
+        toolbar.Children.Add(_toolbarIsolateSubgraphBtn);
+        toolbar.Children.Add(_toolbarIsolateSpaceBtn);
+        return toolbar;
+    }
+
+    private Border BuildWorkingSetBanner()
+    {
+        _workingSetLabel = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(8, 0, 12, 0),
+            Foreground = GraphicalProfile.TextBrush,
+        };
+        _localSpaceCheck = new CheckBox
+        {
+            Content = "Local space",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 8, 0),
+            IsChecked = true,
+        };
+        ToolTip.SetTip(_localSpaceCheck, "Local space rebases the working set. Uncheck for document coordinates.");
+        AgentProperties.SetId(_localSpaceCheck, "cad.studio.isolate.local", AgentRoleNames.CheckBox);
+        _localSpaceCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncingDraftUi || !_doc.InWorkingSet)
+                return;
+            var result = _cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.SetWorkingSpace,
+                Mode = _localSpaceCheck.IsChecked == true ? "local" : "document",
+            });
+            if (!result.Ok)
+                _feedback.FlashError(result.Message);
+            else
+                _feedback.Flash(result.Message);
+            _bridgeDirty = true;
+            RefreshTitle();
+        };
+
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4) };
+        row.Children.Add(_workingSetLabel);
+        row.Children.Add(_localSpaceCheck);
+        row.Children.Add(Btn("Commit", OnCommitWorkingSet, "cad.studio.banner.commit", "Write the working set back into the parent document"));
+        row.Children.Add(Btn("Leave", OnLeaveWorkingSet, "cad.studio.banner.leave", "Return to the parent document without committing"));
+
+        var banner = new Border
+        {
+            Background = GraphicalProfile.AccentFillBrush,
+            BorderBrush = GraphicalProfile.BorderBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = row,
+            IsVisible = false,
+        };
+        AgentProperties.SetId(banner, "cad.studio.workingSet");
+        return banner;
+    }
+
+    private Control BuildCadHost(CadEditorSurface editor)
+    {
+        var left = new DockPanel { Margin = new Thickness(4), Width = 300 };
+        _objectsHost = left;
         var leftTitle = new TextBlock
         {
-            Text = "Entities",
+            Text = "Objects",
             FontWeight = FontWeight.SemiBold,
             FontSize = 13,
             Margin = new Thickness(6, 8, 6, 4),
@@ -360,9 +487,10 @@ internal sealed partial class MainWindow : Window
         left.Children.Add(editor.SceneTree);
 
         var right = new DockPanel { Margin = new Thickness(4), Width = 280 };
+        _attributesHost = right;
         var rightTitle = new TextBlock
         {
-            Text = "Properties",
+            Text = "Attributes",
             FontWeight = FontWeight.SemiBold,
             FontSize = 13,
             Margin = new Thickness(6, 8, 6, 4),
@@ -376,34 +504,61 @@ internal sealed partial class MainWindow : Window
         editor.SelectionModeBar.IsVisible = false;
         editor.ToolStrip.IsVisible = false;
 
-        var center = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        center.Children.Add(draftBar);
-        Grid.SetRow(editor, 1);
+        var center = new Grid();
         center.Children.Add(editor);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*,280") };
+        _cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("300,*,280") };
         Grid.SetColumn(left, 0);
         Grid.SetColumn(center, 1);
         Grid.SetColumn(right, 2);
-        grid.Children.Add(left);
-        grid.Children.Add(center);
-        grid.Children.Add(right);
-        return grid;
+        _cadLayout.Children.Add(left);
+        _cadLayout.Children.Add(center);
+        _cadLayout.Children.Add(right);
+        return _cadLayout;
     }
 
     private Control BuildDraftOptionsBar()
     {
-        var row = new WrapPanel
+        var tools = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Margin = new Thickness(8, 4, 8, 6),
+            Margin = new Thickness(8, 4, 8, 2),
+            Spacing = 4,
         };
-        AgentProperties.SetId(row, "cad.studio.draftBar");
+        var options = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(8, 0, 8, 4),
+            Spacing = 4,
+        };
+        var stack = new StackPanel { Spacing = 0, Children = { tools, options } };
+        AgentProperties.SetId(stack, "cad.studio.draftBar");
+        Panel row = tools;
 
+        row.Children.Add(SectionLabel("Tools"));
+        row.Children.Add(ToolBtn("Select", "select", () => ExecTool("select"), "cad.studio.tool.select", "V"));
+        AddPlanTool(row, ToolBtn("Line", "line", () => ExecTool("line"), "cad.studio.tool.line", "L"));
+        AddPlanTool(row, ToolBtn("Circle", "circle", () => ExecTool("circle"), "cad.studio.tool.circle", "C"));
+        AddPlanTool(row, ToolBtn("Rect", "rect", () => ExecTool("rect"), "cad.studio.tool.rect", "R"));
+        AddPlanTool(row, ToolBtn("Wall", "wall", () => ExecTool("wall"), "cad.studio.tool.wall", "W"));
+        AddPlanTool(row, ToolBtn("Dim", "dimension", () => ExecTool("dimension"), "cad.studio.tool.dimension"));
+        AddDraft3dTool(row, Btn("Box", () => ExecPrompt("Box(1,1,1)"), "cad.studio.tool.box"));
+        AddDraft3dTool(row, Btn("Extrude", () => ExecPrompt("Extrude(2.4)"), "cad.studio.tool.extrude"));
+        AddDraft3dTool(row, Btn("Sketch", () => ExecCad(CadSessionActionIds.AddSketch), "cad.studio.tool.sketch"));
+        AddDraft3dTool(row, Btn("Cut", () => ExecCad(CadSessionActionIds.ExtrudeCut, height: 0.01f), "cad.studio.tool.cut"));
+        AddDraft3dTool(row, Btn("Hole", () => ExecCad(CadSessionActionIds.Hole, diameter: 0.008f), "cad.studio.tool.hole"));
+        AddDraft3dTool(row, Btn("Fillet", () => ExecCad(CadSessionActionIds.Fillet, radius: 0.002f), "cad.studio.tool.fillet"));
+        AddDraft3dTool(row, MoreDraft3dTools());
+        AddDraft3dTool(row, Btn("Top", () => SetStandardView(CadStandardView.Top), "cad.studio.toolbar.top", "Look down from above"));
+        AddDraft3dTool(row, Btn("Front", () => SetStandardView(CadStandardView.Front), "cad.studio.toolbar.front", "Look from the front"));
+        AddDraft3dTool(row, Btn("Right", () => SetStandardView(CadStandardView.Right), "cad.studio.toolbar.right", "Look from the right"));
+        AddDraft3dTool(row, Btn("Iso", () => SetStandardView(CadStandardView.Iso), "cad.studio.toolbar.iso", "Isometric view"));
+
+        row = options;
         row.Children.Add(SectionLabel("Units"));
         _unitCombo = new ComboBox
         {
-            Width = 112,
+            Width = 96,
             VerticalAlignment = VerticalAlignment.Center,
             ItemsSource = new[]
             {
@@ -424,27 +579,6 @@ internal sealed partial class MainWindow : Window
         };
         row.Children.Add(_unitCombo);
         row.Children.Add(Sep());
-
-        row.Children.Add(SectionLabel("Tools"));
-        row.Children.Add(Btn("Select", () => ExecTool("select"), "cad.studio.tool.select"));
-        row.Children.Add(Btn("Line", () => ExecTool("line"), "cad.studio.tool.line", "L"));
-        row.Children.Add(Btn("Circle", () => ExecTool("circle"), "cad.studio.tool.circle", "C"));
-        row.Children.Add(Btn("Rect", () => ExecTool("rect"), "cad.studio.tool.rect", "R"));
-        row.Children.Add(Btn("Wall", () => ExecTool("wall"), "cad.studio.tool.wall", "W"));
-        row.Children.Add(Btn("Dim", () => ExecTool("dimension"), "cad.studio.tool.dimension"));
-        row.Children.Add(Btn("Box", () => ExecPrompt("Box(1,1,1)"), "cad.studio.tool.box"));
-        row.Children.Add(Btn("Extrude", () => ExecPrompt("Extrude(2.4)"), "cad.studio.tool.extrude"));
-        row.Children.Add(Btn("Sketch", () => ExecCad(CadSessionActionIds.AddSketch), "cad.studio.tool.sketch"));
-        row.Children.Add(Btn("Cut", () => ExecCad(CadSessionActionIds.ExtrudeCut, height: 0.01f), "cad.studio.tool.cut"));
-        row.Children.Add(Btn("Revolve", () => ExecCad(CadSessionActionIds.Revolve), "cad.studio.tool.revolve"));
-        row.Children.Add(Btn("Hole", () => ExecCad(CadSessionActionIds.Hole, diameter: 0.008f), "cad.studio.tool.hole"));
-        row.Children.Add(Btn("Fillet", () => ExecCad(CadSessionActionIds.Fillet, radius: 0.002f), "cad.studio.tool.fillet"));
-        row.Children.Add(Btn("Chamfer", () => ExecCad(CadSessionActionIds.Chamfer, distance: 0.002f), "cad.studio.tool.chamfer"));
-        row.Children.Add(Btn("Mannequin", () => ExecCad(CadSessionActionIds.AddMannequin), "cad.studio.tool.mannequin"));
-        row.Children.Add(Btn("Sit", () => ExecCadPose("sit"), "cad.studio.tool.mannequin.sit"));
-        row.Children.Add(Btn("Stand", () => ExecCadPose("stand"), "cad.studio.tool.mannequin.stand"));
-        row.Children.Add(Sep());
-
         row.Children.Add(SectionLabel("Snap"));
         _snapCheck = new CheckBox
         {
@@ -504,6 +638,7 @@ internal sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(4, 0, 8, 0),
         };
+        _planTools.Add(_continuousCheck);
         ToolTip.SetTip(_continuousCheck, "Line: chain from the last endpoint (Esc ends)");
         AgentProperties.SetId(_continuousCheck, "cad.studio.continuous", AgentRoleNames.CheckBox);
         _continuousCheck.IsCheckedChanged += (_, _) =>
@@ -520,7 +655,7 @@ internal sealed partial class MainWindow : Window
         row.Children.Add(SectionLabel("Level"));
         _elevationBox = new NumericUpDown
         {
-            Width = 88,
+            Width = 112,
             Minimum = -1000,
             Maximum = 1000,
             Increment = 0.5m,
@@ -572,12 +707,13 @@ internal sealed partial class MainWindow : Window
         row.Children.Add(_lockZ);
 
         SyncDraftOptionsUi();
+        StyleActiveTool();
         return new Border
         {
             Background = GraphicalProfile.SurfaceBrush,
             BorderBrush = GraphicalProfile.BorderBrush,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = row,
+            Child = stack,
         };
     }
 
@@ -912,10 +1048,10 @@ internal sealed partial class MainWindow : Window
 
         _modeBanner.Text = workspace switch
         {
-            StudioWorkspace.Draft2D => "Draft 2D — plan (XZ) · click to draw · snap & grid in the bar above the viewport",
-            StudioWorkspace.Draft3D => "Draft 3D — Avalonia box-grid wireframe (no Raylib) · MMB orbit · drag to move · axis lock X/Y/Z",
-            StudioWorkspace.Model => "Model — bridged mesh scene (Raylib present)",
-            StudioWorkspace.Stage => "Stage — lights / materials / render",
+            StudioWorkspace.Draft2D => "Plan",
+            StudioWorkspace.Draft3D => "Draft 3D",
+            StudioWorkspace.Model => "Model",
+            StudioWorkspace.Stage => "Stage",
             _ => StudioWorkspaceIds.ToDisplay(workspace),
         };
 
@@ -956,7 +1092,8 @@ internal sealed partial class MainWindow : Window
 
         RefreshModeChrome();
         RefreshTitle();
-        _feedback.SetStatus($"{StudioWorkspaceIds.ToDisplay(workspace)}  ·  active={(sceneMode ? "Scene (.nov3djson)" : "Cad (.cadjson)")}");
+        _feedback.SetStatus(DraftStatusLine());
+        _commandBar.PromptLabel = _tools.PromptHint;
         CadStudioRaylibHosts.ReleaseHidden(_cadEditor, _shipEditor, cadVisible: !sceneMode, shipVisible: false);
     }
 
@@ -972,12 +1109,24 @@ internal sealed partial class MainWindow : Window
         _deleteBtn.IsVisible = draft;
         _isolateSubgraphBtn.IsVisible = draft;
         _isolateSpaceBtn.IsVisible = draft;
+        _toolbarIsolateSubgraphBtn.IsVisible = draft && !_doc.InWorkingSet;
+        _toolbarIsolateSpaceBtn.IsVisible = draft && !_doc.InWorkingSet;
         _commitWorkingSetBtn.IsVisible = draft;
-        _localSpaceCheck.IsVisible = draft;
         _bridgeBtn.IsVisible = !ship;
         _draftBarHost.IsVisible = draft;
         _commandBar.IsVisible = draft;
-        _portsLine.IsVisible = Program.CadSurface is not null || Program.SceneSurface is not null;
+        _portsLine.IsVisible = false;
+        foreach (var tool in _planTools)
+            tool.IsVisible = _workspace == StudioWorkspace.Draft2D;
+        foreach (var tool in _draft3dTools)
+            tool.IsVisible = _workspace == StudioWorkspace.Draft3D;
+        StyleMode(_modePlan, _workspace == StudioWorkspace.Draft2D);
+        StyleMode(_modeDraft3D, _workspace == StudioWorkspace.Draft3D);
+        StyleMode(_modeModel, _workspace == StudioWorkspace.Model);
+        StyleMode(_modeStage, _workspace == StudioWorkspace.Stage);
+        StyleMode(_modeShip, _workspace == StudioWorkspace.Ship);
+        StyleActiveTool();
+        SyncWorkingSetUi();
     }
 
     private void OnUndo()
@@ -1084,7 +1233,8 @@ internal sealed partial class MainWindow : Window
         SyncDraftOptionsUi();
         SetStudioWorkspace(StudioWorkspace.Draft2D);
         RefreshTitle();
-        _feedback.SetStatus("Command: Line(Point(0,1), Point(1,1)); Circle(Point(2,2), 0.5); Extrude(2.4); Snap(on); AxisLock(x);");
+        _feedback.SetStatus(DraftStatusLine());
+        _commandBar.PromptLabel = _tools.PromptHint;
         if (_migration.Failures.Count > 0)
             _feedback.FlashError($"Legacy data migration incomplete; originals were not changed. See {_migration.ManifestPath}");
         else if (_migration.FilesCopied > 0)
@@ -1222,11 +1372,13 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
+        if (!await ConfirmLeaveAsync())
+            return;
+
         _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.New });
         _bridgeDirty = true;
         SetStudioWorkspace(StudioWorkspace.Draft2D);
         _feedback.Flash("New Cad document");
-        await Task.CompletedTask;
     }
 
     private async Task OnOpenAsync()
@@ -1263,6 +1415,9 @@ internal sealed partial class MainWindow : Window
             OpenShipPath(path);
             return;
         }
+
+        if (!await ConfirmLeaveAsync())
+            return;
 
         var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Open, Path = path });
         if (!result.Ok)
@@ -1368,17 +1523,109 @@ internal sealed partial class MainWindow : Window
     private void SyncWorkingSetUi()
     {
         _syncingDraftUi = true;
-        _localSpaceCheck.IsEnabled = _doc.InWorkingSet;
-        _localSpaceCheck.IsChecked = !_doc.InWorkingSet || CadWorkFrame.IsLocal(_doc.Document);
-        _commitWorkingSetBtn.IsEnabled = _doc.InWorkingSet;
-        _isolateSubgraphBtn.IsEnabled = !_doc.InWorkingSet;
-        _isolateSpaceBtn.IsEnabled = !_doc.InWorkingSet;
+        var inSet = _doc.InWorkingSet;
+        var hasSelection = _doc.SelectedId is not null || _doc.SelectedIds.Count > 0;
+        var spaceName = _doc.SelectedSpaceName;
+        _workingSetBanner.IsVisible = inSet && IsDraftWorkspace(_workspace);
+        if (inSet)
+        {
+            var mode = CadWorkFrame.IsLocal(_doc.Document) ? "Local space" : "Document space";
+            var space = CadWorkFrame.SpaceOf(_doc.Document);
+            var name = string.IsNullOrWhiteSpace(space) ? _doc.Document.Name : space;
+            _workingSetLabel.Text = $"Working set: {name}  ·  {mode}";
+        }
+
+        _localSpaceCheck.IsEnabled = inSet;
+        _localSpaceCheck.IsChecked = !inSet || CadWorkFrame.IsLocal(_doc.Document);
+        _commitWorkingSetBtn.IsEnabled = inSet;
+        ToolTip.SetTip(_commitWorkingSetBtn, inSet
+            ? "Write the working set back into the parent document"
+            : "No working set is open");
+
+        var subgraphTip = inSet
+            ? "Commit the current working set first"
+            : hasSelection ? "Edit the selected assembly in local space" : "Pick an assembly or part to isolate";
+        _isolateSubgraphBtn.IsEnabled = !inSet;
+        _toolbarIsolateSubgraphBtn.IsEnabled = !inSet;
+        ToolTip.SetTip(_isolateSubgraphBtn, subgraphTip);
+        ToolTip.SetTip(_toolbarIsolateSubgraphBtn, subgraphTip);
+
+        var canIsolateSpace = !inSet && !string.IsNullOrWhiteSpace(spaceName);
+        var spaceTip = inSet
+            ? "Commit the current working set first"
+            : canIsolateSpace ? $"Isolate space {spaceName}" : "Pick a space or a member of a named space";
+        _isolateSpaceBtn.IsEnabled = !inSet;
+        _toolbarIsolateSpaceBtn.IsEnabled = !inSet;
+        ToolTip.SetTip(_isolateSpaceBtn, spaceTip);
+        ToolTip.SetTip(_toolbarIsolateSpaceBtn, spaceTip);
         _syncingDraftUi = false;
     }
 
     private void OnIsolateSubgraph()
     {
-        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateSubgraph, Mode = "local" });
+        if (_doc.InWorkingSet)
+        {
+            _feedback.FlashError("Commit the current working set first");
+            return;
+        }
+
+        if (_doc.SelectedId is null && _doc.SelectedIds.Count == 0)
+        {
+            BeginIsolatePick("subgraph", "Pick an object to isolate");
+            return;
+        }
+
+        ExecuteIsolate(CadSessionActionIds.IsolateSubgraph);
+    }
+
+    private void OnIsolateSpace()
+    {
+        if (_doc.InWorkingSet)
+        {
+            _feedback.FlashError("Commit the current working set first");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_doc.SelectedSpaceName))
+        {
+            BeginIsolatePick("space", "Pick a space or a member of a named space");
+            return;
+        }
+
+        ExecuteIsolate(CadSessionActionIds.IsolateSpace);
+    }
+
+    private void BeginIsolatePick(string kind, string hint)
+    {
+        _isolatePick = kind;
+        ExecTool("select");
+        _feedback.Flash(hint);
+        _commandBar.PromptLabel = hint;
+        _feedback.SetStatus(DraftStatusLine());
+    }
+
+    private void TryCompleteIsolatePick()
+    {
+        if (_isolatePick is null || _doc.InWorkingSet)
+            return;
+
+        if (_isolatePick == "subgraph" && (_doc.SelectedId is not null || _doc.SelectedIds.Count > 0))
+        {
+            _isolatePick = null;
+            ExecuteIsolate(CadSessionActionIds.IsolateSubgraph);
+            return;
+        }
+
+        if (_isolatePick == "space" && !string.IsNullOrWhiteSpace(_doc.SelectedSpaceName))
+        {
+            _isolatePick = null;
+            ExecuteIsolate(CadSessionActionIds.IsolateSpace);
+        }
+    }
+
+    private void ExecuteIsolate(string actionId)
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = actionId, Mode = "local" });
         if (!result.Ok)
             _feedback.FlashError(result.Message);
         else
@@ -1390,23 +1637,117 @@ internal sealed partial class MainWindow : Window
         RefreshTitle();
     }
 
-    private void OnIsolateSpace()
+    private void SetStandardView(CadStandardView view)
     {
-        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateSpace, Mode = "local" });
+        if (_workspace != StudioWorkspace.Draft3D)
+            SetStudioWorkspace(StudioWorkspace.Draft3D);
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetStandardView,
+            Kind = view.ToString(),
+        });
         if (!result.Ok)
             _feedback.FlashError(result.Message);
         else
+            _feedback.SetStatus(DraftStatusLine());
+        InvalidateDraftViews();
+    }
+
+    private bool TryHandleTypedToolKey(KeyEventArgs e)
+    {
+        if (!_tools.IsDrawingTool)
+            return false;
+
+        if (e.Key == Key.Enter)
         {
-            _bridgeDirty = true;
-            _feedback.Flash(result.Message);
+            if (!_tools.HasTypedInput)
+                return false;
+            if (!_tools.TryApplyTyped())
+                _feedback.FlashError("Type a length, x,z, or width x depth.");
+            _commandBar.PromptLabel = _tools.PromptHint;
+            _feedback.SetStatus(DraftStatusLine());
+            InvalidateDraftViews();
+            e.Handled = true;
+            return true;
         }
 
-        RefreshTitle();
+        if (e.Key == Key.Back)
+        {
+            if (!_tools.TryBackspaceTyped())
+                return false;
+            _commandBar.PromptLabel = _tools.PromptHint;
+            _feedback.SetStatus(DraftStatusLine());
+            e.Handled = true;
+            return true;
+        }
+
+        var ch = TypedChar(e);
+        if (ch is null || !_tools.TryAppendTyped(ch.Value))
+            return false;
+        _commandBar.PromptLabel = _tools.PromptHint;
+        _feedback.SetStatus(DraftStatusLine());
+        e.Handled = true;
+        return true;
+    }
+
+    private static char? TypedChar(KeyEventArgs e)
+    {
+        if (e.Key == Key.D2 && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            return '@';
+        if (e.Key is >= Key.D0 and <= Key.D9 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            return e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? null : (char)('0' + (e.Key - Key.D0));
+        if (e.Key is >= Key.NumPad0 and <= Key.NumPad9)
+            return (char)('0' + (e.Key - Key.NumPad0));
+        return e.Key switch
+        {
+            Key.OemPeriod or Key.Decimal => '.',
+            Key.OemComma => ',',
+            Key.OemMinus or Key.Subtract => '-',
+            Key.X => 'x',
+            _ => null,
+        };
     }
 
     private void OnCommitWorkingSet()
     {
         var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.CommitWorkingSet });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+        }
+
+        RefreshTitle();
+    }
+
+    private async void OnLeaveWorkingSet() => await OnLeaveWorkingSetAsync();
+
+    private void OnLeaveWorkingSet(bool confirm) => _ = OnLeaveWorkingSetAsync(confirm);
+
+    private async Task OnLeaveWorkingSetAsync(bool confirm = true)
+    {
+        if (!_doc.InWorkingSet)
+            return;
+        if (confirm && _doc.IsDirty)
+        {
+            var choice = await AskChoiceAsync(
+                "Leave working set",
+                "Uncommitted working-set edits will be discarded.",
+                "Leave",
+                "Commit",
+                "Cancel");
+            if (choice == 2)
+                return;
+            if (choice == 1)
+            {
+                OnCommitWorkingSet();
+                return;
+            }
+        }
+
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.LeaveWorkingSet });
         if (!result.Ok)
             _feedback.FlashError(result.Message);
         else
@@ -1433,6 +1774,93 @@ internal sealed partial class MainWindow : Window
     {
         if (e.Source is TextBox or NumericUpDown)
             return;
+
+        if (e.Key == Key.Escape && IsDraftWorkspace(_workspace))
+        {
+            if (_isolatePick is not null)
+            {
+                _isolatePick = null;
+                _feedback.Flash("Isolate cancelled");
+            }
+            else
+                _tools.Cancel();
+            _commandBar.PromptLabel = _tools.PromptHint;
+            _feedback.SetStatus(DraftStatusLine());
+            e.Handled = true;
+            return;
+        }
+
+        if (IsDraftWorkspace(_workspace) && TryHandleTypedToolKey(e))
+            return;
+
+        if (IsDraftWorkspace(_workspace) && e.Key == Key.Delete)
+        {
+            OnDelete();
+            e.Handled = true;
+            return;
+        }
+
+        if (IsDraftWorkspace(_workspace)
+            && e.Key == Key.Z
+            && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+                OnRedo();
+            else
+                OnUndo();
+            e.Handled = true;
+            return;
+        }
+
+        if (IsDraftWorkspace(_workspace)
+            && e.Key == Key.Y
+            && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            OnRedo();
+            e.Handled = true;
+            return;
+        }
+
+        if (_workspace == StudioWorkspace.Draft3D && e.KeyModifiers == KeyModifiers.None && !_tools.HasTypedInput)
+        {
+            CadStandardView? view = e.Key switch
+            {
+                Key.D1 or Key.NumPad1 => CadStandardView.Front,
+                Key.D2 or Key.NumPad2 => CadStandardView.Back,
+                Key.D3 or Key.NumPad3 => CadStandardView.Left,
+                Key.D4 or Key.NumPad4 => CadStandardView.Right,
+                Key.D5 or Key.NumPad5 => CadStandardView.Top,
+                Key.D6 or Key.NumPad6 => CadStandardView.Bottom,
+                Key.D0 or Key.NumPad0 => CadStandardView.Iso,
+                _ => null,
+            };
+            if (view is { } chosen)
+            {
+                SetStandardView(chosen);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (IsDraftWorkspace(_workspace) && e.KeyModifiers == KeyModifiers.None && !_tools.HasTypedInput)
+        {
+            var tool = e.Key switch
+            {
+                Key.V => "select",
+                Key.L when _workspace == StudioWorkspace.Draft2D => "line",
+                Key.C when _workspace == StudioWorkspace.Draft2D => "circle",
+                Key.R when _workspace == StudioWorkspace.Draft2D => "rect",
+                Key.W when _workspace == StudioWorkspace.Draft2D => "wall",
+                _ => null,
+            };
+            if (tool is not null)
+            {
+                ExecTool(tool);
+                StyleActiveTool();
+                e.Handled = true;
+                return;
+            }
+        }
 
         if (e.Key == Key.S
             && e.KeyModifiers.HasFlag(KeyModifiers.Control)
@@ -1505,6 +1933,226 @@ internal sealed partial class MainWindow : Window
             ToolTip.SetTip(b, tip);
         b.Click += (_, _) => action();
         return b;
+    }
+
+    private Button ToolBtn(string text, string tool, Action action, string agentId, string? tip = null)
+    {
+        var button = Btn(text, action, agentId, tip);
+        _toolButtons[tool] = button;
+        return button;
+    }
+
+    private Control MoreDraft3dTools()
+    {
+        var more = Btn("More", () => { }, "cad.studio.tool.more", "Revolve, chamfer, and mannequin");
+        more.Flyout = new MenuFlyout
+        {
+            Items =
+            {
+                FlyoutCmd("Revolve", () => ExecCad(CadSessionActionIds.Revolve)),
+                FlyoutCmd("Chamfer", () => ExecCad(CadSessionActionIds.Chamfer, distance: 0.002f)),
+                FlyoutCmd("Mannequin", () => ExecCad(CadSessionActionIds.AddMannequin)),
+                FlyoutCmd("Sit", () => ExecCadPose("sit")),
+                FlyoutCmd("Stand", () => ExecCadPose("stand")),
+            },
+        };
+        return more;
+    }
+
+    private static MenuItem FlyoutCmd(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void StyleActiveTool()
+    {
+        var active = _dispatcher.ActiveTool.ToString().ToLowerInvariant();
+        foreach (var (tool, button) in _toolButtons)
+            StyleMode(button, string.Equals(tool, active, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void FrameSelection()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.FrameSelection });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+    }
+
+    private void OnHide() => ExecCad(CadSessionActionIds.Hide);
+
+    private void OnShow() => ExecCad(CadSessionActionIds.Show);
+
+    private void OnRename() => _cadEditor.PropertyPanel.FocusName();
+
+    private void ToggleObjects()
+    {
+        _objectsVisible = !_objectsVisible;
+        _objectsHost.IsVisible = _objectsVisible;
+        _cadLayout.ColumnDefinitions[0].Width = new GridLength(_objectsVisible ? 300 : 0);
+    }
+
+    private void ToggleAttributes()
+    {
+        _attributesVisible = !_attributesVisible;
+        _attributesHost.IsVisible = _attributesVisible;
+        _cadLayout.ColumnDefinitions[2].Width = new GridLength(_attributesVisible ? 280 : 0);
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_forceClose)
+        {
+            if (_scenePresenting)
+                _sceneEditor.StopPresenting();
+            _shipAttachment?.Dispose();
+            _settings.Save();
+            return;
+        }
+
+        e.Cancel = true;
+        if (!await ConfirmLeaveAsync(closing: true))
+            return;
+        _forceClose = true;
+        Close();
+    }
+
+    private async Task<bool> ConfirmLeaveAsync(bool closing = false)
+    {
+        if (_workspace == StudioWorkspace.Ship)
+            return true;
+
+        if (_doc.InWorkingSet)
+        {
+            var choice = await AskChoiceAsync(
+                "Working set",
+                "A working set is open. Commit writes it back. Leave discards uncommitted edits.",
+                "Commit",
+                "Leave",
+                "Cancel");
+            if (choice == 2)
+                return false;
+            if (choice == 0)
+                OnCommitWorkingSet();
+            else
+                OnLeaveWorkingSet(confirm: false);
+        }
+
+        if (!_doc.IsDirty)
+            return true;
+
+        var save = await AskChoiceAsync(
+            closing ? "Save before closing?" : "Save changes?",
+            "The document has unsaved changes.",
+            "Save",
+            "Discard",
+            "Cancel");
+        if (save == 2)
+            return false;
+        if (save == 0)
+        {
+            OnSave();
+            return !_doc.IsDirty;
+        }
+
+        return true;
+    }
+
+    private async Task<int> AskChoiceAsync(string title, string message, string primary, string secondary, string cancel)
+    {
+        var result = 2;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 460,
+            Height = 180,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        Button Choice(string text, int value)
+        {
+            var button = new Button { Content = text, Padding = new Thickness(12, 4) };
+            button.Click += (_, _) =>
+            {
+                result = value;
+                dialog.Close();
+            };
+            return button;
+        }
+
+        buttons.Children.Add(Choice(primary, 0));
+        buttons.Children.Add(Choice(secondary, 1));
+        buttons.Children.Add(Choice(cancel, 2));
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                buttons,
+                new TextBlock
+                {
+                    Text = message,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 16),
+                    Foreground = GraphicalProfile.TextBrush,
+                },
+            },
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        await dialog.ShowDialog(this);
+        return result;
+    }
+
+    private Button ModeBtn(string text, StudioWorkspace workspace, string agentId, string tip) =>
+        Btn(text, () => SetStudioWorkspace(workspace), agentId, tip);
+
+    private static MenuItem MenuCmd(string header, Action action, string agentId, KeyGesture? gesture = null)
+    {
+        var item = new MenuItem { Header = header, InputGesture = gesture };
+        AgentProperties.SetId(item, agentId);
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void AddPlanTool(Panel row, Control tool)
+    {
+        _planTools.Add(tool);
+        row.Children.Add(tool);
+    }
+
+    private void AddDraft3dTool(Panel row, Control tool)
+    {
+        _draft3dTools.Add(tool);
+        row.Children.Add(tool);
+    }
+
+    private static void StyleMode(Button button, bool on)
+    {
+        if (button is null)
+            return;
+        button.FontWeight = on ? FontWeight.Bold : FontWeight.Normal;
+        button.Background = on ? GraphicalProfile.AccentFillBrush : GraphicalProfile.RaisedBrush;
+        button.Foreground = on ? GraphicalProfile.OnAccentFillBrush : GraphicalProfile.TextBrush;
+    }
+
+    private string DraftStatusLine()
+    {
+        var selection = _doc.SelectedIds.Count > 1
+            ? $"{_doc.SelectedIds.Count} selected"
+            : _doc.SelectedEntity?.Name ?? (_doc.SelectedId is null ? "no selection" : "1 selected");
+        var snap = _settings.Settings.SnapToGrid ? "snap on" : "snap off";
+        var pick = _isolatePick == "space"
+            ? "Pick a space to isolate"
+            : _isolatePick == "subgraph" ? "Pick an object to isolate" : _tools.PromptHint;
+        return $"{StudioWorkspaceIds.ToDisplay(_workspace)}  ·  {pick}  ·  {selection}  ·  {_settings.Settings.DisplayUnit}  ·  level {_settings.Settings.DrawElevation:0.##}  ·  {snap}";
     }
 
     private static Control Sep() => new Border { Width = 10 };
