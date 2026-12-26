@@ -46,31 +46,25 @@ internal static class CadStudioDataMigration
             return Report.FromManifest(manifestPath);
 
         Directory.CreateDirectory(migrationRoot);
+        var report = CopySources(root, migrationRoot, manifestPath, sources);
+        WriteManifestIfComplete(report);
+        return report;
+    }
+
+    private static Report CopySources(
+        string root,
+        string migrationRoot,
+        string manifestPath,
+        IReadOnlyList<string> sources)
+    {
         var copied = 0;
         var conflicts = 0;
         var importedSources = new List<string>();
         var failures = new List<string>();
         foreach (var source in sources)
-        {
-            if (!Directory.Exists(source) || PathsEqual(source, root))
-                continue;
+            CopyOneSource(root, migrationRoot, source, importedSources, failures, ref copied, ref conflicts);
 
-            var destination = Path.Combine(
-                migrationRoot,
-                Path.GetFileName(source));
-            try
-            {
-                var sourceFiles = CopyTree(source, destination, ref copied, ref conflicts);
-                if (sourceFiles > 0)
-                    importedSources.Add(source);
-            }
-            catch (Exception ex)
-            {
-                failures.Add($"{source}: {ex.Message}");
-            }
-        }
-
-        var report = new Report
+        return new Report
         {
             ManifestPath = manifestPath,
             ImportedSources = importedSources,
@@ -79,15 +73,40 @@ internal static class CadStudioDataMigration
             Failures = failures,
             Completed = failures.Count == 0,
         };
+    }
 
-        if (report.Completed)
+    private static void CopyOneSource(
+        string root,
+        string migrationRoot,
+        string source,
+        List<string> importedSources,
+        List<string> failures,
+        ref int copied,
+        ref int conflicts)
+    {
+        if (!Directory.Exists(source) || PathsEqual(source, root))
+            return;
+
+        var destination = Path.Combine(migrationRoot, Path.GetFileName(source));
+        try
         {
-            File.WriteAllText(
-                manifestPath,
-                JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            var sourceFiles = CopyTree(source, destination, ref copied, ref conflicts);
+            if (sourceFiles > 0)
+                importedSources.Add(source);
         }
+        catch (Exception ex)
+        {
+            failures.Add($"{source}: {ex.Message}");
+        }
+    }
 
-        return report;
+    private static void WriteManifestIfComplete(Report report)
+    {
+        if (!report.Completed)
+            return;
+        File.WriteAllText(
+            report.ManifestPath,
+            JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static int CopyTree(

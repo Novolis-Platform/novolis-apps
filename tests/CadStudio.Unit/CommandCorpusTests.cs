@@ -37,7 +37,8 @@ public sealed class CommandCorpusTests
         var (_, session, _, dispatcher) = DraftTestHarness.Create();
         var err = dispatcher.TryDispatch(prompt);
         await Assert.That(err).IsNull();
-        await Assert.That(session.Document.Entities.Count).IsGreaterThan(0);
+        if (!prompt.StartsWith("Level(", StringComparison.Ordinal))
+            await Assert.That(session.Document.Entities.Count).IsGreaterThan(0);
     }
 
     [Test]

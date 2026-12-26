@@ -20,23 +20,26 @@ The model view is the work. Chrome exists to serve it.
 - Keep persistent chrome to a menu/command strip, a compact mode bar, the object tree, the attribute panel, and a status line.
 - Put document-wide settings (units, grid, snap) in a quiet options strip or the status bar. Keep them reachable and visually secondary.
 - Open a working-set banner only while a working set is active. Show Isolate, Local/Document space, and Commit there.
-- Prefer one row of tools for the current mode. Wrap extra tools into overflow, a flyout, or the menu.
+- Prefer pictogram tools in tight groups. Keep labels in tooltips. Wrap extra tools into overflow, a flyout, or the menu.
 - Use short mouse paths. Place the tools used every minute next to the viewport.
 
 ## 2. Cinema 4D layout
 
-Default CAD layout, left to right:
+Default CAD layout, left to right, matching Cinema 4D:
 
 ```text
 ┌ Menu / document commands ─────────────────────────────────────┐
-│ Mode: Plan | Draft 3D | Model | Stage | Ship     Fit  Undo     │
-│ Mode tools (Select, draw, modify)     view options            │
-├──────────────┬──────────────────────────────┬─────────────────┤
-│ Objects      │                              │ Attributes      │
-│ hierarchy    │         Viewport             │ of selection    │
-│ filter       │                              │                 │
-│ visibility   │                              │                 │
-├──────────────┴──────────────────────────────┴─────────────────┤
+│ Layout: Plan | Draft 3D | Model | Stage          Fit  Undo     │
+│ View options: units, snap, grid                               │
+├──────┬──────────────────────────────────────┬─────────────────┤
+│Tools │                                      │ Objects         │
+│Select│                                      │ hierarchy       │
+│Move  │              Viewport                │ filter          │
+│Box   │              shaded                  │ visibility      │
+│...   │                                      ├─────────────────┤
+│      │                                      │ Attributes      │
+│      │                                      │ of selection    │
+├──────┴──────────────────────────────────────┴─────────────────┤
 │ Status: tool hint · selection · units · level · snap          │
 │ Command line (optional, for exact input and agents)           │
 └───────────────────────────────────────────────────────────────┘
@@ -54,16 +57,16 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | Mode | Viewport | Tools | Attributes focus |
 | --- | --- | --- | --- |
 | Plan | Fitted plan of the current level | Select, Line, Circle, Rect, Wall, Dim | 2D size, level, layer, space |
-| Draft 3D | Orbit wireframe | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
+| Draft 3D | Orbit shaded view | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
 | Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
-| Stage | Lit preview | Lights, camera, render | Appearance |
-| Ship | Ship plan / model | Ship authoring | Ship design fields |
+| Stage | Lit preview | Cameras, walkthrough path, lights, render current view | Lighting and cameras |
 
 ## 3. Object Manager
 
 The left panel is the model, named the way a designer thinks about it.
 
 - Show the ownership hierarchy only: document or assembly root, systems, parts, then entities. Expand the first level. Collapse deep entity lists until the user opens them or filters.
+- Realize child rows only when a node expands. Page long child lists so opening a large assembly never blocks the UI thread.
 - Treat hierarchy, space, layer, and tag as perpendicular axes. Spaces, layers, and tags never appear as sibling branches of assemblies.
 - Filter the tree by name, and by space, layer, and tag. Those filters combine with AND. Filtering expands matches and keeps ancestors visible.
 - Use readable names. Show kind as a quiet suffix or icon, and show child counts on groups.
@@ -137,6 +140,7 @@ Navigation must feel the same on a small part and on a large assembly.
 Isolation is a temporary room, like entering a Cinema 4D group.
 
 - Isolate subgraph from the selected assembly or part. Isolate space from a named space.
+- Isolation can nest: isolate a space, then isolate a subgraph inside it. Commit returns one level.
 - While isolated, show a banner: working-set name, Local or Document space, Commit, Leave.
 - Local space rebases the working set to the origin and the plan elevation to the local floor.
 - Commit writes by entity id into the parent document. Leave without commit asks when the working set is dirty.
@@ -155,7 +159,8 @@ Isolation is a temporary room, like entering a Cinema 4D group.
 - Use designer words in the UI: Objects, Attributes, Plan, Isolate, Commit, Level, Space.
 - Keep internal ids and GUIDs out of the primary labels.
 - Tooltips are one sentence that says what the command does.
-- Mode names stay stable: Plan, Draft 3D, Model, Stage, Ship.
+- Mode names stay stable: Plan, Draft 3D, Model, Stage.
+- The default CAD chrome stays domain-neutral.
 
 ## 12. Review checklist
 
@@ -163,7 +168,7 @@ Before calling a CAD UI change done:
 
 1. Open a CAD document. The plan is fitted and the object tree shows hierarchy.
 2. Select in the tree, then in the viewport. Attributes, tree, and viewport agree.
-3. Switch Plan / Draft 3D. Tools and Attributes follow the mode. Selection remains.
+3. Switch Plan / Draft 3D. Tools and Attributes follow the mode. Selection remains. Draft 3D opens as a shaded view.
 4. Isolate a named space in local space. The banner appears, a member is selectable, Commit returns to the document.
 5. Unavailable commands are disabled with a reason.
 6. Esc cancels the active tool step.
@@ -182,5 +187,7 @@ The market pass added shaded Draft 3D display modes, industry import/export (DXF
 Render… stills the current selection or the whole document. Engines are Software, Novolis Silk, Cycles, Raylib, Scene OpenGL, CPU, and Vulkan. Stage presenter switches the Scene viewport among those Scene backends.
 
 The materials pass added a Materials menu, catalog presets, and PBR finish fields. Attributes now leads with size, placement, and material. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
+
+Stage is the render page: cameras, walkthrough keys, lighting, and Render current view. Material pickers show prerendered spheres. The Objects tree nests physical parents, uses readable names, and can isolate a uniquely matched space from the find box. View can slice the top off for interior views.
 
 This UX pass keeps the Objects tree live after selection, compacting Attributes into size, placement, and classification rows so Layer and Space stay on screen, and quieting Draft 3D HUD and status text. Model fits the bridged scene on entry. Stage uses the lit shaded preview and keeps the CAD document name in the title.

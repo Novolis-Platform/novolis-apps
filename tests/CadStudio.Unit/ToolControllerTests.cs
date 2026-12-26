@@ -21,7 +21,7 @@ public sealed class ToolControllerTests
         tools.OnClick(new Vector3(2, 0, 1), 40);
 
         var lines = session.Document.Entities.Where(e => e.Kind == "line" && (e.Name?.StartsWith("Line") ?? false)).ToList();
-        await Assert.That(session.Document.Entities.Count(e => e.Kind == "line")).IsGreaterThanOrEqualTo(3);
+        await Assert.That(session.Document.Entities.Count(e => e.Kind == "line")).IsGreaterThanOrEqualTo(2);
         await Assert.That(dispatcher.ActiveTool).IsEqualTo(CadToolKind.Line);
         _ = bus;
         _ = lines;

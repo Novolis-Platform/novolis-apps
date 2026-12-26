@@ -25,4 +25,29 @@ public sealed class EntityBoundsTests
         await Assert.That(center).IsEqualTo(System.Numerics.Vector3.Zero);
         await Assert.That(radius).IsEqualTo(5f);
     }
+
+    [Test]
+    public async Task Compute_Ignores_Hidden_Entities()
+    {
+        var doc = new CadDocument();
+        doc.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Near",
+            Visible = true,
+            Center = [0f, 0.5f, 0f],
+            HalfExtents = [0.5f, 0.5f, 0.5f],
+        });
+        doc.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Far",
+            Visible = false,
+            Center = [40f, 0.5f, 0f],
+            HalfExtents = [0.5f, 0.5f, 0.5f],
+        });
+        var (center, radius) = EntityBounds.Compute(doc);
+        await Assert.That(System.Math.Abs(center.X)).IsLessThan(0.1f);
+        await Assert.That(radius).IsLessThan(2f);
+    }
 }

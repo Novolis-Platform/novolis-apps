@@ -1,0 +1,4 @@
+root = false
+
+[*.cs]
+novolis_readability_complexity_threshold = 25

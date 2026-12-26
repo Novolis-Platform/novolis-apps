@@ -59,6 +59,7 @@ public sealed class SessionAndPhysTests
         var (_, session, _, _) = DraftTestHarness.Create();
         session.NewDocument();
         await Assert.That(session.IsDirty).IsTrue();
-        await Assert.That(session.Document.Entities.Count).IsGreaterThanOrEqualTo(2);
+        await Assert.That(session.Document.Layers.Count).IsGreaterThan(0);
+        await Assert.That(session.Document.Entities.Count).IsEqualTo(0);
     }
 }
