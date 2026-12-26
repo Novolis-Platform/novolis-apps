@@ -176,3 +176,11 @@ First chrome pass: menu + mode bar, Plan vs Draft 3D tools, Objects / Attributes
 This pass added visibility dots, object context menus, hover pre-highlight, rename and classification editors in Attributes, multi-selection, Leave on the working-set banner, dirty-document confirmation, Frame selection, tool highlight, and Draft 3D overflow.
 
 The commercial pass added typed lengths and coordinates while a draw tool is active, one-click and keyed standard 3D views, and Isolate pick-state when Isolate is chosen with nothing selected.
+
+The market pass added shaded Draft 3D display modes, industry import/export (DXF, STL, OBJ, STEP), measure, boolean/mirror/array, prompted feature sizes, and a Render menu for plan, model, shaded stills, SVG, contact sheet, view tour, and Cycles stills. Draft 3D shows the full model; Isolate level applies to Plan.
+
+Render… stills the current selection or the whole document. Engines are Software, Novolis Silk, Cycles, Raylib, Scene OpenGL, CPU, and Vulkan. Stage presenter switches the Scene viewport among those Scene backends.
+
+The materials pass added a Materials menu, catalog presets, and PBR finish fields. Attributes now leads with size, placement, and material. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
+
+This UX pass keeps the Objects tree live after selection, compacting Attributes into size, placement, and classification rows so Layer and Space stay on screen, and quieting Draft 3D HUD and status text. Model fits the bridged scene on entry. Stage uses the lit shaded preview and keeps the CAD document name in the title.

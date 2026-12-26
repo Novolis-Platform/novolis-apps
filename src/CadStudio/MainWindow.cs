@@ -4,8 +4,10 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Modeling;
+using Novolis.Avalonia.Modeling.Services;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
 using Novolis.Avalonia.Agent;
@@ -86,6 +88,7 @@ internal sealed partial class MainWindow : Window
     private TextBlock _workingSetLabel = null!;
     private readonly List<Control> _planTools = [];
     private readonly List<Control> _draft3dTools = [];
+    private readonly List<Control> _planOptions = [];
     private string? _isolatePick;
     private readonly Dictionary<string, Button> _toolButtons = new(StringComparer.OrdinalIgnoreCase);
     private Control _objectsHost = null!;
@@ -96,6 +99,7 @@ internal sealed partial class MainWindow : Window
     private bool _forceClose;
     private StudioWorkspace _workspace = StudioWorkspace.Draft2D;
     private bool _scenePresenting;
+    private SceneViewportBackendKind _sceneBackend = SceneViewportBackendKind.OpenGl;
     private IDisposable? _shipAttachment;
     private bool _bridgeDirty = true;
     private bool _syncingDraftUi;
@@ -122,7 +126,7 @@ internal sealed partial class MainWindow : Window
         _modelRenderer = new CadModelRenderer(_doc, _settings);
         _artifacts = new CadArtifactDumper(_doc, _settings);
         _cad.ExportRoot = Path.Combine(_settings.DataRoot, "exports");
-        _cad.FitHandler = () => _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Fit });
+        _cad.FitHandler = FitActiveView;
         _shipCad.FitHandler = () => _shipEditor?.Fit();
 
         Title = "Novolis CAD Studio";
@@ -137,6 +141,7 @@ internal sealed partial class MainWindow : Window
 
         _cad.SceneBridged += OnSceneBridged;
         _cad.StudioWorkspaceRequested += id => SetStudioWorkspace(StudioWorkspaceIds.Parse(id));
+        _cad.RenderStillHook = RenderStillFromHost;
         _doc.Changed += () =>
         {
             _bridgeDirty = true;
@@ -211,7 +216,7 @@ internal sealed partial class MainWindow : Window
         _shipHost = ShipDesignChrome.CreateShell(_shipCad, _shipDesign, _shipEditor, shipStatus);
         _shipHost.IsVisible = false;
 
-        _sceneEditor = new SceneEditorSurface(_scene, composeDefaultLayout: false);
+        _sceneEditor = new SceneEditorSurface(_scene, composeDefaultLayout: false, _sceneBackend);
         _sceneHost = BuildSceneHost(_sceneEditor);
 
         _host = new Panel();
@@ -321,6 +326,12 @@ internal sealed partial class MainWindow : Window
         file.Items.Add(MenuCmd("Save As…", () => _ = OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
         file.Items.Add(new Separator());
         file.Items.Add(MenuCmd("References…", () => _ = BrowseReferencesAsync(), "cad.studio.tool.references"));
+        file.Items.Add(new Separator());
+        file.Items.Add(MenuCmd("Import DXF…", () => _ = OnImportDxfAsync(), "cad.studio.import.dxf"));
+        file.Items.Add(MenuCmd("Export DXF…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportDxf, "dxf", "DXF"), "cad.studio.export.dxf"));
+        file.Items.Add(MenuCmd("Export STL…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportStl, "stl", "STL mesh"), "cad.studio.export.stl"));
+        file.Items.Add(MenuCmd("Export OBJ…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportObj, "obj", "Wavefront OBJ"), "cad.studio.export.obj"));
+        file.Items.Add(MenuCmd("Export STEP…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportStep, "step", "STEP"), "cad.studio.export.step"));
         _exportPhysBtn = MenuCmd("Export Phys…", () => _ = OnExportPhysAsync(), "cad.studio.tool.exportPhys");
         _dumpBtn = MenuCmd("Dump…", () => _ = OnDumpArtifactsAsync(), "cad.studio.tool.dump");
         file.Items.Add(_exportPhysBtn);
@@ -349,19 +360,49 @@ internal sealed partial class MainWindow : Window
         isolate.Items.Add(MenuCmd("Leave working set", OnLeaveWorkingSet, "cad.studio.isolate.leave"));
 
         var modify = new MenuItem { Header = "Modify" };
-        modify.Items.Add(MenuCmd("Boolean union", () => ExecCad(CadSessionActionIds.Boolean), "cad.studio.modify.boolean"));
+        modify.Items.Add(MenuCmd("Extrude", () => _ = ExecFeatureAsync(CadSessionActionIds.ExtrudeProfile, "Extrude height (m)", 2.4f, "height"), "cad.studio.modify.extrude"));
+        modify.Items.Add(MenuCmd("Cut", () => _ = ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.modify.cut"));
+        modify.Items.Add(MenuCmd("Revolve", () => ExecCad(CadSessionActionIds.Revolve), "cad.studio.modify.revolve"));
+        modify.Items.Add(MenuCmd("Hole", () => _ = ExecFeatureAsync(CadSessionActionIds.Hole, "Hole diameter (m)", 0.02f, "diameter"), "cad.studio.modify.hole"));
+        modify.Items.Add(MenuCmd("Fillet", () => _ = ExecFeatureAsync(CadSessionActionIds.Fillet, "Fillet radius (m)", 0.01f, "radius"), "cad.studio.modify.fillet"));
+        modify.Items.Add(MenuCmd("Chamfer", () => _ = ExecFeatureAsync(CadSessionActionIds.Chamfer, "Chamfer distance (m)", 0.01f, "distance"), "cad.studio.modify.chamfer"));
+        modify.Items.Add(new Separator());
+        modify.Items.Add(MenuCmd("Boolean subtract", () => ExecBoolean("subtract"), "cad.studio.modify.subtract"));
+        modify.Items.Add(MenuCmd("Boolean union", () => ExecBoolean("union"), "cad.studio.modify.union"));
+        modify.Items.Add(MenuCmd("Boolean intersect", () => ExecBoolean("intersect"), "cad.studio.modify.intersect"));
+        modify.Items.Add(MenuCmd("Mirror", () => ExecCad(CadSessionActionIds.Symmetry), "cad.studio.modify.mirror"));
+        modify.Items.Add(MenuCmd("Linear array", () => ExecCad(CadSessionActionIds.Clone), "cad.studio.modify.clone"));
+        modify.Items.Add(MenuCmd("Measure", OnMeasure, "cad.studio.modify.measure", new KeyGesture(Key.M)));
+        modify.Items.Add(new Separator());
         modify.Items.Add(MenuCmd("Weld", () => ExecCad(CadSessionActionIds.Weld), "cad.studio.modify.weld"));
         modify.Items.Add(MenuCmd("Optimize", () => ExecCad(CadSessionActionIds.Optimize), "cad.studio.modify.optimize"));
         modify.Items.Add(MenuCmd("Mesh from solid", () => ExecCad(CadSessionActionIds.MeshFromSolid), "cad.studio.modify.mesh"));
         modify.Items.Add(MenuCmd("Group", () => ExecCad(CadSessionActionIds.Group), "cad.studio.modify.group"));
 
+        var materials = new MenuItem { Header = "Materials" };
+        materials.Items.Add(MenuCmd("Material library…", () => _ = OnMaterialLibraryAsync(), "cad.studio.materials.library"));
+        materials.Items.Add(MenuCmd("Assign Steel", () => AssignMaterial("Steel"), "cad.studio.materials.steel"));
+        materials.Items.Add(MenuCmd("Assign Aluminum", () => AssignMaterial("Aluminum"), "cad.studio.materials.aluminum"));
+        materials.Items.Add(MenuCmd("Assign Plastic", () => AssignMaterial("Plastic"), "cad.studio.materials.plastic"));
+        materials.Items.Add(MenuCmd("Assign Concrete", () => AssignMaterial("Concrete"), "cad.studio.materials.concrete"));
+        materials.Items.Add(MenuCmd("Assign Glass", () => AssignMaterial("Glass"), "cad.studio.materials.glass"));
+
         var view = new MenuItem { Header = "View" };
         view.Items.Add(MenuCmd("Fit", FitActiveView, "cad.studio.fit", new KeyGesture(Key.F)));
         view.Items.Add(MenuCmd("Frame selection", FrameSelection, "cad.studio.frame", new KeyGesture(Key.F, KeyModifiers.Shift)));
         view.Items.Add(MenuCmd("Top", () => SetStandardView(CadStandardView.Top), "cad.studio.view.top"));
+        view.Items.Add(MenuCmd("Bottom", () => SetStandardView(CadStandardView.Bottom), "cad.studio.view.bottom"));
         view.Items.Add(MenuCmd("Front", () => SetStandardView(CadStandardView.Front), "cad.studio.view.front"));
+        view.Items.Add(MenuCmd("Back", () => SetStandardView(CadStandardView.Back), "cad.studio.view.back"));
+        view.Items.Add(MenuCmd("Left", () => SetStandardView(CadStandardView.Left), "cad.studio.view.left"));
         view.Items.Add(MenuCmd("Right", () => SetStandardView(CadStandardView.Right), "cad.studio.view.right"));
         view.Items.Add(MenuCmd("Iso", () => SetStandardView(CadStandardView.Iso), "cad.studio.view.iso"));
+        view.Items.Add(new Separator());
+        view.Items.Add(MenuCmd("Wireframe", () => SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.view.wire"));
+        view.Items.Add(MenuCmd("Hidden line", () => SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.view.hidden"));
+        view.Items.Add(MenuCmd("Shaded", () => SetDisplayMode(CadDraftDisplayMode.Shaded), "cad.studio.view.shaded"));
+        view.Items.Add(MenuCmd("Shaded with edges", () => SetDisplayMode(CadDraftDisplayMode.ShadedEdges), "cad.studio.view.shadededges"));
+        view.Items.Add(new Separator());
         view.Items.Add(MenuCmd("Objects", ToggleObjects, "cad.studio.view.objects"));
         view.Items.Add(MenuCmd("Attributes", ToggleAttributes, "cad.studio.view.attributes"));
         _bridgeBtn = MenuCmd("Bridge to Model", OnBridge, "cad.studio.bridge");
@@ -374,13 +415,44 @@ internal sealed partial class MainWindow : Window
         mode.Items.Add(MenuCmd("Stage", () => SetStudioWorkspace(StudioWorkspace.Stage), "cad.studio.menu.stage"));
         mode.Items.Add(MenuCmd("Ship", () => SetStudioWorkspace(StudioWorkspace.Ship), "cad.studio.menu.ship"));
 
+        var render = new MenuItem { Header = "Render" };
+        render.Items.Add(MenuCmd("Plan PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportPlanPng, "png", "PNG image"), "cad.studio.render.plan"));
+        render.Items.Add(MenuCmd("Model PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportModelPng, "png", "PNG image"), "cad.studio.render.model"));
+        render.Items.Add(MenuCmd("Shaded still…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "iso"), "cad.studio.render.shaded"));
+        render.Items.Add(MenuCmd("Shaded front…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "front"), "cad.studio.render.front"));
+        render.Items.Add(MenuCmd("Shaded top…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "top"), "cad.studio.render.top"));
+        render.Items.Add(MenuCmd("Shaded left…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "left"), "cad.studio.render.left"));
+        render.Items.Add(MenuCmd("Shaded right…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "right"), "cad.studio.render.right"));
+        render.Items.Add(MenuCmd("Shaded back…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "back"), "cad.studio.render.back"));
+        render.Items.Add(MenuCmd("Shaded SVG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportSvg, "svg", "SVG drawing", "iso"), "cad.studio.render.svg"));
+        render.Items.Add(MenuCmd("Contact sheet…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportContactSheet, "png", "PNG image"), "cad.studio.render.sheet"));
+        render.Items.Add(MenuCmd("View tour…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportViewTour, "png", "PNG image"), "cad.studio.render.tour"));
+        render.Items.Add(MenuCmd("Cycles stills…", () => _ = OnExportCyclesAsync(), "cad.studio.render.cycles"));
+        render.Items.Add(new Separator());
+        render.Items.Add(MenuCmd("Render…", () => _ = OnRenderStillAsync("ask", "ask"), "cad.studio.render.still"));
+        render.Items.Add(MenuCmd("Render selection software…", () => _ = OnRenderStillAsync("software", "selection"), "cad.studio.render.sel.software"));
+        render.Items.Add(MenuCmd("Render selection Silk…", () => _ = OnRenderStillAsync("silk", "selection"), "cad.studio.render.sel.silk"));
+        render.Items.Add(MenuCmd("Render selection Cycles…", () => _ = OnRenderStillAsync("cycles", "selection"), "cad.studio.render.sel.cycles"));
+        render.Items.Add(MenuCmd("Render selection Raylib…", () => _ = OnRenderStillAsync("raylib", "selection"), "cad.studio.render.sel.raylib"));
+        render.Items.Add(MenuCmd("Render selection Scene…", () => _ = OnRenderStillAsync("scene", "selection"), "cad.studio.render.sel.scene"));
+        render.Items.Add(MenuCmd("Render selection CPU…", () => _ = OnRenderStillAsync("cpu", "selection"), "cad.studio.render.sel.cpu"));
+        render.Items.Add(MenuCmd("Render selection Vulkan…", () => _ = OnRenderStillAsync("vulkan", "selection"), "cad.studio.render.sel.vulkan"));
+        var stageBackend = new MenuItem { Header = "Stage presenter" };
+        stageBackend.Items.Add(MenuCmd("OpenGL", () => SetSceneBackend(SceneViewportBackendKind.OpenGl), "cad.studio.render.backend.opengl"));
+        stageBackend.Items.Add(MenuCmd("CPU", () => SetSceneBackend(SceneViewportBackendKind.Cpu), "cad.studio.render.backend.cpu"));
+        stageBackend.Items.Add(MenuCmd("Vulkan", () => SetSceneBackend(SceneViewportBackendKind.Vulkan), "cad.studio.render.backend.vulkan"));
+        stageBackend.Items.Add(MenuCmd("Raylib", () => SetSceneBackend(SceneViewportBackendKind.Raylib), "cad.studio.render.backend.raylib"));
+        render.Items.Add(stageBackend);
+
         var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
         AgentProperties.SetId(menu, "cad.studio.menu");
         menu.Items.Add(file);
         menu.Items.Add(edit);
         menu.Items.Add(modify);
+        menu.Items.Add(materials);
         menu.Items.Add(isolate);
         menu.Items.Add(view);
+        menu.Items.Add(render);
         menu.Items.Add(mode);
         return menu;
     }
@@ -395,7 +467,7 @@ internal sealed partial class MainWindow : Window
         AgentProperties.SetId(toolbar, "cad.studio.toolbar");
 
         _modePlan = ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan drafting (XZ)");
-        _modeDraft3D = ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Orbit wireframe drafting");
+        _modeDraft3D = ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Orbit shaded drafting");
         _modeModel = ModeBtn("Model", StudioWorkspace.Model, "cad.studio.ws.model", "Bridged mesh scene");
         _modeStage = ModeBtn("Stage", StudioWorkspace.Stage, "cad.studio.ws.stage", "Lights and render");
         _modeShip = ModeBtn("Ship", StudioWorkspace.Ship, "cad.studio.ws.ship", "Ship authoring");
@@ -472,7 +544,7 @@ internal sealed partial class MainWindow : Window
 
     private Control BuildCadHost(CadEditorSurface editor)
     {
-        var left = new DockPanel { Margin = new Thickness(4), Width = 300 };
+        var left = new DockPanel { Margin = new Thickness(4), Width = 280 };
         _objectsHost = left;
         var leftTitle = new TextBlock
         {
@@ -486,7 +558,7 @@ internal sealed partial class MainWindow : Window
         left.Children.Add(leftTitle);
         left.Children.Add(editor.SceneTree);
 
-        var right = new DockPanel { Margin = new Thickness(4), Width = 280 };
+        var right = new DockPanel { Margin = new Thickness(4), Width = 328 };
         _attributesHost = right;
         var rightTitle = new TextBlock
         {
@@ -507,7 +579,7 @@ internal sealed partial class MainWindow : Window
         var center = new Grid();
         center.Children.Add(editor);
 
-        _cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("300,*,280") };
+        _cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*,328") };
         Grid.SetColumn(left, 0);
         Grid.SetColumn(center, 1);
         Grid.SetColumn(right, 2);
@@ -545,10 +617,16 @@ internal sealed partial class MainWindow : Window
         AddDraft3dTool(row, Btn("Box", () => ExecPrompt("Box(1,1,1)"), "cad.studio.tool.box"));
         AddDraft3dTool(row, Btn("Extrude", () => ExecPrompt("Extrude(2.4)"), "cad.studio.tool.extrude"));
         AddDraft3dTool(row, Btn("Sketch", () => ExecCad(CadSessionActionIds.AddSketch), "cad.studio.tool.sketch"));
-        AddDraft3dTool(row, Btn("Cut", () => ExecCad(CadSessionActionIds.ExtrudeCut, height: 0.01f), "cad.studio.tool.cut"));
-        AddDraft3dTool(row, Btn("Hole", () => ExecCad(CadSessionActionIds.Hole, diameter: 0.008f), "cad.studio.tool.hole"));
-        AddDraft3dTool(row, Btn("Fillet", () => ExecCad(CadSessionActionIds.Fillet, radius: 0.002f), "cad.studio.tool.fillet"));
+        AddDraft3dTool(row, Btn("Cut", () => _ = ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.tool.cut"));
+        AddDraft3dTool(row, Btn("Hole", () => _ = ExecFeatureAsync(CadSessionActionIds.Hole, "Hole diameter (m)", 0.02f, "diameter"), "cad.studio.tool.hole"));
+        AddDraft3dTool(row, Btn("Fillet", () => _ = ExecFeatureAsync(CadSessionActionIds.Fillet, "Fillet radius (m)", 0.01f, "radius"), "cad.studio.tool.fillet"));
+        AddDraft3dTool(row, Btn("Measure", OnMeasure, "cad.studio.tool.measure", "Size the selection, or distance between two objects"));
         AddDraft3dTool(row, MoreDraft3dTools());
+        AddDraft3dTool(row, Sep());
+        AddDraft3dTool(row, Btn("Wire", () => SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.toolbar.wire", "Wireframe"));
+        AddDraft3dTool(row, Btn("Hidden", () => SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.toolbar.hidden", "Hidden line"));
+        AddDraft3dTool(row, Btn("Shade", () => SetDisplayMode(CadDraftDisplayMode.ShadedEdges), "cad.studio.toolbar.shade", "Shaded with edges"));
+        AddDraft3dTool(row, Sep());
         AddDraft3dTool(row, Btn("Top", () => SetStandardView(CadStandardView.Top), "cad.studio.toolbar.top", "Look down from above"));
         AddDraft3dTool(row, Btn("Front", () => SetStandardView(CadStandardView.Front), "cad.studio.toolbar.front", "Look from the front"));
         AddDraft3dTool(row, Btn("Right", () => SetStandardView(CadStandardView.Right), "cad.studio.toolbar.right", "Look from the right"));
@@ -639,6 +717,7 @@ internal sealed partial class MainWindow : Window
             Margin = new Thickness(4, 0, 8, 0),
         };
         _planTools.Add(_continuousCheck);
+        _planOptions.Add(_continuousCheck);
         ToolTip.SetTip(_continuousCheck, "Line: chain from the last endpoint (Esc ends)");
         AgentProperties.SetId(_continuousCheck, "cad.studio.continuous", AgentRoleNames.CheckBox);
         _continuousCheck.IsCheckedChanged += (_, _) =>
@@ -652,7 +731,9 @@ internal sealed partial class MainWindow : Window
         };
         row.Children.Add(_continuousCheck);
 
-        row.Children.Add(SectionLabel("Level"));
+        var levelLabel = SectionLabel("Level");
+        _planOptions.Add(levelLabel);
+        row.Children.Add(levelLabel);
         _elevationBox = new NumericUpDown
         {
             Width = 112,
@@ -673,9 +754,16 @@ internal sealed partial class MainWindow : Window
             RefreshTitle();
         };
         row.Children.Add(_elevationBox);
-        row.Children.Add(Btn("+1", () => NudgeElevation(1f), "cad.studio.elevation.up", "Next level / +1 m"));
-        row.Children.Add(Btn("−1", () => NudgeElevation(-1f), "cad.studio.elevation.down", "Previous level / −1 m"));
-        row.Children.Add(Btn("0", () => SetElevation(0f), "cad.studio.elevation.zero"));
+        _planOptions.Add(_elevationBox);
+        var up = Btn("+1", () => NudgeElevation(1f), "cad.studio.elevation.up", "Next level / +1 m");
+        var down = Btn("−1", () => NudgeElevation(-1f), "cad.studio.elevation.down", "Previous level / −1 m");
+        var zero = Btn("0", () => SetElevation(0f), "cad.studio.elevation.zero");
+        _planOptions.Add(up);
+        _planOptions.Add(down);
+        _planOptions.Add(zero);
+        row.Children.Add(up);
+        row.Children.Add(down);
+        row.Children.Add(zero);
 
         _isolateCheck = new CheckBox
         {
@@ -683,7 +771,7 @@ internal sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(4, 0, 8, 0),
         };
-        ToolTip.SetTip(_isolateCheck, "Dim and skip hit testing for entities away from the current level");
+        ToolTip.SetTip(_isolateCheck, "Plan view: hide entities away from the current level. Draft 3D always shows the model.");
         AgentProperties.SetId(_isolateCheck, "cad.studio.isolate", AgentRoleNames.CheckBox);
         _isolateCheck.IsCheckedChanged += (_, _) =>
         {
@@ -694,6 +782,7 @@ internal sealed partial class MainWindow : Window
             RefreshTitle();
         };
         row.Children.Add(_isolateCheck);
+        _planOptions.Add(_isolateCheck);
         row.Children.Add(Sep());
 
         row.Children.Add(SectionLabel("Axis lock"));
@@ -824,6 +913,578 @@ internal sealed partial class MainWindow : Window
             _feedback.SetStatus($"OK — pose {pose}");
             InvalidateDraftViews();
         }
+    }
+
+    private async Task ExecFeatureAsync(string actionId, string title, float fallback, string property)
+    {
+        var value = await AskNumberAsync(title, fallback);
+        if (value is null)
+            return;
+        if (property == "height")
+            ExecCad(actionId, height: value);
+        else if (property == "diameter")
+            ExecCad(actionId, diameter: value);
+        else if (property == "radius")
+            ExecCad(actionId, radius: value);
+        else
+            ExecCad(actionId, distance: value);
+    }
+
+    private void ExecBoolean(string operation)
+    {
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Boolean,
+            Operation = operation,
+        });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _feedback.SetStatus($"OK — boolean {operation}");
+            InvalidateDraftViews();
+        }
+    }
+
+    private void OnMeasure()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Measure });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+            _feedback.Flash(result.Message);
+    }
+
+    private void SetDisplayMode(CadDraftDisplayMode mode)
+    {
+        if (_workspace != StudioWorkspace.Draft3D)
+            SetStudioWorkspace(StudioWorkspace.Draft3D);
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetDisplayMode,
+            Kind = CadDraftDisplayModeParser.ToStorage(mode),
+        });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+            _feedback.SetStatus(DraftStatusLine());
+        InvalidateDraftViews();
+    }
+
+    private async Task OnImportDxfAsync()
+    {
+        if (_workspace == StudioWorkspace.Ship)
+        {
+            _feedback.FlashError("DXF import is available in generic CAD modes.");
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import DXF",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("DXF") { Patterns = ["*.dxf"] },
+            ],
+        });
+        var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.ImportDxf,
+            Path = path,
+        });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+            InvalidateDraftViews();
+            RefreshTitle();
+        }
+    }
+
+    private async Task OnExportCadAsync(string actionId, string extension, string label, string? view = null)
+    {
+        if (_workspace == StudioWorkspace.Ship)
+        {
+            _feedback.FlashError($"{label} export is available in generic CAD modes.");
+            return;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(_doc.DocumentPath);
+        if (string.IsNullOrWhiteSpace(stem))
+            stem = "cad-document";
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Export {label}",
+            SuggestedFileName = $"{stem}.{extension}",
+            DefaultExtension = extension,
+            FileTypeChoices =
+            [
+                new FilePickerFileType(label) { Patterns = [$"*.{extension}"] },
+            ],
+        });
+        var path = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = actionId,
+            Path = path,
+            Kind = view,
+        });
+        if (result.Ok)
+            _feedback.Flash(result.Message);
+        else
+            _feedback.FlashError(result.Message);
+    }
+
+    private async Task OnExportCyclesAsync()
+    {
+        await OnRenderStillAsync("cycles", "document");
+    }
+
+    private async Task OnRenderStillAsync(string? engine = null, string? target = null)
+    {
+        if (_workspace == StudioWorkspace.Ship)
+        {
+            _feedback.FlashError("Rendering is available in generic CAD modes.");
+            return;
+        }
+
+        engine ??= "software";
+        target ??= _doc.SelectedIds.Count > 0 || _doc.SelectedId is not null ? "selection" : "document";
+        if (engine == "ask" || target == "ask")
+        {
+            var picked = await AskRenderAsync(engine == "ask" ? "software" : engine, target == "ask" ? target : target);
+            if (picked is null)
+                return;
+            engine = picked.Value.Engine;
+            target = picked.Value.Target;
+        }
+
+        if (target == "selection" && _doc.SelectedIds.Count == 0 && _doc.SelectedId is null)
+        {
+            _feedback.FlashError("Select one or more objects to render.");
+            return;
+        }
+
+        string? path;
+        if (engine is "cycles")
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = target == "selection" ? "Render selection Cycles stills" : "Export Cycles stills",
+                AllowMultiple = false,
+            });
+            path = folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+        }
+        else
+        {
+            var stem = Path.GetFileNameWithoutExtension(_doc.DocumentPath);
+            if (string.IsNullOrWhiteSpace(stem))
+                stem = "cad-document";
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = $"Render {engine}",
+                SuggestedFileName = $"{stem}-{engine}.png",
+                DefaultExtension = "png",
+                FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }],
+            });
+            path = file?.TryGetLocalPath();
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        _feedback.SetStatus($"Rendering {engine}…");
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.RenderStill,
+            Path = path,
+            Kind = engine,
+            Realization = target,
+            Mode = "iso",
+        });
+        if (result.Ok)
+            _feedback.Flash(result.Message);
+        else
+            _feedback.FlashError(result.Message);
+    }
+
+    private CadCommandResultDto RenderStillFromHost(CadCommandDto command)
+    {
+        var engine = (command.Kind ?? "scene").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(command.Path))
+            return new CadCommandResultDto
+            {
+                Ok = false,
+                ActionId = CadSessionActionIds.RenderStill,
+                Message = "path required.",
+                ErrorCode = "badPath",
+            };
+
+        try
+        {
+            if (engine is "raylib" or "model")
+            {
+                if (_scenePresenting)
+                {
+                    _sceneEditor.StopPresenting();
+                    _scenePresenting = false;
+                }
+
+                _cadHost.IsVisible = true;
+                _sceneHost.IsVisible = false;
+                _cad.Execute(new CadCommandDto
+                {
+                    ActionId = CadSessionActionIds.SetWorkspace,
+                    Workspace = CadWorkspaceMapping.ToStorage(CadWorkspace.Preview),
+                });
+                WaitForUiTask(Task.Delay(160).ContinueWith(_ => true));
+                using var hidden = HideUnselectedForRender(command);
+                _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Fit });
+                WaitForUiTask(Task.Delay(120).ContinueWith(_ => true));
+                var result = _cad.Execute(new CadCommandDto
+                {
+                    ActionId = CadSessionActionIds.ExportModelPng,
+                    Path = command.Path,
+                });
+                return new CadCommandResultDto
+                {
+                    Ok = result.Ok,
+                    ActionId = CadSessionActionIds.RenderStill,
+                    Message = result.Message,
+                    ErrorCode = result.ErrorCode,
+                    Paths = result.Paths,
+                };
+            }
+
+            var backend = engine switch
+            {
+                "cpu" => SceneViewportBackendKind.Cpu,
+                "vulkan" => SceneViewportBackendKind.Vulkan,
+                "scene-raylib" => SceneViewportBackendKind.Raylib,
+                _ => SceneViewportBackendKind.OpenGl,
+            };
+            SetSceneBackend(backend);
+            BridgeSelectionToScene(command);
+            SetStudioWorkspace(StudioWorkspace.Stage);
+            _sceneEditor.Viewport.Fit();
+            _sceneEditor.Viewport.RequestPresent();
+            WaitForUiTask(Task.Delay(160).ContinueWith(_ => true));
+
+            var ok = engine is "scene" or "opengl"
+                ? WaitForUiTask(SceneRenderActions.SaveRenderPngToAsync(_sceneEditor, _scene, command.Path!))
+                : WaitForUiTask(SceneViewportExporter.ExportViewportPngAsync(_sceneEditor.Viewport, command.Path!));
+            return new CadCommandResultDto
+            {
+                Ok = ok,
+                ActionId = CadSessionActionIds.RenderStill,
+                Message = ok ? command.Path! : "Scene still failed.",
+                ErrorCode = ok ? null : "exportFailed",
+                Paths = ok ? [command.Path!] : null,
+            };
+        }
+        catch (Exception ex)
+        {
+            return new CadCommandResultDto
+            {
+                Ok = false,
+                ActionId = CadSessionActionIds.RenderStill,
+                Message = ex.Message,
+                ErrorCode = "render",
+            };
+        }
+    }
+
+    private void BridgeSelectionToScene(CadCommandDto command)
+    {
+        IReadOnlyCollection<Guid>? solidIds = null;
+        try
+        {
+            solidIds = CadExchangeActions.ResolveSolidIds(_doc, command, defaultToSelection: true);
+        }
+        catch (InvalidOperationException)
+        {
+            solidIds = null;
+        }
+
+        var scene = CadSceneBridge.ToSceneDocument(_doc.Document, new CadSceneBridgeOptions
+        {
+            EnsureStudioLights = true,
+            SolidIds = solidIds,
+        });
+        _scene.ReplaceDocument(scene);
+        _bridgeDirty = false;
+    }
+
+    private IDisposable HideUnselectedForRender(CadCommandDto command)
+    {
+        IReadOnlyCollection<Guid>? solidIds = null;
+        try
+        {
+            solidIds = CadExchangeActions.ResolveSolidIds(_doc, command, defaultToSelection: true);
+        }
+        catch (InvalidOperationException)
+        {
+            solidIds = null;
+        }
+
+        if (solidIds is null)
+            return new RestoreVisibility([]);
+
+        var roots = CadRenderSelection.RemainingRoots(_doc.Document, solidIds).ToHashSet();
+        var changed = new List<(CadEntity Entity, bool Visible)>();
+        foreach (var entity in _doc.Document.Entities)
+        {
+            if (roots.Contains(entity.Id) || !entity.Visible)
+                continue;
+            changed.Add((entity, entity.Visible));
+            entity.Visible = false;
+        }
+
+        _doc.Notify();
+        return new RestoreVisibility(changed, _doc);
+    }
+
+    private void SetSceneBackend(SceneViewportBackendKind backend)
+    {
+        if (_sceneBackend == backend)
+            return;
+        if (_scenePresenting)
+        {
+            _sceneEditor.StopPresenting();
+            _scenePresenting = false;
+        }
+
+        _sceneBackend = backend;
+        _sceneEditor = new SceneEditorSurface(_scene, composeDefaultLayout: false, _sceneBackend);
+        var next = BuildSceneHost(_sceneEditor);
+        var index = _host.Children.IndexOf(_sceneHost);
+        _host.Children.Remove(_sceneHost);
+        _sceneHost = next;
+        _sceneHost.IsVisible = IsSceneWorkspace(_workspace);
+        _host.Children.Insert(index < 0 ? 1 : index, _sceneHost);
+        if (IsSceneWorkspace(_workspace))
+        {
+            _sceneEditor.StartPresenting();
+            _scenePresenting = true;
+            _sceneEditor.SetShadedPreview(_workspace == StudioWorkspace.Stage);
+        }
+
+        _feedback.SetStatus($"Stage presenter {backend}.");
+    }
+
+    private void AssignMaterial(string name)
+    {
+        var result = _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetMaterial,
+            Kind = name,
+        });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+            _feedback.SetStatus($"Material {name}.");
+    }
+
+    private async Task OnMaterialLibraryAsync()
+    {
+        var listed = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.ListMaterials });
+        var names = listed.Paths ?? [];
+        string? chosen = null;
+        var dialog = new Window
+        {
+            Title = "Material library",
+            Width = 360,
+            Height = 420,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        var list = new ListBox
+        {
+            ItemsSource = names,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        var ok = new Button { Content = "Assign", Padding = new Thickness(12, 4) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 4) };
+        ok.Click += (_, _) =>
+        {
+            chosen = list.SelectedItem?.ToString();
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                buttons,
+                list,
+            },
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        await dialog.ShowDialog(this);
+        if (!string.IsNullOrWhiteSpace(chosen))
+            AssignMaterial(chosen);
+    }
+
+    private async Task<(string Engine, string Target)?> AskRenderAsync(string engine, string target)
+    {
+        (string Engine, string Target)? result = null;
+        var dialog = new Window
+        {
+            Title = "Render",
+            Width = 380,
+            Height = 240,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        var engineBox = new ComboBox
+        {
+            ItemsSource = new[] { "software", "silk", "cycles", "raylib", "scene", "cpu", "vulkan" },
+            SelectedItem = engine,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        var targetBox = new ComboBox
+        {
+            ItemsSource = new[] { "selection", "document" },
+            SelectedItem = target is "selection" or "document" ? target : "selection",
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        var ok = new Button { Content = "Render", Padding = new Thickness(12, 4) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 4) };
+        ok.Click += (_, _) =>
+        {
+            result = (engineBox.SelectedItem?.ToString() ?? "software", targetBox.SelectedItem?.ToString() ?? "selection");
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                buttons,
+                targetBox,
+                new TextBlock { Text = "Target", Margin = new Thickness(0, 0, 0, 4), Foreground = GraphicalProfile.TextBrush },
+                engineBox,
+                new TextBlock { Text = "Engine", Margin = new Thickness(0, 0, 0, 4), Foreground = GraphicalProfile.TextBrush },
+            },
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        DockPanel.SetDock(targetBox, Dock.Bottom);
+        await dialog.ShowDialog(this);
+        return result;
+    }
+
+    private static T WaitForUiTask<T>(Task<T> task)
+    {
+        if (task.IsCompleted || !Dispatcher.UIThread.CheckAccess())
+            return task.GetAwaiter().GetResult();
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.UIThread.PushFrame(frame);
+        return task.GetAwaiter().GetResult();
+    }
+
+    private sealed class RestoreVisibility : IDisposable
+    {
+        private readonly List<(CadEntity Entity, bool Visible)> _changed;
+        private readonly CadDocumentSession? _document;
+
+        public RestoreVisibility(List<(CadEntity Entity, bool Visible)> changed, CadDocumentSession? document = null)
+        {
+            _changed = changed;
+            _document = document;
+        }
+
+        public void Dispose()
+        {
+            foreach (var (entity, visible) in _changed)
+                entity.Visible = visible;
+            _document?.Notify();
+        }
+    }
+
+    private async Task<float?> AskNumberAsync(string title, float fallback)
+    {
+        float? result = null;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 360,
+            Height = 160,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        var box = new TextBox
+        {
+            Text = fallback.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        var ok = new Button { Content = "OK", Padding = new Thickness(12, 4) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 4) };
+        ok.Click += (_, _) =>
+        {
+            if (float.TryParse(box.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                && parsed > 0f)
+                result = parsed;
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                buttons,
+                box,
+                new TextBlock
+                {
+                    Text = title,
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Foreground = GraphicalProfile.TextBrush,
+                },
+            },
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        DockPanel.SetDock(box, Dock.Bottom);
+        await dialog.ShowDialog(this);
+        return result;
     }
 
     private void ExecCad(string actionId, float? height = null, float? diameter = null, float? radius = null, float? distance = null)
@@ -1084,10 +1745,18 @@ internal sealed partial class MainWindow : Window
                 _scenePresenting = true;
             }
 
+            _sceneEditor.SetShadedPreview(workspace == StudioWorkspace.Stage);
+
             if (workspace == StudioWorkspace.Stage)
             {
                 _scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.EnsureStudioLights });
             }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                _sceneEditor.Viewport.Fit();
+                _sceneEditor.Viewport.RequestPresent();
+            }, DispatcherPriority.Loaded);
         }
 
         RefreshModeChrome();
@@ -1118,6 +1787,8 @@ internal sealed partial class MainWindow : Window
         _portsLine.IsVisible = false;
         foreach (var tool in _planTools)
             tool.IsVisible = _workspace == StudioWorkspace.Draft2D;
+        foreach (var option in _planOptions)
+            option.IsVisible = _workspace == StudioWorkspace.Draft2D;
         foreach (var tool in _draft3dTools)
             tool.IsVisible = _workspace == StudioWorkspace.Draft3D;
         StyleMode(_modePlan, _workspace == StudioWorkspace.Draft2D);
@@ -1162,7 +1833,7 @@ internal sealed partial class MainWindow : Window
         if (IsSceneWorkspace(_workspace))
             _scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.Fit });
         else
-            _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Fit });
+            _cadEditor.Fit();
     }
 
     private static TextBlock SectionLabel(string text) => new()
@@ -1505,11 +2176,7 @@ internal sealed partial class MainWindow : Window
             ? (_shipDesign.Path is { } shipPath
                 ? Path.GetFileName(shipPath)
                 : _shipDesign.HasShip ? _shipDesign.Design.Ship.Name : "(untitled)")
-            : IsSceneWorkspace(_workspace)
-                ? (_scene.DocumentPath is { } scenePath
-                    ? Path.GetFileName(scenePath)
-                    : _scene.Document.Name + " (bridged)")
-                : Path.GetFileName(_doc.DocumentPath);
+            : Path.GetFileName(_doc.DocumentPath) ?? _scene.Document.Name;
         if (_workspace != StudioWorkspace.Ship && !IsSceneWorkspace(_workspace) && _doc.InWorkingSet)
         {
             var mode = CadWorkFrame.IsLocal(_doc.Document) ? "local" : "document";
@@ -1950,7 +2617,7 @@ internal sealed partial class MainWindow : Window
             Items =
             {
                 FlyoutCmd("Revolve", () => ExecCad(CadSessionActionIds.Revolve)),
-                FlyoutCmd("Chamfer", () => ExecCad(CadSessionActionIds.Chamfer, distance: 0.002f)),
+                FlyoutCmd("Chamfer", () => _ = ExecFeatureAsync(CadSessionActionIds.Chamfer, "Chamfer distance (m)", 0.01f, "distance")),
                 FlyoutCmd("Mannequin", () => ExecCad(CadSessionActionIds.AddMannequin)),
                 FlyoutCmd("Sit", () => ExecCadPose("sit")),
                 FlyoutCmd("Stand", () => ExecCadPose("stand")),
@@ -2145,14 +2812,26 @@ internal sealed partial class MainWindow : Window
 
     private string DraftStatusLine()
     {
-        var selection = _doc.SelectedIds.Count > 1
-            ? $"{_doc.SelectedIds.Count} selected"
-            : _doc.SelectedEntity?.Name ?? (_doc.SelectedId is null ? "no selection" : "1 selected");
+        var selection = IsSceneWorkspace(_workspace)
+            ? SceneSelectionLabel()
+            : _doc.SelectedIds.Count > 1
+                ? $"{_doc.SelectedIds.Count} selected"
+                : _doc.SelectedEntity?.Name ?? (_doc.SelectedId is null ? "no selection" : "1 selected");
         var snap = _settings.Settings.SnapToGrid ? "snap on" : "snap off";
         var pick = _isolatePick == "space"
             ? "Pick a space to isolate"
-            : _isolatePick == "subgraph" ? "Pick an object to isolate" : _tools.PromptHint;
-        return $"{StudioWorkspaceIds.ToDisplay(_workspace)}  ·  {pick}  ·  {selection}  ·  {_settings.Settings.DisplayUnit}  ·  level {_settings.Settings.DrawElevation:0.##}  ·  {snap}";
+            : _isolatePick == "subgraph" ? "Pick an object to isolate" : selection;
+        var level = _workspace == StudioWorkspace.Draft2D
+            ? $"  ·  level {_settings.Settings.DrawElevation:0.##}"
+            : "";
+        return $"{StudioWorkspaceIds.ToDisplay(_workspace)}  ·  {pick}  ·  {_settings.Settings.DisplayUnit}{level}  ·  {snap}";
+    }
+
+    private string SceneSelectionLabel()
+    {
+        if (_scene.Document.SelectionId is not { } id)
+            return "no selection";
+        return _scene.Document.Find(id)?.Name ?? "1 selected";
     }
 
     private static Control Sep() => new Border { Width = 10 };
