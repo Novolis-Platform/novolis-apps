@@ -1,0 +1,586 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Novolis.Agent.Core;
+using Novolis.Avalonia.Modeling;
+using Novolis.Avalonia.Modeling.Services;
+using Novolis.Avalonia.Modeling.Session;
+using Novolis.Avalonia.Modeling.Ui;
+using Novolis.Avalonia.Agent;
+using Novolis.Avalonia.Agent.Protocol;
+using Novolis.Avalonia.Cad.Commands;
+using Novolis.Avalonia.Cad.Core;
+using Novolis.Avalonia.Cad.Services;
+using Novolis.Avalonia.Cad.Session;
+using Novolis.Avalonia.Cad.Ui;
+using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Avalonia.Studio;
+using Novolis.Cad.Primitives;
+using Novolis.Cad.SceneBridge;
+using Novolis.Modeling;
+
+namespace CadStudio;
+
+internal sealed class CadStudioRender
+{
+    private readonly MainWindow _w;
+    public CadStudioRender(MainWindow window) => _w = window;
+
+    public async Task OnExportCyclesAsync()
+    {
+        await OnRenderStillAsync("cycles", "document");
+    }
+
+    public async Task OnRenderStillAsync(string? engine = null, string? target = null)
+    {
+        if (_w._workspace == StudioWorkspace.Ship)
+        {
+            _w._feedback.FlashError("Rendering is available in generic CAD modes.");
+            return;
+        }
+
+        var choice = await ResolveRenderChoiceAsync(engine, target);
+        if (choice is null)
+            return;
+        if (!HasRenderSelection(choice.Value.Target))
+            return;
+
+        var path = await PickRenderPathAsync(choice.Value.Engine, choice.Value.Target);
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        ExecuteRenderStill(choice.Value.Engine, choice.Value.Target, path);
+    }
+
+    async Task<(string Engine, string Target)?> ResolveRenderChoiceAsync(string? engine, string? target)
+    {
+        engine ??= "software";
+        target ??= _w._doc.SelectedIds.Count > 0 || _w._doc.SelectedId is not null ? "selection" : "document";
+        if (engine != "ask" && target != "ask")
+            return (engine, target);
+        return await _w.AskRenderAsync(engine == "ask" ? "software" : engine, target);
+    }
+
+    public bool HasRenderSelection(string target)
+    {
+        if (target != "selection" || _w._doc.SelectedIds.Count > 0 || _w._doc.SelectedId is not null)
+            return true;
+        _w._feedback.FlashError("Select one or more objects to render.");
+        return false;
+    }
+
+    async Task<string?> PickRenderPathAsync(string engine, string target)
+    {
+        if (engine is "cycles")
+            return await PickCyclesFolderAsync(target);
+        return await PickRenderPngPathAsync(engine);
+    }
+
+    async Task<string?> PickCyclesFolderAsync(string target)
+    {
+        var folders = await _w.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = target == "selection" ? "Render selection Cycles stills" : "Export Cycles stills",
+            AllowMultiple = false,
+        });
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
+
+    async Task<string?> PickRenderPngPathAsync(string engine)
+    {
+        var stem = Path.GetFileNameWithoutExtension(_w._doc.DocumentPath);
+        if (string.IsNullOrWhiteSpace(stem))
+            stem = "cad-document";
+        var file = await _w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Render {engine}",
+            SuggestedFileName = $"{stem}-{engine}.png",
+            DefaultExtension = "png",
+            FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }],
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    void ExecuteRenderStill(string engine, string target, string path)
+    {
+        _w._feedback.SetStatus($"Rendering {engine}…");
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.RenderStill,
+            Path = path,
+            Kind = engine,
+            Realization = target,
+            Mode = "iso",
+        });
+        if (result.Ok)
+            _w._feedback.Flash(result.Message);
+        else
+            _w._feedback.FlashError(result.Message);
+    }
+
+    public CadCommandResultDto RenderStillFromHost(CadCommandDto command)
+    {
+        var engine = (command.Kind ?? "scene").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(command.Path))
+            return RenderStillFailure("path required.", "badPath");
+
+        try
+        {
+            if (engine is "raylib" or "model")
+                return RenderRaylibStill(command);
+            return RenderSceneStill(command, engine);
+        }
+        catch (Exception ex)
+        {
+            return RenderStillFailure(ex.Message, "render");
+        }
+    }
+
+    public CadCommandResultDto RenderRaylibStill(CadCommandDto command)
+    {
+        var previousStudio = _w._workspace;
+        try
+        {
+            PrepareRaylibStill();
+            using var hidden = HideUnselectedForRender(command);
+            _w._cadEditor.ModelRenderer.Fit();
+            MainWindow.WaitForUiTask(Task.Delay(120).ContinueWith(_ => true));
+            var result = _w._cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.ExportModelPng,
+                Path = command.Path,
+            });
+            return new CadCommandResultDto
+            {
+                Ok = result.Ok,
+                ActionId = CadSessionActionIds.RenderStill,
+                Message = result.Message,
+                ErrorCode = result.ErrorCode,
+                Paths = result.Paths,
+            };
+        }
+        finally
+        {
+            _w.SetStudioWorkspace(previousStudio);
+        }
+    }
+
+    void PrepareRaylibStill()
+    {
+        if (_w._scenePresenting)
+        {
+            _w._sceneEditor.StopPresenting();
+            _w._scenePresenting = false;
+        }
+
+        _w._cadHost.IsVisible = true;
+        _w._sceneHost.IsVisible = false;
+        _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetWorkspace,
+            Workspace = CadWorkspaceMapping.ToStorage(CadWorkspace.Preview),
+        });
+        MainWindow.WaitForUiTask(Task.Delay(160).ContinueWith(_ => true));
+    }
+
+    public CadCommandResultDto RenderSceneStill(CadCommandDto command, string engine)
+    {
+        var previousBackend = _w._sceneBackend;
+        try
+        {
+            _w.SetSceneBackend(SceneBackendForEngine(engine));
+            BridgeSelectionToScene(command);
+            _w.SetStudioWorkspace(StudioWorkspace.Stage);
+            _w._sceneEditor.Viewport.Fit();
+            _w._sceneEditor.Viewport.RequestPresent();
+            MainWindow.WaitForUiTask(Task.Delay(160).ContinueWith(_ => true));
+            return CaptureSceneStill(command, engine);
+        }
+        finally
+        {
+            RestoreSceneStill(previousBackend);
+        }
+    }
+
+    public CadCommandResultDto CaptureSceneStill(CadCommandDto command, string engine)
+    {
+        var viewportError = _w._sceneEditor.Viewport.LastError;
+        if (!string.IsNullOrWhiteSpace(viewportError))
+            return RenderStillFailure(viewportError, "backend");
+
+        var ok = engine is "scene" or "opengl"
+            ? MainWindow.WaitForUiTask(SceneRenderActions.SaveRenderPngToAsync(_w._sceneEditor, _w._scene, command.Path!))
+            : MainWindow.WaitForUiTask(SceneViewportExporter.ExportViewportPngAsync(_w._sceneEditor.Viewport, command.Path!));
+        return new CadCommandResultDto
+        {
+            Ok = ok,
+            ActionId = CadSessionActionIds.RenderStill,
+            Message = ok ? command.Path! : "Scene still failed.",
+            ErrorCode = ok ? null : "exportFailed",
+            Paths = ok ? [command.Path!] : null,
+        };
+    }
+
+    void RestoreSceneStill(SceneViewportBackendKind previousBackend)
+    {
+        if (_w._sceneBackend != previousBackend)
+            _w.SetSceneBackend(previousBackend);
+        _w._bridgeDirty = true;
+        if (MainWindow.IsSceneWorkspace(_w._workspace))
+            _w.EnsureSceneFromCad(force: true);
+    }
+
+    static SceneViewportBackendKind SceneBackendForEngine(string engine) =>
+        engine switch
+        {
+            "cpu" => SceneViewportBackendKind.Cpu,
+            "vulkan" => SceneViewportBackendKind.Vulkan,
+            "scene-raylib" => SceneViewportBackendKind.Raylib,
+            _ => SceneViewportBackendKind.OpenGl,
+        };
+
+    static CadCommandResultDto RenderStillFailure(string message, string errorCode) =>
+        new()
+        {
+            Ok = false,
+            ActionId = CadSessionActionIds.RenderStill,
+            Message = message,
+            ErrorCode = errorCode,
+        };
+
+    void BridgeSelectionToScene(CadCommandDto command)
+    {
+        IReadOnlyCollection<Guid>? solidIds = null;
+        try
+        {
+            solidIds = CadExchangeActions.ResolveSolidIds(_w._doc, command, defaultToSelection: true);
+        }
+        catch (InvalidOperationException)
+        {
+            solidIds = null;
+        }
+
+        var scene = CadSceneBridge.ToSceneDocument(_w._doc.Document, new CadSceneBridgeOptions
+        {
+            EnsureStudioLights = true,
+            SolidIds = solidIds,
+        });
+        _w._scene.ReplaceDocument(scene);
+        _w._bridgeDirty = false;
+    }
+
+    IDisposable HideUnselectedForRender(CadCommandDto command)
+    {
+        IReadOnlyCollection<Guid>? solidIds = null;
+        try
+        {
+            solidIds = CadExchangeActions.ResolveSolidIds(_w._doc, command, defaultToSelection: true);
+        }
+        catch (InvalidOperationException)
+        {
+            solidIds = null;
+        }
+
+        if (solidIds is null)
+            return new RestoreVisibility([]);
+
+        var roots = CadRenderSelection.RemainingRoots(_w._doc.Document, solidIds).ToHashSet();
+        var changed = new List<(CadEntity Entity, bool Visible)>();
+        foreach (var entity in _w._doc.Document.Entities)
+        {
+            if (roots.Contains(entity.Id) || !entity.Visible)
+                continue;
+            changed.Add((entity, entity.Visible));
+            entity.Visible = false;
+        }
+
+        _w._doc.Notify();
+        return new RestoreVisibility(changed, _w._doc);
+    }
+
+    public void ReplaceSceneHost()
+    {
+        if (_w._scenePresenting)
+        {
+            _w._sceneEditor.StopPresenting();
+            _w._scenePresenting = false;
+        }
+
+        var next = _w.BuildSceneHost(_w._sceneEditor);
+        var index = _w._host.Children.IndexOf(_w._sceneHost);
+        _w._host.Children.Remove(_w._sceneHost);
+        _w._sceneHost = next;
+        _w._sceneHost.IsVisible = MainWindow.IsSceneWorkspace(_w._workspace);
+        _w._host.Children.Insert(index < 0 ? 1 : index, _w._sceneHost);
+    }
+
+    public static void Detach(Control control)
+    {
+        if (control.Parent is Panel panel)
+        {
+            panel.Children.Remove(control);
+            return;
+        }
+
+        if (control.Parent is Decorator decorator)
+        {
+            decorator.Child = null;
+            return;
+        }
+
+        if (control.Parent is ContentControl content)
+            content.Content = null;
+    }
+
+    public void OnSliceTop()
+    {
+        var result = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.SetSliceTop });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus(result.Message);
+        _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+        _w._cadEditor.Draft3DViewport.SetOrbit(0.72f, 0.92f);
+        _w._cadEditor.Draft3DViewport.Fit();
+    }
+
+    public void OnClearSlice()
+    {
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetSliceTop,
+            Mode = "off",
+        });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus(result.Message);
+    }
+
+    public async void OnRenderCurrentView()
+    {
+        var folder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis",
+            "CAD Studio",
+            "renders");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        if (_w._workspace == StudioWorkspace.Rendering && _w._renderingPage is not null)
+        {
+            var written = await _w._renderingPage.RenderCurrentViewTo(path);
+            if (File.Exists(path))
+            {
+                ShowRenderPreview(path);
+                _w._feedback.SetStatus($"Rendered {path}");
+            }
+            else
+                _w._feedback.FlashError(written);
+            return;
+        }
+
+        if (_w._workspace == StudioWorkspace.Stage && _w._stagePage is not null)
+        {
+            var written = await _w._stagePage.RenderCurrentViewTo(path);
+            if (File.Exists(path))
+            {
+                ShowRenderPreview(path);
+                _w._feedback.SetStatus($"Rendered {path}");
+            }
+            else
+                _w._feedback.FlashError(written);
+            return;
+        }
+
+        if (_w._workspace != StudioWorkspace.Rendering)
+            _w.SetStudioWorkspace(StudioWorkspace.Rendering);
+
+        if (_w._renderingPage is not null)
+        {
+            var written = await _w._renderingPage.RenderCurrentViewTo(path);
+            if (File.Exists(path))
+            {
+                ShowRenderPreview(path);
+                _w._feedback.SetStatus($"Rendered {path}");
+            }
+            else
+                _w._feedback.FlashError(written);
+            return;
+        }
+
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.RenderCurrentView,
+            Path = path,
+        });
+        if (!result.Ok)
+        {
+            _w._feedback.FlashError(result.Message);
+            return;
+        }
+
+        ShowRenderPreview(path);
+        _w._feedback.SetStatus($"Rendered {path}");
+    }
+
+    public void ShowRenderPreview(string path)
+    {
+        var image = new Image
+        {
+            Source = new Avalonia.Media.Imaging.Bitmap(path),
+            Stretch = Avalonia.Media.Stretch.Uniform,
+        };
+        var save = new Button
+        {
+            Content = "Save As…",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Margin = new Thickness(8),
+        };
+        AgentProperties.SetId(save, "cad.studio.render.saveAs");
+        var close = new Button
+        {
+            Content = "Close",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Margin = new Thickness(8),
+        };
+        AgentProperties.SetId(close, "cad.studio.render.close");
+        var status = new TextBlock
+        {
+            Text = path,
+            Margin = new Thickness(8, 8, 8, 0),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var bar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(save, Dock.Right);
+        DockPanel.SetDock(close, Dock.Right);
+        bar.Children.Add(save);
+        bar.Children.Add(close);
+        bar.Children.Add(status);
+        var layout = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Bottom);
+        layout.Children.Add(bar);
+        layout.Children.Add(image);
+        var window = new Window
+        {
+            Title = "Current view",
+            Width = 960,
+            Height = 680,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = layout,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        save.Click += async (_, _) =>
+        {
+            var saved = await SaveRenderCopyAsync(path);
+            if (saved is not null)
+                status.Text = saved;
+        };
+        close.Click += (_, _) => window.Close();
+        window.Show(_w);
+    }
+
+    public async Task OnSaveCurrentViewAsync()
+    {
+        var folder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis",
+            "CAD Studio",
+            "renders");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        if (_w._workspace == StudioWorkspace.Rendering && _w._renderingPage is not null)
+        {
+            var written = await _w._renderingPage.RenderCurrentViewTo(path);
+            if (!File.Exists(path))
+            {
+                _w._feedback.FlashError(written);
+                return;
+            }
+        }
+        else if (_w._workspace == StudioWorkspace.Stage && _w._stagePage is not null)
+        {
+            var written = await _w._stagePage.RenderCurrentViewTo(path);
+            if (!File.Exists(path))
+            {
+                _w._feedback.FlashError(written);
+                return;
+            }
+        }
+        else
+        {
+            if (_w._workspace != StudioWorkspace.Rendering)
+                _w.SetStudioWorkspace(StudioWorkspace.Rendering);
+            if (_w._renderingPage is not null)
+            {
+                var written = await _w._renderingPage.RenderCurrentViewTo(path);
+                if (!File.Exists(path))
+                {
+                    _w._feedback.FlashError(written);
+                    return;
+                }
+            }
+            else
+            {
+                if (_w._workspace != StudioWorkspace.Draft3D)
+                    _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+                var result = _w._cad.Execute(new CadCommandDto
+                {
+                    ActionId = CadSessionActionIds.RenderCurrentView,
+                    Path = path,
+                });
+                if (!result.Ok)
+                {
+                    _w._feedback.FlashError(result.Message);
+                    return;
+                }
+            }
+        }
+
+        var saved = await SaveRenderCopyAsync(path);
+        if (saved is not null)
+        {
+            ShowRenderPreview(saved);
+            _w._feedback.SetStatus($"Saved {saved}");
+        }
+    }
+
+    async Task<string?> SaveRenderCopyAsync(string sourcePath)
+    {
+        var file = await _w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save render",
+            SuggestedFileName = Path.GetFileName(sourcePath),
+            FileTypeChoices =
+            [
+                new FilePickerFileType("PNG image") { Patterns = ["*.png"] },
+            ],
+        });
+        var dest = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(dest))
+            return null;
+        File.Copy(sourcePath, dest, overwrite: true);
+        return dest;
+    }
+
+    sealed class RestoreVisibility : IDisposable
+    {
+        private readonly List<(CadEntity Entity, bool Visible)> _changed;
+        private readonly CadDocumentSession? _document;
+
+        public RestoreVisibility(List<(CadEntity Entity, bool Visible)> changed, CadDocumentSession? document = null)
+        {
+            _changed = changed;
+            _document = document;
+        }
+
+        public void Dispose()
+        {
+            foreach (var (entity, visible) in _changed)
+                entity.Visible = visible;
+            _document?.Notify();
+        }
+    }
+}

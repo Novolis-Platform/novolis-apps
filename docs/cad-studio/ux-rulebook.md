@@ -17,7 +17,7 @@ Sources:
 The model view is the work. Chrome exists to serve it.
 
 - Give the viewport the center of the window and the majority of the pixels. Side panels stay narrow and collapsible.
-- Keep persistent chrome to a menu/command strip, a compact mode bar, the object tree, the attribute panel, and a status line.
+- Keep persistent chrome to a menu/command strip, a compact view bar, the object tree, the attribute panel, and a status line.
 - Put document-wide settings (units, grid, snap) in a quiet options strip or the status bar. Keep them reachable and visually secondary.
 - Open a working-set banner only while a working set is active. Show Isolate, Local/Document space, and Commit there.
 - Prefer pictogram tools in tight groups. Keep labels in tooltips. Wrap extra tools into overflow, a flyout, or the menu.
@@ -29,7 +29,7 @@ Default CAD layout, left to right, matching Cinema 4D:
 
 ```text
 ┌ Menu / document commands ─────────────────────────────────────┐
-│ Layout: Plan | Draft 3D | Model | Stage          Fit  Undo     │
+│ Views: Plan | Draft 3D | Model | Stage | Rendering | Simulation │
 │ View options: units, snap, grid                               │
 ├──────┬──────────────────────────────────────┬─────────────────┤
 │Tools │                                      │ Objects         │
@@ -50,16 +50,18 @@ Managers stay live together:
 - Clicking in the viewport selects in the object tree and fills Attributes.
 - Clicking in the object tree selects in the viewport and fills Attributes.
 - Editing a value in Attributes updates the viewport immediately.
-- Changing mode swaps the tool strip and the default Attributes hint. The document, selection, and camera stay.
+- Changing view swaps the tool strip and the default Attributes hint. The document, selection, and camera stay.
 
 Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 
-| Mode | Viewport | Tools | Attributes focus |
+| View | Viewport | Tools | Attributes focus |
 | --- | --- | --- | --- |
 | Plan | Fitted plan of the current level | Select, Line, Circle, Rect, Wall, Dim | 2D size, level, layer, space |
 | Draft 3D | Orbit shaded view | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
 | Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
-| Stage | Lit preview | Cameras, walkthrough path, lights, render current view | Lighting and cameras |
+| Stage | Lit preview | Cameras, walkthrough path, lights | Lighting and cameras |
+| Rendering | Lit output | Cameras, render current view, save, Cycles | Cameras and render |
+| Simulation | Draft 3D with red finding marks | Findings on the right; Show all, Show selected, multi-select | Validation errors |
 
 ## 3. Object Manager
 

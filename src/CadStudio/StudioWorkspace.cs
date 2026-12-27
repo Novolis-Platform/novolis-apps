@@ -6,5 +6,7 @@ internal enum StudioWorkspace
     Draft3D,
     Model,
     Stage,
+    Rendering,
+    Simulation,
     Ship,
 }

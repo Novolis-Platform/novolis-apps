@@ -25,6 +25,7 @@
     <LibraryReference Include="Novolis.Avalonia.Ship.Design" />
     <LibraryReference Include="Novolis.Avalonia.Modeling" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
+    <LibraryReference Include="Novolis.Cad.Query" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
     <LibraryReference Include="Novolis.Modeling.Scene" />
     <LibraryReference Include="Novolis.Ship.Design" />
