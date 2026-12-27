@@ -124,10 +124,15 @@ internal sealed class MainWindow : Window
     internal SceneViewportBackendKind _sceneBackend = SceneViewportBackendKind.OpenGl;
     internal IDisposable? _shipAttachment;
     internal bool _bridgeDirty = true;
+    internal bool _bridgePending;
     internal bool _syncingDraftUi;
     internal bool _dumpBusy;
     internal int _sceneFitRetries;
     internal bool _simulationRefreshing;
+    internal int _simulationGeneration;
+    internal int _simulationStamp = int.MinValue;
+    internal string? _simulationPath;
+    internal int _bridgeGeneration;
 
     public MainWindow(
         CadSessionService cad,
@@ -181,11 +186,8 @@ internal sealed class MainWindow : Window
             _bridgeDirty = true;
             RefreshTitle();
             TryCompleteIsolatePick();
-            if (IsDraftWorkspace(_workspace) || _workspace == StudioWorkspace.Simulation)
-            {
-                if (_workspace == StudioWorkspace.Simulation)
-                    RefreshSimulation();
-            }
+            if (_workspace == StudioWorkspace.Simulation)
+                RefreshSimulation();
 
             if (IsDraftWorkspace(_workspace))
             {

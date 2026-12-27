@@ -9,6 +9,7 @@ internal static class CadStudioSimulation
     public static IReadOnlyList<CadStudioFinding> Check(CadDocument document, string? documentPath)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document = CadDocumentFile.Clone(document);
         var findings = new List<CadStudioFinding>();
         CheckCadspec(document, documentPath, findings);
         CheckGeometry(document, findings);

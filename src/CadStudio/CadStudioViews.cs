@@ -77,12 +77,10 @@ internal sealed class CadStudioViews
         if (sceneMode)
             _w.EnterSceneWorkspace(workspace);
         else
-        {
             _w.EnterDraftWorkspace(workspace);
-            if (workspace == StudioWorkspace.Simulation)
-                _w.RefreshSimulation();
-        }
         _w.FinishWorkspaceSwitch(sceneMode);
+        if (workspace == StudioWorkspace.Simulation)
+            _w.RefreshSimulation();
     }
 
     public void EnterShipWorkspace()
@@ -156,7 +154,49 @@ internal sealed class CadStudioViews
 
     public void EnterSceneWorkspace(StudioWorkspace workspace)
     {
-        _w.EnsureSceneFromCad(force: _w._bridgeDirty || _w._scene.Document.Nodes.Count == 0);
+        if (_w._bridgeDirty || _w._scene.Document.Nodes.Count == 0)
+        {
+            BeginSceneBridge(workspace);
+            return;
+        }
+
+        CompleteSceneWorkspace(workspace);
+    }
+
+    public void BeginSceneBridge(StudioWorkspace workspace)
+    {
+        var generation = ++_w._bridgeGeneration;
+        var snapshot = CadDocumentFile.Clone(_w._doc.Document);
+        _w._bridgePending = true;
+        _w._feedback.SetStatus("Bridging scene…");
+        _ = Task.Run(() => CadSceneBridge.ToSceneDocument(snapshot, new CadSceneBridgeOptions
+        {
+            EnsureStudioLights = true,
+        })).ContinueWith(task =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _w._bridgeGeneration)
+                    return;
+                _w._bridgePending = false;
+                if (!task.IsCompletedSuccessfully)
+                {
+                    _w._feedback.FlashError("Scene bridge failed.");
+                    return;
+                }
+
+                _w._scene.ReplaceDocument(task.Result);
+                _w._bridgeDirty = false;
+                if (MainWindow.IsSceneWorkspace(_w._workspace))
+                    CompleteSceneWorkspace(_w._workspace);
+                _w.RefreshTitle();
+            });
+        });
+        _ = workspace;
+    }
+
+    public void CompleteSceneWorkspace(StudioWorkspace workspace)
+    {
         if (!_w._scenePresenting)
         {
             _w._sceneEditor.StartPresenting();
@@ -170,6 +210,7 @@ internal sealed class CadStudioViews
         _w._sceneFitRetries = 0;
         Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Render);
+        _w._feedback.SetStatus(_w.DraftStatusLine());
     }
 
     public void FitSceneViewport()
@@ -218,7 +259,12 @@ internal sealed class CadStudioViews
     {
         _w.RefreshModeChrome();
         _w.RefreshTitle();
-        _w._feedback.SetStatus(_w.DraftStatusLine());
+        if (_w._workspace == StudioWorkspace.Simulation && _w._simulationRefreshing)
+            _w._feedback.SetStatus("Simulation · checking geometry…");
+        else if (_w._bridgePending)
+            _w._feedback.SetStatus("Bridging scene…");
+        else
+            _w._feedback.SetStatus(_w.DraftStatusLine());
         _w._commandBar.PromptLabel = _w._tools.PromptHint;
         _w._commandBar.Placeholder = _w._tools.PromptHint;
         CadStudioRaylibHosts.ReleaseHidden(_w._cadEditor, _w._shipEditor, cadVisible: !sceneMode, shipVisible: false);
@@ -350,17 +396,39 @@ internal sealed class CadStudioViews
 
     public void RefreshSimulation()
     {
-        if (_w._simulationRefreshing || _w._simulationPage is null)
+        if (_w._simulationPage is null)
             return;
+
+        var stamp = CadDocumentStamp.Compute(_w._doc.Document);
+        var path = _w._doc.DocumentPath;
+        if (_w._simulationPage.HasResults
+            && stamp == _w._simulationStamp
+            && string.Equals(path, _w._simulationPath, StringComparison.OrdinalIgnoreCase)
+            && !_w._simulationRefreshing)
+            return;
+
+        var generation = ++_w._simulationGeneration;
+        var snapshot = CadDocumentFile.Clone(_w._doc.Document);
         _w._simulationRefreshing = true;
-        try
+        _w._simulationStamp = stamp;
+        _w._simulationPath = path;
+        _w._simulationPage.ShowPending();
+        _w._feedback.SetStatus("Simulation · checking geometry…");
+        _ = Task.Run(() => CadStudioSimulation.Check(snapshot, path)).ContinueWith(task =>
         {
-            _w._simulationPage.Refresh(_w._doc.Document, _w._doc.DocumentPath);
-        }
-        finally
-        {
-            _w._simulationRefreshing = false;
-        }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _w._simulationGeneration || _w._simulationPage is null)
+                    return;
+                _w._simulationRefreshing = false;
+                if (task.IsCompletedSuccessfully)
+                    _w._simulationPage.Show(task.Result);
+                else
+                    _w._simulationPage.Show([new CadStudioFinding("error", "Simulation check failed.", null)]);
+                if (_w._workspace == StudioWorkspace.Simulation)
+                    _w._feedback.SetStatus(_w.DraftStatusLine());
+            });
+        });
     }
 
     public void ApplyFindingMarks(IReadOnlyList<string> names)

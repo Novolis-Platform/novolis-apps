@@ -21,6 +21,14 @@ internal sealed class SimulationPage : UserControl
         TextWrapping = TextWrapping.Wrap,
         Foreground = GraphicalProfile.TextBrush,
     };
+    private readonly ProgressBar _progress = new()
+    {
+        IsIndeterminate = true,
+        IsVisible = false,
+        Height = 6,
+        Minimum = 0,
+        Maximum = 1,
+    };
     private readonly Button _showAll;
     private readonly Button _showSelected;
     private Action<IReadOnlyList<string>>? _marksChanged;
@@ -30,6 +38,8 @@ internal sealed class SimulationPage : UserControl
     public SimulationPage()
     {
         AgentProperties.SetId(_findings, "cad.studio.simulation.findings");
+        AgentProperties.SetId(_progress, "cad.studio.simulation.progress");
+        AgentProperties.SetId(_summary, "cad.studio.simulation.summary");
         _showAll = ActionButton("Show all", "cad.studio.simulation.showAll", ShowAll);
         _showSelected = ActionButton("Show selected", "cad.studio.simulation.showSelected", ShowSelected);
         _findings.SelectionChanged += (_, _) =>
@@ -59,6 +69,7 @@ internal sealed class SimulationPage : UserControl
                     Foreground = GraphicalProfile.TextBrush,
                 },
                 _summary,
+                _progress,
                 actions,
             },
         };
@@ -72,9 +83,27 @@ internal sealed class SimulationPage : UserControl
     public void SetMarksChanged(Action<IReadOnlyList<string>> marksChanged) =>
         _marksChanged = marksChanged;
 
-    public void Refresh(CadDocument document, string? documentPath)
+    public bool HasResults { get; private set; }
+
+    public void ShowPending()
     {
-        _current = CadStudioSimulation.Check(document, documentPath);
+        HasResults = false;
+        _summary.Text = "Checking geometry…";
+        _progress.IsVisible = true;
+        _showAll.IsEnabled = false;
+        _showSelected.IsEnabled = false;
+    }
+
+    public void Refresh(CadDocument document, string? documentPath) =>
+        Show(CadStudioSimulation.Check(document, documentPath));
+
+    public void Show(IReadOnlyList<CadStudioFinding> findings)
+    {
+        HasResults = true;
+        _progress.IsVisible = false;
+        _showAll.IsEnabled = true;
+        _showSelected.IsEnabled = true;
+        _current = findings;
         var errors = _current.Count(f => f.Severity == "error");
         var warns = _current.Count(f => f.Severity == "warn");
         _summary.Text = errors == 0 && warns == 0
