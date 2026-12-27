@@ -211,6 +211,7 @@ internal sealed class CadStudioKeys
         key switch
         {
             Key.V => "select",
+            Key.E => "move",
             Key.L when _w._workspace == StudioWorkspace.Draft2D => "line",
             Key.C when _w._workspace == StudioWorkspace.Draft2D => "circle",
             Key.R when _w._workspace == StudioWorkspace.Draft2D => "rect",

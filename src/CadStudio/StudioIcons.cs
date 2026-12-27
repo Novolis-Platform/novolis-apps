@@ -39,6 +39,7 @@ internal static class StudioIcons
     private static string Data(string name) => name switch
     {
         "select" => "M5,3 L5,19 L9,15 L12,22 L15,21 L12,14 L18,14 Z",
+        "move" => "M12,3 V21 M3,12 H21 M12,3 L9,6 M12,3 L15,6 M12,21 L9,18 M12,21 L15,18 M3,12 L6,9 M3,12 L6,15 M21,12 L18,9 M21,12 L18,15",
         "line" => "M5,19 L19,5",
         "circle" => "M12,4 A8,8 0 1 1 11.9,4",
         "rect" => "M5,6 H19 V18 H5 Z",

@@ -102,6 +102,9 @@ internal sealed class CadStudioMenus
     private MenuItem BuildModifyMenu()
     {
         var modify = new MenuItem { Header = "Modify" };
+        modify.Items.Add(CadStudioUi.MenuCmd("Select", () => _host.ExecTool("select"), "cad.studio.modify.select", new KeyGesture(Key.V)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Move", () => _host.ExecTool("move"), "cad.studio.modify.move", new KeyGesture(Key.E)));
+        modify.Items.Add(new Separator());
         modify.Items.Add(CadStudioUi.MenuCmd("Extrude", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.ExtrudeProfile, "Extrude height (m)", 2.4f, "height"), "cad.studio.modify.extrude"));
         modify.Items.Add(CadStudioUi.MenuCmd("Cut", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.modify.cut"));
         modify.Items.Add(CadStudioUi.MenuCmd("Revolve", () => _host.ExecCad(CadSessionActionIds.Revolve), "cad.studio.modify.revolve"));

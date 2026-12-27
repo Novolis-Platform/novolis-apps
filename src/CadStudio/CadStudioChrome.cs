@@ -405,6 +405,7 @@ internal sealed class CadStudioChrome
     public void FillToolPalette(Panel row)
     {
         row.Children.Add(_w.ToolIcon("select", "select", () => _w.ExecTool("select"), "cad.studio.tool.select", "Select"));
+        row.Children.Add(_w.ToolIcon("move", "move", () => _w.ExecTool("move"), "cad.studio.tool.move", "Move"));
         row.Children.Add(BuildDrawTools());
         row.Children.Add(GroupRule());
         row.Children.Add(BuildInspectTools());
