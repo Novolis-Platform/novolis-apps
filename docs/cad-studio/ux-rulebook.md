@@ -61,7 +61,7 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
 | Stage | Lit preview | Cameras, walkthrough path, lights | Lighting and cameras |
 | Rendering | Lit output | Cameras, render current view, save, Cycles | Cameras and render |
-| Simulation | Draft 3D with red finding marks | Findings on the right; Show all, Show selected, multi-select | Validation errors |
+| Simulation | Draft 3D with red finding marks | Cadspec and geometry findings on the right; Show all, Show selected, multi-select | Validation errors |
 
 ## 3. Object Manager
 
