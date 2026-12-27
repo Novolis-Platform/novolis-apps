@@ -141,6 +141,10 @@ internal sealed class CadStudioMenus
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Plastic", () => _host.AssignMaterial("Plastic"), "cad.studio.materials.plastic"));
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Concrete", () => _host.AssignMaterial("Concrete"), "cad.studio.materials.concrete"));
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Glass", () => _host.AssignMaterial("Glass"), "cad.studio.materials.glass"));
+        materials.Items.Add(new Separator());
+        materials.Items.Add(CadStudioUi.MenuCmd("Paint Industrial yellow", () => _host.PaintSelection("Industrial-yellow"), "cad.studio.materials.paint.yellow"));
+        materials.Items.Add(CadStudioUi.MenuCmd("Paint cabin white", () => _host.PaintSelection("Cabin-white"), "cad.studio.materials.paint.cabin"));
+        materials.Items.Add(CadStudioUi.MenuCmd("Report looks", () => _host.ReportLooks(), "cad.studio.materials.looks"));
         return materials;
     }
 

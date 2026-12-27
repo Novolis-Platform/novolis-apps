@@ -47,6 +47,28 @@ internal sealed class CadStudioMaterials
             _w._feedback.SetStatus($"Material {name}.");
     }
 
+    public void Paint(string coating)
+    {
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Paint,
+            Kind = coating,
+        });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus($"Paint {coating}.");
+    }
+
+    public void ReportLooks()
+    {
+        var result = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Looks });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus(result.Message);
+    }
+
     public async Task OnMaterialLibraryAsync()
     {
         var listed = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.ListMaterials });

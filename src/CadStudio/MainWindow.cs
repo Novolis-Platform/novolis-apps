@@ -458,6 +458,16 @@ internal sealed class MainWindow : Window
         _materials.AssignMaterial(name);
     }
 
+    internal void PaintSelection(string coating)
+    {
+        _materials.Paint(coating);
+    }
+
+    internal void ReportLooks()
+    {
+        _materials.ReportLooks();
+    }
+
     internal async Task OnMaterialLibraryAsync()
     {
         await _materials.OnMaterialLibraryAsync();
