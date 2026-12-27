@@ -5,8 +5,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.Agent.Protocol;
-using Novolis.Avalonia.Cad.Services;
 using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Avalonia.Modeling.Services;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
 using Novolis.Modeling;
@@ -25,6 +25,7 @@ internal sealed class StagePage : UserControl
     private readonly DispatcherTimer _play = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private float _playT;
     private Action<string>? _status;
+    private Func<string, Task>? _preview;
 
     public StagePage(SceneSessionService scene, SceneEditorSurface surface)
     {
@@ -32,6 +33,7 @@ internal sealed class StagePage : UserControl
         _surface = surface;
         _play.Tick += (_, _) => AdvancePath();
         _scene.DocumentChanged += RefreshLists;
+        AgentProperties.SetId(_cameras, "cad.studio.stage.cameras");
 
         var addCamera = ActionButton("Add camera from view", "cad.studio.stage.camera.add", AddCameraFromView);
         var look = ActionButton("Look through", "cad.studio.stage.camera.look", LookThrough);
@@ -83,9 +85,42 @@ internal sealed class StagePage : UserControl
         layout.Children.Add(right);
         Content = layout;
         RefreshLists();
+        AttachedToVisualTree += (_, _) =>
+        {
+            _surface.Viewport.Fit();
+            _surface.Viewport.RequestPresent();
+        };
     }
 
     public void SetStatus(Action<string> status) => _status = status;
+
+    public void SetPreview(Func<string, Task> preview) => _preview = preview;
+
+    public void EnsureDefaultCameras()
+    {
+        if (_scene.Document.Nodes.OfType<CameraNode>().Any())
+        {
+            RefreshLists();
+            return;
+        }
+
+        var orbit = _surface.Viewport.Camera.Orbit;
+        var yaw = orbit.Yaw;
+        var pitch = orbit.Pitch;
+        var distance = orbit.Distance;
+        var target = orbit.Target;
+        AddNamedCamera("Stage", yaw, pitch, distance, target);
+        AddNamedCamera("Front", 0f, 0f, distance, target);
+        AddNamedCamera("Aft", MathF.PI, 0f, distance, target);
+        AddNamedCamera("Iso", 0.72f, 0.55f, distance, target);
+        orbit.Yaw = yaw;
+        orbit.Pitch = pitch;
+        orbit.Distance = distance;
+        orbit.Target = target;
+        _surface.Viewport.RequestPresent();
+        RefreshLists();
+        _status?.Invoke("Stage cameras ready.");
+    }
 
     public void RefreshLists()
     {
@@ -98,26 +133,40 @@ internal sealed class StagePage : UserControl
         _path.ItemsSource = _keys.Select((key, index) => $"Key {index + 1}").ToList();
     }
 
-    public string RenderCurrentViewTo(string path)
+    public async Task<string> RenderCurrentViewTo(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (CadViewportExporter.TryExportPlanPng(_surface.Viewport, path) && File.Exists(path) && new FileInfo(path).Length > 32)
+        if (await SceneViewportExporter.ExportViewportPngAsync(_surface.Viewport, path)
+            && File.Exists(path)
+            && new FileInfo(path).Length > 32)
             return path;
 
-        var result = _scene.Execute(new Novolis.Agent.Core.AgentCommand
-        {
-            ActionId = SceneSessionActionIds.SaveRenderPng,
-            Path = path,
-        });
-        return result.Ok ? path : result.Message;
+        return "Stage still failed.";
     }
 
     private void AddCameraFromView()
     {
+        AddNamedCamera(
+            $"Camera {_scene.Document.Nodes.OfType<CameraNode>().Count() + 1}",
+            _surface.Viewport.Camera.Orbit.Yaw,
+            _surface.Viewport.Camera.Orbit.Pitch,
+            _surface.Viewport.Camera.Orbit.Distance,
+            _surface.Viewport.Camera.Orbit.Target);
+        RefreshLists();
+        _status?.Invoke("Camera added from the current view.");
+    }
+
+    private void AddNamedCamera(string name, float yaw, float pitch, float distance, System.Numerics.Vector3 target)
+    {
+        var orbit = _surface.Viewport.Camera.Orbit;
+        orbit.Yaw = yaw;
+        orbit.Pitch = pitch;
+        orbit.Distance = distance;
+        orbit.Target = target;
         var added = _scene.Execute(new Novolis.Agent.Core.AgentCommand
         {
             ActionId = SceneSessionActionIds.AddCamera,
-            Name = $"Camera {_scene.Document.Nodes.OfType<CameraNode>().Count() + 1}",
+            Name = name,
         });
         if (!added.Ok)
         {
@@ -125,8 +174,7 @@ internal sealed class StagePage : UserControl
             return;
         }
 
-        var eye = _surface.Viewport.Camera.Orbit.BuildEyePosition();
-        var target = _surface.Viewport.Camera.Orbit.Target;
+        var eye = orbit.BuildEyePosition();
         _scene.Execute(new Novolis.Agent.Core.AgentCommand
         {
             ActionId = SceneSessionActionIds.MatchViewport,
@@ -137,10 +185,8 @@ internal sealed class StagePage : UserControl
             Rx = target.X,
             Ry = target.Y,
             Rz = target.Z,
-            Distance = _surface.Viewport.Camera.Orbit.FieldOfViewDegrees,
+            Distance = orbit.FieldOfViewDegrees,
         });
-        RefreshLists();
-        _status?.Invoke("Camera added from the current view.");
     }
 
     private void LookThrough()
@@ -244,7 +290,7 @@ internal sealed class StagePage : UserControl
         _status?.Invoke("Light added.");
     }
 
-    private void RenderCurrentView()
+    private async void RenderCurrentView()
     {
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -252,7 +298,9 @@ internal sealed class StagePage : UserControl
             "CAD Studio",
             "renders");
         var path = Path.Combine(folder, $"stage-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-        var written = RenderCurrentViewTo(path);
+        var written = await RenderCurrentViewTo(path);
+        if (File.Exists(path) && _preview is not null)
+            await _preview(path);
         _status?.Invoke(File.Exists(path) ? $"Rendered {path}" : written);
     }
 

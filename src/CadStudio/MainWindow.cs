@@ -107,6 +107,7 @@ internal sealed class MainWindow : Window
     private bool _bridgeDirty = true;
     private bool _syncingDraftUi;
     private bool _dumpBusy;
+    private int _sceneFitRetries;
 
     public MainWindow(
         CadSessionService cad,
@@ -161,6 +162,7 @@ internal sealed class MainWindow : Window
         _dispatcher.ToolChanged += () =>
         {
             _commandBar.PromptLabel = _tools.PromptHint;
+            _commandBar.Placeholder = _tools.PromptHint;
             StyleActiveTool();
         };
 
@@ -239,6 +241,7 @@ internal sealed class MainWindow : Window
         }
 
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
         _commandBar.Submitted += (_, e) =>
         {
             if (_tools.IsDrawingTool && CadToolController.LooksLikeTypedInput(e.Text))
@@ -248,6 +251,7 @@ internal sealed class MainWindow : Window
                 else
                     _feedback.SetStatus(DraftStatusLine());
                 _commandBar.PromptLabel = _tools.PromptHint;
+                _commandBar.Placeholder = _tools.PromptHint;
                 InvalidateDraftViews();
                 return;
             }
@@ -268,11 +272,13 @@ internal sealed class MainWindow : Window
             }
 
             _commandBar.PromptLabel = _tools.PromptHint;
+            _commandBar.Placeholder = _tools.PromptHint;
         };
         _commandBar.Cancelled += (_, _) =>
         {
             _tools.Cancel();
             _commandBar.PromptLabel = _tools.PromptHint;
+            _commandBar.Placeholder = _tools.PromptHint;
         };
 
         var topStack = new StackPanel { Spacing = 0 };
@@ -343,6 +349,7 @@ internal sealed class MainWindow : Window
         file.Items.Add(MenuCmd("Save", OnSave, "cad.studio.tool.save", new KeyGesture(Key.S, KeyModifiers.Control)));
         file.Items.Add(MenuCmd("Save As…", () => _ = OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
         file.Items.Add(new Separator());
+        file.Items.Add(MenuCmd("Insert unit…", () => _ = OnInsertUnitAsync(), "cad.studio.tool.insert"));
         file.Items.Add(MenuCmd("References…", () => _ = CadReferenceBrowser.BrowseAsync(this, _doc, SetStudioWorkspace, _feedback), "cad.studio.tool.references"));
         file.Items.Add(new Separator());
         file.Items.Add(MenuCmd("Import DXF…", () => _ = OnImportDxfAsync(), "cad.studio.import.dxf"));
@@ -476,27 +483,33 @@ internal sealed class MainWindow : Window
     {
         var render = new MenuItem { Header = "Render" };
         render.Items.Add(MenuCmd("Current view", OnRenderCurrentView, "cad.studio.render.current"));
-        render.Items.Add(MenuCmd("Plan PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportPlanPng, "png", "PNG image"), "cad.studio.render.plan"));
-        render.Items.Add(MenuCmd("Model PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportModelPng, "png", "PNG image"), "cad.studio.render.model"));
-        render.Items.Add(MenuCmd("Shaded still…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "iso"), "cad.studio.render.shaded"));
-        render.Items.Add(MenuCmd("Shaded front…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "front"), "cad.studio.render.front"));
-        render.Items.Add(MenuCmd("Shaded top…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "top"), "cad.studio.render.top"));
-        render.Items.Add(MenuCmd("Shaded left…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "left"), "cad.studio.render.left"));
-        render.Items.Add(MenuCmd("Shaded right…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "right"), "cad.studio.render.right"));
-        render.Items.Add(MenuCmd("Shaded back…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "back"), "cad.studio.render.back"));
-        render.Items.Add(MenuCmd("Shaded SVG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportSvg, "svg", "SVG drawing", "iso"), "cad.studio.render.svg"));
-        render.Items.Add(MenuCmd("Contact sheet…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportContactSheet, "png", "PNG image"), "cad.studio.render.sheet"));
-        render.Items.Add(MenuCmd("View tour…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportViewTour, "png", "PNG image"), "cad.studio.render.tour"));
-        render.Items.Add(MenuCmd("Cycles stills…", () => _ = OnExportCyclesAsync(), "cad.studio.render.cycles"));
-        render.Items.Add(new Separator());
+        render.Items.Add(MenuCmd("Save current view…", () => _ = OnSaveCurrentViewAsync(), "cad.studio.render.save"));
         render.Items.Add(MenuCmd("Render…", () => _ = OnRenderStillAsync("ask", "ask"), "cad.studio.render.still"));
-        render.Items.Add(MenuCmd("Render selection software…", () => _ = OnRenderStillAsync("software", "selection"), "cad.studio.render.sel.software"));
-        render.Items.Add(MenuCmd("Render selection Silk…", () => _ = OnRenderStillAsync("silk", "selection"), "cad.studio.render.sel.silk"));
-        render.Items.Add(MenuCmd("Render selection Cycles…", () => _ = OnRenderStillAsync("cycles", "selection"), "cad.studio.render.sel.cycles"));
-        render.Items.Add(MenuCmd("Render selection Raylib…", () => _ = OnRenderStillAsync("raylib", "selection"), "cad.studio.render.sel.raylib"));
-        render.Items.Add(MenuCmd("Render selection Scene…", () => _ = OnRenderStillAsync("scene", "selection"), "cad.studio.render.sel.scene"));
-        render.Items.Add(MenuCmd("Render selection CPU…", () => _ = OnRenderStillAsync("cpu", "selection"), "cad.studio.render.sel.cpu"));
-        render.Items.Add(MenuCmd("Render selection Vulkan…", () => _ = OnRenderStillAsync("vulkan", "selection"), "cad.studio.render.sel.vulkan"));
+        var stills = new MenuItem { Header = "Stills" };
+        stills.Items.Add(MenuCmd("Plan PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportPlanPng, "png", "PNG image"), "cad.studio.render.plan"));
+        stills.Items.Add(MenuCmd("Model PNG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportModelPng, "png", "PNG image"), "cad.studio.render.model"));
+        stills.Items.Add(MenuCmd("Shaded iso…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "iso"), "cad.studio.render.shaded"));
+        stills.Items.Add(MenuCmd("Shaded front…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "front"), "cad.studio.render.front"));
+        stills.Items.Add(MenuCmd("Shaded top…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "top"), "cad.studio.render.top"));
+        stills.Items.Add(MenuCmd("Shaded left…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "left"), "cad.studio.render.left"));
+        stills.Items.Add(MenuCmd("Shaded right…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "right"), "cad.studio.render.right"));
+        stills.Items.Add(MenuCmd("Shaded back…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "back"), "cad.studio.render.back"));
+        stills.Items.Add(MenuCmd("Shaded SVG…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportSvg, "svg", "SVG drawing", "iso"), "cad.studio.render.svg"));
+        stills.Items.Add(MenuCmd("Cycles stills…", () => _ = OnExportCyclesAsync(), "cad.studio.render.cycles"));
+        render.Items.Add(stills);
+        var sheets = new MenuItem { Header = "Sheets and tours" };
+        sheets.Items.Add(MenuCmd("Contact sheet…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportContactSheet, "png", "PNG image"), "cad.studio.render.sheet"));
+        sheets.Items.Add(MenuCmd("View tour…", () => _ = OnExportCadAsync(CadSessionActionIds.ExportViewTour, "png", "PNG image"), "cad.studio.render.tour"));
+        render.Items.Add(sheets);
+        var selection = new MenuItem { Header = "Render selection" };
+        selection.Items.Add(MenuCmd("Software…", () => _ = OnRenderStillAsync("software", "selection"), "cad.studio.render.sel.software"));
+        selection.Items.Add(MenuCmd("Silk…", () => _ = OnRenderStillAsync("silk", "selection"), "cad.studio.render.sel.silk"));
+        selection.Items.Add(MenuCmd("Cycles…", () => _ = OnRenderStillAsync("cycles", "selection"), "cad.studio.render.sel.cycles"));
+        selection.Items.Add(MenuCmd("Raylib…", () => _ = OnRenderStillAsync("raylib", "selection"), "cad.studio.render.sel.raylib"));
+        selection.Items.Add(MenuCmd("Scene…", () => _ = OnRenderStillAsync("scene", "selection"), "cad.studio.render.sel.scene"));
+        selection.Items.Add(MenuCmd("CPU…", () => _ = OnRenderStillAsync("cpu", "selection"), "cad.studio.render.sel.cpu"));
+        selection.Items.Add(MenuCmd("Vulkan…", () => _ = OnRenderStillAsync("vulkan", "selection"), "cad.studio.render.sel.vulkan"));
+        render.Items.Add(selection);
         render.Items.Add(BuildStageBackendMenu());
         return render;
     }
@@ -520,10 +533,10 @@ internal sealed class MainWindow : Window
         };
         AgentProperties.SetId(toolbar, "cad.studio.toolbar");
 
-        _modePlan = ModeBtn("plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
-        _modeDraft3D = ModeBtn("draft3d", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
-        _modeModel = ModeBtn("model", StudioWorkspace.Model, "cad.studio.ws.model", "Model");
-        _modeStage = ModeBtn("stage", StudioWorkspace.Stage, "cad.studio.ws.stage", "Stage");
+        _modePlan = ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
+        _modeDraft3D = ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
+        _modeModel = ModeBtn("Model", StudioWorkspace.Model, "cad.studio.ws.model", "Model");
+        _modeStage = ModeBtn("Stage", StudioWorkspace.Stage, "cad.studio.ws.stage", "Stage");
         toolbar.Children.Add(_modePlan);
         toolbar.Children.Add(_modeDraft3D);
         toolbar.Children.Add(_modeModel);
@@ -897,6 +910,7 @@ internal sealed class MainWindow : Window
         _settings.Settings.ContinuousLine = _tools.ContinuousLine;
         _settings.Save();
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
     }
 
     private void AddLevelControls(Panel row)
@@ -1591,7 +1605,7 @@ internal sealed class MainWindow : Window
             _feedback.SetStatus(result.Message);
     }
 
-    private void OnRenderCurrentView()
+    private async void OnRenderCurrentView()
     {
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -1602,7 +1616,7 @@ internal sealed class MainWindow : Window
         var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         if (_workspace == StudioWorkspace.Stage && _stagePage is not null)
         {
-            var written = _stagePage.RenderCurrentViewTo(path);
+            var written = await _stagePage.RenderCurrentViewTo(path);
             if (File.Exists(path))
             {
                 ShowRenderPreview(path);
@@ -1638,16 +1652,139 @@ internal sealed class MainWindow : Window
             Source = new Avalonia.Media.Imaging.Bitmap(path),
             Stretch = Avalonia.Media.Stretch.Uniform,
         };
+        var save = new Button
+        {
+            Content = "Save As…",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Margin = new Thickness(8),
+        };
+        AgentProperties.SetId(save, "cad.studio.render.saveAs");
+        var close = new Button
+        {
+            Content = "Close",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Margin = new Thickness(8),
+        };
+        AgentProperties.SetId(close, "cad.studio.render.close");
+        var status = new TextBlock
+        {
+            Text = path,
+            Margin = new Thickness(8, 8, 8, 0),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var bar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(save, Dock.Right);
+        DockPanel.SetDock(close, Dock.Right);
+        bar.Children.Add(save);
+        bar.Children.Add(close);
+        bar.Children.Add(status);
+        var layout = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Bottom);
+        layout.Children.Add(bar);
+        layout.Children.Add(image);
         var window = new Window
         {
             Title = "Current view",
             Width = 960,
-            Height = 640,
+            Height = 680,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = image,
+            Content = layout,
             Background = GraphicalProfile.BackgroundBrush,
         };
+        save.Click += async (_, _) =>
+        {
+            var saved = await SaveRenderCopyAsync(path);
+            if (saved is not null)
+                status.Text = saved;
+        };
+        close.Click += (_, _) => window.Close();
         window.Show(this);
+    }
+
+    private async Task OnSaveCurrentViewAsync()
+    {
+        var folder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis",
+            "CAD Studio",
+            "renders");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        if (_workspace == StudioWorkspace.Stage && _stagePage is not null)
+        {
+            var written = await _stagePage.RenderCurrentViewTo(path);
+            if (!File.Exists(path))
+            {
+                _feedback.FlashError(written);
+                return;
+            }
+        }
+        else
+        {
+            if (_workspace != StudioWorkspace.Draft3D)
+                SetStudioWorkspace(StudioWorkspace.Draft3D);
+            var result = _cad.Execute(new CadCommandDto
+            {
+                ActionId = CadSessionActionIds.RenderCurrentView,
+                Path = path,
+            });
+            if (!result.Ok)
+            {
+                _feedback.FlashError(result.Message);
+                return;
+            }
+        }
+
+        var saved = await SaveRenderCopyAsync(path);
+        if (saved is not null)
+        {
+            ShowRenderPreview(saved);
+            _feedback.SetStatus($"Saved {saved}");
+        }
+    }
+
+    private async Task<string?> SaveRenderCopyAsync(string sourcePath)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save render",
+            SuggestedFileName = Path.GetFileName(sourcePath),
+            FileTypeChoices =
+            [
+                new FilePickerFileType("PNG image") { Patterns = ["*.png"] },
+            ],
+        });
+        var dest = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(dest))
+            return null;
+        File.Copy(sourcePath, dest, overwrite: true);
+        return dest;
+    }
+
+    private async Task OnInsertUnitAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Insert CAD unit",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("CadJSON") { Patterns = ["*.cadjson", "*.json"] },
+            ],
+        });
+        var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return;
+        try
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            _doc.InsertUnit(path, name, 0f, 0f, 0f);
+            _feedback.SetStatus($"Inserted {name}");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException)
+        {
+            _feedback.FlashError(ex.Message);
+        }
     }
 
     private void SetSceneBackend(SceneViewportBackendKind backend)
@@ -1672,7 +1809,7 @@ internal sealed class MainWindow : Window
         {
             _sceneEditor.StartPresenting();
             _scenePresenting = true;
-            _sceneEditor.SetShadedPreview(_workspace == StudioWorkspace.Stage);
+            _sceneEditor.SetShadedPreview(true);
         }
 
         _feedback.SetStatus($"Stage presenter {backend}.");
@@ -2136,7 +2273,7 @@ internal sealed class MainWindow : Window
     private void ShowGenericHosts(StudioWorkspace workspace, bool sceneMode)
     {
         _cad.Editor = _cadEditor;
-        _commandBar.IsVisible = !sceneMode;
+        _commandBar.IsVisible = true;
         _cadHost.IsVisible = !sceneMode;
         if (sceneMode && (workspace == StudioWorkspace.Stage) != (_sceneHost is StagePage))
             ReplaceSceneHost();
@@ -2167,6 +2304,8 @@ internal sealed class MainWindow : Window
         if (workspace != StudioWorkspace.Draft3D)
             return;
         _cadEditor.Draft3DViewport.Fit();
+        Dispatcher.UIThread.Post(() => _cadEditor.Draft3DViewport.Fit(), DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => _cadEditor.Draft3DViewport.Fit(), DispatcherPriority.Render);
         SyncDraftOptionsUi();
     }
 
@@ -2179,16 +2318,45 @@ internal sealed class MainWindow : Window
             _scenePresenting = true;
         }
 
-        _sceneEditor.SetShadedPreview(workspace == StudioWorkspace.Stage);
+        _sceneEditor.SetShadedPreview(true);
         if (workspace == StudioWorkspace.Stage)
             _scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.EnsureStudioLights });
+        ApplyCadSelectionToScene();
+        _sceneFitRetries = 0;
         Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Render);
     }
 
     private void FitSceneViewport()
     {
+        if (_sceneEditor.Viewport.Bounds.Width < 8 || _sceneEditor.Viewport.Bounds.Height < 8)
+        {
+            if (_sceneFitRetries++ < 12)
+                Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Background);
+            return;
+        }
+
+        _sceneFitRetries = 0;
         _sceneEditor.Viewport.Fit();
         _sceneEditor.Viewport.RequestPresent();
+        if (_workspace == StudioWorkspace.Stage)
+            _stagePage?.EnsureDefaultCameras();
+    }
+
+    private void ApplyCadSelectionToScene()
+    {
+        var name = _doc.SelectedEntity?.Name;
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        var node = _scene.Document.Nodes.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (node is null)
+            return;
+        _scene.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.Select,
+            NodeId = node.Id.ToString(),
+        });
     }
 
     private void StopScenePresenting()
@@ -2205,6 +2373,7 @@ internal sealed class MainWindow : Window
         RefreshTitle();
         _feedback.SetStatus(DraftStatusLine());
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
         CadStudioRaylibHosts.ReleaseHidden(_cadEditor, _shipEditor, cadVisible: !sceneMode, shipVisible: false);
     }
 
@@ -2225,7 +2394,7 @@ internal sealed class MainWindow : Window
         _commitWorkingSetBtn.IsVisible = draft;
         _bridgeBtn.IsVisible = !ship;
         _draftBarHost.IsVisible = draft;
-        _commandBar.IsVisible = draft;
+        _commandBar.IsVisible = !ship;
         _portsLine.IsVisible = false;
         foreach (var tool in _planTools)
             tool.IsVisible = _workspace == StudioWorkspace.Draft2D;
@@ -2309,6 +2478,11 @@ internal sealed class MainWindow : Window
         {
             _stagePage = new StagePage(_scene, surface);
             _stagePage.SetStatus(text => _feedback.SetStatus(text));
+            _stagePage.SetPreview(path =>
+            {
+                ShowRenderPreview(path);
+                return Task.CompletedTask;
+            });
             return _stagePage;
         }
 
@@ -2334,19 +2508,10 @@ internal sealed class MainWindow : Window
         center.Children.Add(surface.Viewport);
         center.Children.Add(rightRail);
 
-        var chrome = new Border
-        {
-            Background = GraphicalProfile.SurfaceBrush,
-            BorderBrush = GraphicalProfile.BorderBrush,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = surface.CreateChrome(Path.Combine(_settings.DataRoot, "dumps")),
-            [DockPanel.DockProperty] = Dock.Top,
-        };
-
         return new DockPanel
         {
             Background = GraphicalProfile.BackgroundBrush,
-            Children = { chrome, center },
+            Children = { center },
         };
     }
 
@@ -2359,6 +2524,7 @@ internal sealed class MainWindow : Window
         RefreshTitle();
         _feedback.SetStatus(DraftStatusLine());
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
         if (_migration.Failures.Count > 0)
             _feedback.FlashError($"Legacy data migration incomplete; originals were not changed. See {_migration.ManifestPath}");
         else if (_migration.FilesCopied > 0)
@@ -2462,19 +2628,6 @@ internal sealed class MainWindow : Window
                     ? $"Saved {Path.GetFileName(shipPath)}"
                     : "Create a ship before saving.");
             RefreshTitle();
-            return;
-        }
-
-        if (IsSceneWorkspace(_workspace))
-        {
-            var path = _scene.DocumentPath
-                       ?? Path.Combine(_settings.DataRoot, "exports", "bridged.nov3djson");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var result = _scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.Save, Path = path });
-            if (result.Ok)
-                _feedback.Flash(result.Message);
-            else
-                _feedback.FlashError(result.Message);
             return;
         }
 
@@ -2690,6 +2843,13 @@ internal sealed class MainWindow : Window
 
     private void OnIsolateSpace()
     {
+        if (!_doc.Document.Entities.Any(entity => entity.Kind.Equals("space", StringComparison.OrdinalIgnoreCase)))
+        {
+            _feedback.FlashWarning("This document has no named spaces.");
+            _feedback.SetStatus("This document has no named spaces.");
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_doc.SelectedSpaceName))
         {
             BeginIsolatePick("space", "Pick a space or a member of a named space");
@@ -2705,6 +2865,7 @@ internal sealed class MainWindow : Window
         ExecTool("select");
         _feedback.Flash(hint);
         _commandBar.PromptLabel = hint;
+        _commandBar.Placeholder = hint;
         _feedback.SetStatus(DraftStatusLine());
     }
 
@@ -2769,6 +2930,7 @@ internal sealed class MainWindow : Window
             if (!_tools.TryApplyTyped())
                 _feedback.FlashError("Type a length, x,z, or width x depth.");
             _commandBar.PromptLabel = _tools.PromptHint;
+            _commandBar.Placeholder = _tools.PromptHint;
             _feedback.SetStatus(DraftStatusLine());
             InvalidateDraftViews();
             e.Handled = true;
@@ -2780,6 +2942,7 @@ internal sealed class MainWindow : Window
             if (!_tools.TryBackspaceTyped())
                 return false;
             _commandBar.PromptLabel = _tools.PromptHint;
+            _commandBar.Placeholder = _tools.PromptHint;
             _feedback.SetStatus(DraftStatusLine());
             e.Handled = true;
             return true;
@@ -2789,6 +2952,7 @@ internal sealed class MainWindow : Window
         if (ch is null || !_tools.TryAppendTyped(ch.Value))
             return false;
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
         _feedback.SetStatus(DraftStatusLine());
         e.Handled = true;
         return true;
@@ -2919,6 +3083,7 @@ internal sealed class MainWindow : Window
         else
             _tools.Cancel();
         _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = _tools.PromptHint;
         _feedback.SetStatus(DraftStatusLine());
         e.Handled = true;
         return true;
@@ -3346,8 +3511,8 @@ internal sealed class MainWindow : Window
         return result;
     }
 
-    private Button ModeBtn(string icon, StudioWorkspace workspace, string agentId, string tip) =>
-        IconBtn(icon, () => SetStudioWorkspace(workspace), agentId, tip);
+    private Button ModeBtn(string label, StudioWorkspace workspace, string agentId, string tip) =>
+        CompactBtn(label, () => SetStudioWorkspace(workspace), agentId, tip);
 
     private static MenuItem MenuCmd(string header, Action action, string agentId, KeyGesture? gesture = null)
     {
