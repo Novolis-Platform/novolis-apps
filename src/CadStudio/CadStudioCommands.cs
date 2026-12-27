@@ -150,7 +150,9 @@ internal sealed class CadStudioCommands
             _w._feedback.FlashError(result.Message);
         else
         {
-            _w._feedback.SetStatus($"OK — {prompt}");
+            _w._feedback.SetStatus(result.Message is "OK." or ""
+                ? $"OK — {prompt}"
+                : $"OK — {result.Message}");
             _w.InvalidateDraftViews();
         }
     }

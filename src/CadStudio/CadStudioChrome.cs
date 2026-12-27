@@ -138,7 +138,9 @@ internal sealed class CadStudioChrome
                 _w._feedback.FlashError(result.Message);
             else
             {
-                _w._feedback.SetStatus($"OK — {e.Text}");
+                _w._feedback.SetStatus(result.Message is "OK." or ""
+                    ? $"OK — {e.Text}"
+                    : $"OK — {result.Message}");
                 _w.SyncDraftOptionsUi();
                 _w._cadEditor.Draft3DViewport.InvalidateVisual();
                 _w._cadEditor.DraftViewport.InvalidateVisual();
