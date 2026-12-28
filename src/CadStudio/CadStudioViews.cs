@@ -321,6 +321,7 @@ internal sealed class CadStudioViews
                 _w.ShowRenderPreview(path);
                 return Task.CompletedTask;
             });
+            _w._stagePage.SetMovie(move => _w.OnRenderMovieAsync(move));
             return _w._stagePage;
         }
 
@@ -335,6 +336,8 @@ internal sealed class CadStudioViews
             });
             _w._renderingPage.SetSaveAs(() => _w.OnSaveCurrentViewAsync());
             _w._renderingPage.SetCycles(() => _w.OnExportCyclesAsync());
+            _w._renderingPage.SetStill(engine => _w.OnRenderStillAsync(engine, "document"));
+            _w._renderingPage.SetMovie(move => _w.OnRenderMovieAsync(move));
             return _w._renderingPage;
         }
 

@@ -128,6 +128,8 @@
     <PackageVersion Include="Novolis.Avalonia.Cad" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Avalonia.Modeling" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Cad.Primitives" Version="2027.0.*" />
+    <PackageVersion Include="Novolis.Cad.Query" Version="2027.0.*" />
+    <PackageVersion Include="Novolis.Cad.Raylib" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Cad.SceneBridge" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Modeling.Scene" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Avalonia.Agent" Version="2027.0.*" />
@@ -135,6 +137,7 @@
     <PackageVersion Include="Novolis.Agent.Core" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Agent.Surface" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Raylib.Abstractions" Version="2027.0.*" />
+    <PackageVersion Include="Novolis.Rendering.Backends.Cpu" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Rendering.Backends.Vulkan" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Simulation.Mesh" Version="2027.0.*" />
     <PackageVersion Include="Novolis.Simulation.View" Version="2027.0.*" />

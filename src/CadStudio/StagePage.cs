@@ -26,6 +26,7 @@ internal sealed class StagePage : UserControl
     private float _playT;
     private Action<string>? _status;
     private Func<string, Task>? _preview;
+    private Func<string, Task>? _movie;
 
     public StagePage(SceneSessionService scene, SceneEditorSurface surface)
     {
@@ -42,6 +43,10 @@ internal sealed class StagePage : UserControl
         var studioLights = ActionButton("Studio lights", "cad.studio.stage.lights.studio", EnsureLights);
         var addLight = ActionButton("Add light", "cad.studio.stage.lights.add", AddLight);
         var render = ActionButton("Render current view", "cad.studio.stage.render.current", RenderCurrentView);
+        var orbit = ActionButton("Orbit movie…", "cad.studio.stage.movie.orbit", () => _ = Movie("orbit"));
+        var flyby = ActionButton("Flyby movie…", "cad.studio.stage.movie.flyby", () => _ = Movie("flyby"));
+        var walk = ActionButton("Walk movie…", "cad.studio.stage.movie.walk", () => _ = Movie("walk"));
+        var captain = ActionButton("Captain look…", "cad.studio.stage.movie.captain", () => _ = Movie("captain"));
 
         var left = new StackPanel
         {
@@ -72,6 +77,11 @@ internal sealed class StagePage : UserControl
                 addLight,
                 Title("Render"),
                 render,
+                Title("Movies"),
+                orbit,
+                flyby,
+                walk,
+                captain,
                 surface.Properties,
             },
         };
@@ -95,6 +105,14 @@ internal sealed class StagePage : UserControl
     public void SetStatus(Action<string> status) => _status = status;
 
     public void SetPreview(Func<string, Task> preview) => _preview = preview;
+
+    public void SetMovie(Func<string, Task> movie) => _movie = movie;
+
+    private async Task Movie(string move)
+    {
+        if (_movie is not null)
+            await _movie(move);
+    }
 
     public void EnsureDefaultCameras()
     {

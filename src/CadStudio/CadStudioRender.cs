@@ -131,6 +131,8 @@ internal sealed class CadStudioRender
         {
             if (engine is "raylib" or "model")
                 return RenderRaylibStill(command);
+            if (engine is "cpu" or "vulkan")
+                return RenderPathTraceStill(command, engine);
             return RenderSceneStill(command, engine);
         }
         catch (Exception ex)
@@ -141,50 +143,106 @@ internal sealed class CadStudioRender
 
     public CadCommandResultDto RenderRaylibStill(CadCommandDto command)
     {
-        var previousStudio = _w._workspace;
+        using var hosts = ReleaseCaptureHosts();
+        using var hidden = HideUnselectedForRender(command);
         try
         {
-            PrepareRaylibStill();
-            using var hidden = HideUnselectedForRender(command);
-            _w._cadEditor.ModelRenderer.Fit();
-            MainWindow.WaitForUiTask(Task.Delay(120).ContinueWith(_ => true));
-            var result = _w._cad.Execute(new CadCommandDto
-            {
-                ActionId = CadSessionActionIds.ExportModelPng,
-                Path = command.Path,
-            });
-            return new CadCommandResultDto
-            {
-                Ok = result.Ok,
-                ActionId = CadSessionActionIds.RenderStill,
-                Message = result.Message,
-                ErrorCode = result.ErrorCode,
-                Paths = result.Paths,
-            };
+            CadStudioCapture.WriteRaylibStill(_w._doc.Document, command.Path!, RenderSolidIds(command));
+            return RenderStillOk(command.Path!);
         }
-        finally
+        catch (Exception ex)
         {
-            _w.SetStudioWorkspace(previousStudio);
+            return RenderStillFailure(ex.Message, "raylib");
         }
     }
 
-    void PrepareRaylibStill()
+    public CadCommandResultDto RenderPathTraceStill(CadCommandDto command, string engine)
     {
-        if (_w._scenePresenting)
+        using var hidden = HideUnselectedForRender(command);
+        try
         {
-            _w._sceneEditor.StopPresenting();
-            _w._scenePresenting = false;
+            CadStudioCapture.WritePathTraceStill(
+                _w._doc.Document,
+                command.Path!,
+                vulkan: engine == "vulkan",
+                RenderSolidIds(command));
+            return RenderStillOk(command.Path!);
+        }
+        catch (Exception ex)
+        {
+            return RenderStillFailure(ex.Message, "pathtrace");
+        }
+    }
+
+    public async Task OnRenderMovieAsync(string move)
+    {
+        if (_w._workspace == StudioWorkspace.Ship)
+        {
+            _w._feedback.FlashError("Movies are available in generic CAD modes.");
+            return;
         }
 
-        _w._cadHost.IsVisible = true;
-        _w._sceneHost.IsVisible = false;
-        _w._cad.Execute(new CadCommandDto
+        var path = await PickMoviePathAsync(move);
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        _w._feedback.SetStatus($"Recording {move}…");
+        using var hosts = ReleaseCaptureHosts();
+        try
         {
-            ActionId = CadSessionActionIds.SetWorkspace,
-            Workspace = CadWorkspaceMapping.ToStorage(CadWorkspace.Preview),
-        });
-        MainWindow.WaitForUiTask(Task.Delay(160).ContinueWith(_ => true));
+            var target = _w._doc.SelectedIds.Count > 0 || _w._doc.SelectedId is not null ? "selection" : "document";
+            var command = new CadCommandDto { Realization = target };
+            await Task.Run(() => CadStudioCapture.WriteRaylibMovie(_w._doc.Document, path, move, RenderSolidIds(command)));
+            _w._feedback.Flash(path);
+        }
+        catch (Exception ex)
+        {
+            _w._feedback.FlashError(ex.Message);
+        }
     }
+
+    async Task<string?> PickMoviePathAsync(string move)
+    {
+        var stem = Path.GetFileNameWithoutExtension(_w._doc.DocumentPath);
+        if (string.IsNullOrWhiteSpace(stem))
+            stem = "cad-document";
+        var file = await _w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Record {move}",
+            SuggestedFileName = $"{stem}-{move}.mp4",
+            DefaultExtension = "mp4",
+            FileTypeChoices = [new FilePickerFileType("MP4 video") { Patterns = ["*.mp4"] }],
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    IDisposable ReleaseCaptureHosts()
+    {
+        _w._cadEditor.ModelHost.SetHostActive(false);
+        _w._shipEditor.ModelHost.SetHostActive(false);
+        return new RestoreCaptureHosts(_w);
+    }
+
+    IReadOnlyCollection<Guid>? RenderSolidIds(CadCommandDto command)
+    {
+        try
+        {
+            return CadExchangeActions.ResolveSolidIds(_w._doc, command, defaultToSelection: true);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    static CadCommandResultDto RenderStillOk(string path) =>
+        new()
+        {
+            Ok = true,
+            ActionId = CadSessionActionIds.RenderStill,
+            Message = path,
+            Paths = [path],
+        };
 
     public CadCommandResultDto RenderSceneStill(CadCommandDto command, string engine)
     {
@@ -563,6 +621,22 @@ internal sealed class CadStudioRender
             return null;
         File.Copy(sourcePath, dest, overwrite: true);
         return dest;
+    }
+
+    sealed class RestoreCaptureHosts : IDisposable
+    {
+        readonly MainWindow _window;
+
+        public RestoreCaptureHosts(MainWindow window) => _window = window;
+
+        public void Dispose()
+        {
+            var preview = _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship;
+            if (_window._workspace == StudioWorkspace.Ship)
+                _window._shipEditor.ModelHost.SetHostActive(true);
+            else if (preview)
+                _window._cadEditor.ModelHost.SetHostActive(true);
+        }
     }
 
     sealed class RestoreVisibility : IDisposable

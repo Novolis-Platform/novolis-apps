@@ -15,6 +15,7 @@
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="SkiaSharp" />
     <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="MessagePack" />
@@ -26,7 +27,13 @@
     <LibraryReference Include="Novolis.Avalonia.Modeling" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.Query" />
+    <LibraryReference Include="Novolis.Cad.Raylib" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
+    <LibraryReference Include="Novolis.Rendering.Compile" />
+    <LibraryReference Include="Novolis.Rendering.Backends.Cpu" />
+    <LibraryReference Include="Novolis.Rendering.Backends.Vulkan" />
+    <LibraryReference Include="Novolis.Rendering.Runtime" />
+    <LibraryReference Include="Novolis.Rendering.Scene" />
     <LibraryReference Include="Novolis.Modeling.Scene" />
     <LibraryReference Include="Novolis.Ship.Design" />
     <LibraryReference Include="Novolis.Agent.Core" />

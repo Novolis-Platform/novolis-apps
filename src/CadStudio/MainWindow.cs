@@ -848,6 +848,9 @@ internal sealed class MainWindow : Window
     internal async Task OnRenderStillAsync(string? engine = null, string? target = null) =>
         await _render.OnRenderStillAsync(engine, target);
 
+    internal async Task OnRenderMovieAsync(string move) =>
+        await _render.OnRenderMovieAsync(move);
+
     internal CadCommandResultDto RenderStillFromHost(CadCommandDto command) =>
         _render.RenderStillFromHost(command);
 

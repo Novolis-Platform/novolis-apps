@@ -6,6 +6,7 @@ using Novolis.Avalonia.Cad.Services;
 using Novolis.Avalonia.Cad.Session;
 using Novolis.Avalonia.Ship.Design;
 using Novolis.Avalonia.Ship.Design.Session;
+using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge;
 using Novolis.Ship.Design;
 using Novolis.Modeling;
@@ -52,6 +53,7 @@ public static class SmokeRunner
         CheckActions(cad, scene, check);
         CheckCadModeling(cad, document, check);
         CheckSceneExport(cad, scene, document, root, check);
+        CheckStudioCapture(document, root, check);
         CheckShipScope(cad, document, shipCadHost, check);
     }
 
@@ -275,6 +277,121 @@ public static class SmokeRunner
             Kind = "Concrete",
         });
         check.Ok("cad setmaterial", mat.Ok, mat.Message);
+        var glass = cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetMaterial,
+            Kind = "Glass",
+        });
+        check.Ok("cad setmaterial glass", glass.Ok, glass.Message);
+        var selected = document.Document.Entities.FirstOrDefault(e => e.Id == document.SelectedId);
+        var resolved = selected is null ? null : CadMaterialLibrary.For(document.Document).Resolve(selected);
+        check.Ok("cad glass transmission", resolved is { Transmission: > 0.5f }, resolved?.Transmission.ToString() ?? "none");
+    }
+
+    private static void CheckStudioCapture(
+        CadDocumentSession document,
+        string root,
+        SmokeCheck check)
+    {
+        var cpuPath = Path.Combine(root, "cpu.png");
+        try
+        {
+            CadStudioCapture.WritePathTraceStill(document.Document, cpuPath, vulkan: false, width: 160, height: 90, samples: 8);
+            KeepCapture(cpuPath, "cpu.png");
+            check.Ok("cad cpu path trace", File.Exists(cpuPath) && new FileInfo(cpuPath).Length > 32, cpuPath);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad cpu path trace", false, ex.Message);
+        }
+
+        var vulkanPath = Path.Combine(root, "vulkan.png");
+        try
+        {
+            CadStudioCapture.WritePathTraceStill(document.Document, vulkanPath, vulkan: true, width: 160, height: 90, samples: 8);
+            KeepCapture(vulkanPath, "vulkan.png");
+            check.Ok("cad vulkan path trace", File.Exists(vulkanPath) && new FileInfo(vulkanPath).Length > 32, vulkanPath);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad vulkan path trace", false, ex.Message);
+        }
+
+        var raylibPath = Path.Combine(root, "raylib.png");
+        try
+        {
+            CadStudioCapture.WriteRaylibStill(document.Document, raylibPath, width: 320, height: 180);
+            KeepCapture(raylibPath, "raylib.png");
+            check.Ok("cad raylib still", File.Exists(raylibPath) && new FileInfo(raylibPath).Length > 32, raylibPath);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad raylib still", false, ex.Message);
+        }
+
+        var moviePath = Path.Combine(root, "orbit.mp4");
+        try
+        {
+            CadStudioCapture.WriteRaylibMovie(document.Document, moviePath, "orbit", width: 320, height: 180, fps: 12);
+            KeepCapture(moviePath, "orbit.mp4");
+            check.Ok("cad orbit movie", File.Exists(moviePath) && new FileInfo(moviePath).Length > 32, moviePath);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad orbit movie", false, ex.Message);
+        }
+
+        var materials = MaterialsDocument();
+        var materialsRaylib = Path.Combine(root, "materials-raylib.png");
+        var materialsCpu = Path.Combine(root, "materials-cpu.png");
+        try
+        {
+            CadStudioCapture.WriteRaylibStill(materials, materialsRaylib, width: 960, height: 360);
+            KeepCapture(materialsRaylib, "materials-raylib.png");
+            check.Ok("cad materials raylib still", File.Exists(materialsRaylib) && new FileInfo(materialsRaylib).Length > 32, materialsRaylib);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad materials raylib still", false, ex.Message);
+        }
+
+        try
+        {
+            CadStudioCapture.WritePathTraceStill(materials, materialsCpu, vulkan: false, width: 640, height: 360, samples: 24);
+            KeepCapture(materialsCpu, "materials-cpu.png");
+            check.Ok("cad materials cpu still", File.Exists(materialsCpu) && new FileInfo(materialsCpu).Length > 32, materialsCpu);
+        }
+        catch (Exception ex)
+        {
+            check.Ok("cad materials cpu still", false, ex.Message);
+        }
+    }
+
+    private static CadDocument MaterialsDocument()
+    {
+        var document = new CadDocument { Name = "materials" };
+        document.Entities.Add(Box("steel", [-1.5f, 0.4f, 0f], "Steel"));
+        document.Entities.Add(Box("rubber", [-0.5f, 0.4f, 0f], "Rubber"));
+        document.Entities.Add(Box("oak", [0.5f, 0.4f, 0f], "Oak"));
+        document.Entities.Add(Box("glass", [1.5f, 0.4f, 0f], "Glass"));
+        CadMaterialLibrary.Bind(document, null);
+        return document;
+    }
+
+    private static CadEntity Box(string name, float[] center, string material) => new()
+    {
+        Kind = "box",
+        Name = name,
+        Center = center,
+        HalfExtents = [0.35f, 0.35f, 0.35f],
+        Material = material,
+    };
+
+    private static void KeepCapture(string source, string name)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "cadstudio-studio-capture");
+        Directory.CreateDirectory(folder);
+        File.Copy(source, Path.Combine(folder, name), overwrite: true);
     }
 
     private static void CheckSceneExport(

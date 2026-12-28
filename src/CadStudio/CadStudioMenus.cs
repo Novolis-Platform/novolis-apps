@@ -141,6 +141,9 @@ internal sealed class CadStudioMenus
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Plastic", () => _host.AssignMaterial("Plastic"), "cad.studio.materials.plastic"));
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Concrete", () => _host.AssignMaterial("Concrete"), "cad.studio.materials.concrete"));
         materials.Items.Add(CadStudioUi.MenuCmd("Assign Glass", () => _host.AssignMaterial("Glass"), "cad.studio.materials.glass"));
+        materials.Items.Add(CadStudioUi.MenuCmd("Assign Rubber", () => _host.AssignMaterial("Rubber"), "cad.studio.materials.rubber"));
+        materials.Items.Add(CadStudioUi.MenuCmd("Assign Oak", () => _host.AssignMaterial("Oak"), "cad.studio.materials.oak"));
+        materials.Items.Add(CadStudioUi.MenuCmd("Assign Water", () => _host.AssignMaterial("Water"), "cad.studio.materials.water"));
         materials.Items.Add(new Separator());
         materials.Items.Add(CadStudioUi.MenuCmd("Paint Industrial yellow", () => _host.PaintSelection("Industrial-yellow"), "cad.studio.materials.paint.yellow"));
         materials.Items.Add(CadStudioUi.MenuCmd("Paint cabin white", () => _host.PaintSelection("Cabin-white"), "cad.studio.materials.paint.cabin"));
@@ -206,7 +209,16 @@ internal sealed class CadStudioMenus
         stills.Items.Add(CadStudioUi.MenuCmd("Shaded back…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "back"), "cad.studio.render.back"));
         stills.Items.Add(CadStudioUi.MenuCmd("Shaded SVG…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportSvg, "svg", "SVG drawing", "iso"), "cad.studio.render.svg"));
         stills.Items.Add(CadStudioUi.MenuCmd("Cycles stills…", () => _ = _host.OnExportCyclesAsync(), "cad.studio.render.cycles"));
+        stills.Items.Add(CadStudioUi.MenuCmd("Raylib still…", () => _ = _host.OnRenderStillAsync("raylib", "document"), "cad.studio.render.raylib"));
+        stills.Items.Add(CadStudioUi.MenuCmd("CPU path trace…", () => _ = _host.OnRenderStillAsync("cpu", "document"), "cad.studio.render.cpu"));
+        stills.Items.Add(CadStudioUi.MenuCmd("Vulkan path trace…", () => _ = _host.OnRenderStillAsync("vulkan", "document"), "cad.studio.render.vulkan"));
         render.Items.Add(stills);
+        var movies = new MenuItem { Header = "Movies" };
+        movies.Items.Add(CadStudioUi.MenuCmd("Orbit…", () => _ = _host.OnRenderMovieAsync("orbit"), "cad.studio.render.movie.orbit"));
+        movies.Items.Add(CadStudioUi.MenuCmd("Flyby…", () => _ = _host.OnRenderMovieAsync("flyby"), "cad.studio.render.movie.flyby"));
+        movies.Items.Add(CadStudioUi.MenuCmd("Walk…", () => _ = _host.OnRenderMovieAsync("walk"), "cad.studio.render.movie.walk"));
+        movies.Items.Add(CadStudioUi.MenuCmd("Captain look…", () => _ = _host.OnRenderMovieAsync("captain"), "cad.studio.render.movie.captain"));
+        render.Items.Add(movies);
         var sheets = new MenuItem { Header = "Sheets and tours" };
         sheets.Items.Add(CadStudioUi.MenuCmd("Contact sheet…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportContactSheet, "png", "PNG image"), "cad.studio.render.sheet"));
         sheets.Items.Add(CadStudioUi.MenuCmd("View tour…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportViewTour, "png", "PNG image"), "cad.studio.render.tour"));

@@ -1,0 +1,177 @@
+using System.Numerics;
+using Novolis.Avalonia.Modeling;
+using Novolis.Cad.Primitives;
+using Novolis.Cad.Query;
+using Novolis.Cad.Raylib;
+using Novolis.Cad.SceneBridge;
+using Novolis.Cad.SceneBridge.Tessellation;
+using Novolis.Math.Geometry;
+using Novolis.Modeling;
+using Novolis.Rendering.Backends.Cpu;
+using Novolis.Rendering.Backends.Vulkan;
+using Novolis.Rendering.Compile;
+using Novolis.Rendering.Runtime;
+using SkiaSharp;
+
+namespace CadStudio;
+
+/// <summary>Headless CadStudio stills and movies for Raylib, CPU, and Vulkan.</summary>
+internal static class CadStudioCapture
+{
+    public static void WriteRaylibStill(
+        CadDocument document,
+        string path,
+        IReadOnlyCollection<Guid>? solidIds = null,
+        int width = 1280,
+        int height = 720)
+    {
+        var (resources, lights, view, folder) = PrepareRaylib(document, solidIds);
+        CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, scale: width <= 1920 ? 2 : 1);
+        CopyPng(Path.Combine(folder, "still.png"), path);
+    }
+
+    public static void WriteRaylibMovie(
+        CadDocument document,
+        string path,
+        string move,
+        IReadOnlyCollection<Guid>? solidIds = null,
+        int width = 1280,
+        int height = 720,
+        int fps = 24)
+    {
+        var (resources, lights, _, folder) = PrepareRaylib(document, solidIds);
+        var cameras = CadStudioMoves.For(move, resources.Solids);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        using var renderer = new CadGpuRenderer(resources, lights, folder, width, height, scale: 1);
+        CadVideo.Encode(renderer, path, fps, cameras.Length, i => cameras[i]);
+    }
+
+    public static void WritePathTraceStill(
+        CadDocument document,
+        string path,
+        bool vulkan,
+        IReadOnlyCollection<Guid>? solidIds = null,
+        int width = 960,
+        int height = 540,
+        int samples = 48)
+    {
+        var sceneDoc = CadSceneBridge.ToSceneDocument(document, new CadSceneBridgeOptions
+        {
+            EnsureStudioLights = true,
+            SolidIds = solidIds,
+        });
+        var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
+        AddStudioSet(sceneDoc, solids);
+        var compiled = SceneCompiler.Compile(SceneDocumentRenderingBridge.ToScene(sceneDoc));
+        var camera = LitCamera(solids, width / (float)height);
+        IRayTracingBackend backend = vulkan
+            ? new VulkanRayTracingBackend(deterministic: true)
+            : new CpuRayTracingBackend(deterministic: true);
+        backend.ResizeAsync(width, height).GetAwaiter().GetResult();
+        backend.UploadSceneAsync(compiled).GetAwaiter().GetResult();
+        for (var sample = 0; sample < samples; sample++)
+            backend.RenderAsync(camera, sample).GetAwaiter().GetResult();
+        if (!backend.Output.TryGetCpuPixels(out var pixels, out var w, out var h))
+            throw new InvalidOperationException("Path tracer produced no pixels.");
+        WritePng(path, pixels, w, h);
+        if (backend is IDisposable disposable)
+            disposable.Dispose();
+    }
+
+    static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder) PrepareRaylib(
+        CadDocument document,
+        IReadOnlyCollection<Guid>? solidIds)
+    {
+        var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
+        if (solids.Count == 0)
+            throw new InvalidOperationException("Document has no drawable mesh.");
+        var resources = CadCyclesResources.Translate(document, solids);
+        var lights = resources.Lights.Where(light => light.Watts > 0).ToArray();
+        if (lights.Length == 0)
+            lights = CadStillRig.DefaultLights(resources.Solids);
+        var view = LitView(resources.Solids);
+        var folder = Path.Combine(Path.GetTempPath(), "cadstudio-raylib-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return (resources, lights, view, folder);
+    }
+
+    static CameraSnapshot LitCamera(IReadOnlyList<CadTourSolid> solids, float aspect)
+    {
+        var view = LitView(solids);
+        return CameraSnapshot.LookAt(view.Eye, view.Target, Vector3.UnitY, 42f, aspect);
+    }
+
+    static void AddStudioSet(SceneDocument scene, IReadOnlyList<CadTourSolid> solids)
+    {
+        var (min, _, center, size) = CadStillRig.Bounds(solids);
+        var root = scene.Roots().OfType<GroupNode>().First();
+        var floorMat = AddSetMaterial(scene, root.Id, "Studio floor", [0.62f, 0.62f, 0.64f], 0.55f);
+        var wallMat = AddSetMaterial(scene, root.Id, "Studio wall", [0.78f, 0.72f, 0.42f], 0.7f);
+        AddSetBox(scene, root.Id, "Studio floor", new Vector3(center.X, min.Y - size * 0.03f, center.Z), new Vector3(size * 1.8f, size * 0.03f, size * 1.8f), floorMat);
+        AddSetBox(scene, root.Id, "Studio wall", new Vector3(center.X, min.Y + size * 0.7f, center.Z - size * 1.35f), new Vector3(size * 1.8f, size * 0.7f, size * 0.03f), wallMat);
+    }
+
+    static Guid AddSetMaterial(SceneDocument scene, Guid rootId, string name, float[] color, float roughness)
+    {
+        var material = new MaterialNode
+        {
+            Name = name,
+            ParentId = rootId,
+            Color = color,
+            Roughness = roughness,
+        };
+        scene.Nodes.Add(material);
+        return material.Id;
+    }
+
+    static void AddSetBox(SceneDocument scene, Guid rootId, string name, Vector3 center, Vector3 half, Guid materialId)
+    {
+        var mesh = CadSolidTessellator.Box(half);
+        mesh.Transform(Matrix4x4.CreateTranslation(center));
+        var node = new MeshNode
+        {
+            Name = name,
+            ParentId = rootId,
+            MaterialId = materialId,
+        };
+        MeshEditBake.WriteBaked(node, mesh);
+        scene.Nodes.Add(node);
+    }
+
+    static CadRenderView LitView(IReadOnlyList<CadTourSolid> solids)
+    {
+        var (_, _, center, size) = CadStillRig.Bounds(solids);
+        var eye = center + new Vector3(size * 0.18f, size * 0.42f, size * 1.55f);
+        var fill = size < 1f ? 1.0 : System.Math.Max(1.0, size * 1.5);
+        return new CadRenderView("still", eye, center, 35, fill);
+    }
+
+    static void CopyPng(string source, string dest)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(dest));
+        if (!string.IsNullOrWhiteSpace(dir))
+            Directory.CreateDirectory(dir);
+        File.Copy(source, dest, overwrite: true);
+    }
+
+    static void WritePng(string path, ReadOnlySpan<Rgba32> pixels, int width, int height)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrWhiteSpace(dir))
+            Directory.CreateDirectory(dir);
+        using var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var pixel = pixels[y * width + x];
+                bitmap.SetPixel(x, y, new SKColor(pixel.R, pixel.G, pixel.B, pixel.A == 0 ? (byte)255 : pixel.A));
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
+        using var stream = File.Create(path);
+        data.SaveTo(stream);
+    }
+}
