@@ -225,8 +225,7 @@ internal sealed class CadStudioCommands
         _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
         _w.RefreshTitle();
         _w._feedback.SetStatus(_w.DraftStatusLine());
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
         if (_w._migration.Failures.Count > 0)
             _w._feedback.FlashError($"Legacy data migration incomplete; originals were not changed. See {_w._migration.ManifestPath}");
         else if (_w._migration.FilesCopied > 0)
@@ -344,7 +343,8 @@ internal sealed class CadStudioCommands
 
     public void ToggleFeatures()
     {
-        _w._cadEditor.FeatureTimeline.IsVisible = !_w._cadEditor.FeatureTimeline.IsVisible;
+        _w._featuresVisible = !_w._featuresVisible;
+        _w._cadEditor.FeatureTimeline.IsVisible = _w._featuresVisible;
     }
 
     public void ToggleAttributes()

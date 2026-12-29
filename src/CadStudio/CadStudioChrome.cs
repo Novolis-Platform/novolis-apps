@@ -110,8 +110,7 @@ internal sealed class CadStudioChrome
             }
         }
 
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
         _w._commandBar.Submitted += (_, e) =>
         {
             if (_w._tools.IsDrawingTool && CadToolController.LooksLikeTypedInput(e.Text))
@@ -120,8 +119,7 @@ internal sealed class CadStudioChrome
                     _w._feedback.FlashError("Type a length, x,z, or width x depth.");
                 else
                     _w._feedback.SetStatus(_w.DraftStatusLine());
-                _w._commandBar.PromptLabel = _w._tools.PromptHint;
-                _w._commandBar.Placeholder = _w._tools.PromptHint;
+                _w.SyncCommandHint();
                 _w.InvalidateDraftViews();
                 return;
             }
@@ -143,14 +141,12 @@ internal sealed class CadStudioChrome
                 _w._cadEditor.DraftViewport.InvalidateVisual();
             }
 
-            _w._commandBar.PromptLabel = _w._tools.PromptHint;
-            _w._commandBar.Placeholder = _w._tools.PromptHint;
+            _w.SyncCommandHint();
         };
         _w._commandBar.Cancelled += (_, _) =>
         {
             _w._tools.Cancel();
-            _w._commandBar.PromptLabel = _w._tools.PromptHint;
-            _w._commandBar.Placeholder = _w._tools.PromptHint;
+            _w.SyncCommandHint();
         };
 
         var topStack = new StackPanel { Spacing = 0 };
@@ -320,13 +316,12 @@ internal sealed class CadStudioChrome
         var objects = BuildManagerPane("Objects", objectsBody);
         _w._objectsHost = objects;
         AgentProperties.SetId(editor.FeatureTimeline, "cad.studio.features");
-        var attributesBody = new DockPanel();
+        var attributesBody = new Grid();
         _w._attributesBody = attributesBody;
         _w._modelManagers = BuildModelManagers(_w._sceneEditor);
         _w._modelManagers.IsVisible = false;
-        DockPanel.SetDock(_w._modelManagers, Dock.Bottom);
-        attributesBody.Children.Add(_w._modelManagers);
         attributesBody.Children.Add(editor.PropertyPanel);
+        attributesBody.Children.Add(_w._modelManagers);
         var attributes = BuildManagerPane("Attributes", attributesBody);
         _w._attributesHost = attributes;
         _w._simulationPage = new SimulationPage();
@@ -359,9 +354,14 @@ internal sealed class CadStudioChrome
         MainWindow.Detach(surface.MeshAttributes);
         MainWindow.Detach(surface.ModifierStack);
         MainWindow.Detach(surface.Properties);
-        return new ScrollViewer
+        surface.MeshAttributes.Width = double.NaN;
+        surface.ModifierStack.Width = double.NaN;
+        surface.Properties.Width = double.NaN;
+        surface.MeshAttributes.HorizontalAlignment = HorizontalAlignment.Stretch;
+        surface.ModifierStack.HorizontalAlignment = HorizontalAlignment.Stretch;
+        surface.Properties.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var managers = new ScrollViewer
         {
-            MaxHeight = 220,
             Content = new StackPanel
             {
                 Children =
@@ -372,6 +372,8 @@ internal sealed class CadStudioChrome
                 },
             },
         };
+        AgentProperties.SetId(managers, "cad.studio.modelManagers");
+        return managers;
     }
 
     public StagePage CreateStagePage(SceneEditorSurface surface)
@@ -399,8 +401,7 @@ internal sealed class CadStudioChrome
 
         _w._modelManagers = BuildModelManagers(_w._sceneEditor);
         _w._modelManagers.IsVisible = _w._workspace == StudioWorkspace.Model;
-        DockPanel.SetDock(_w._modelManagers, Dock.Bottom);
-        _w._attributesBody.Children.Insert(0, _w._modelManagers);
+        _w._attributesBody.Children.Add(_w._modelManagers);
 
         _w._stagePage = CreateStagePage(_w._sceneEditor);
         _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
@@ -724,8 +725,7 @@ internal sealed class CadStudioChrome
         _w._tools.ContinuousLine = _w._continuousCheck.IsChecked == true;
         _w._settings.Settings.ContinuousLine = _w._tools.ContinuousLine;
         _w._settings.Save();
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
     }
 
     public void AddLevelControls(Panel row)
@@ -788,6 +788,7 @@ internal sealed class CadStudioChrome
         if (_w._syncingDraftUi)
             return;
         _w._settings.Settings.IsolateLevel = _w._isolateCheck.IsChecked == true;
+        _w._cadEditor.DraftViewport.Fit();
         _w.InvalidateDraftViews();
         _w.RefreshTitle();
     }

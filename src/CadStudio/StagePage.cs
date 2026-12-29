@@ -18,9 +18,9 @@ internal sealed class StagePage : UserControl
 {
     private readonly SceneSessionService _scene;
     private readonly SceneEditorSurface _surface;
-    private readonly ListBox _cameras = new() { MinHeight = 72 };
-    private readonly ListBox _lights = new() { MinHeight = 72 };
-    private readonly ListBox _path = new() { MinHeight = 72 };
+    private readonly ListBox _cameras = new() { MinHeight = 56 };
+    private readonly ListBox _lights = new() { MinHeight = 56 };
+    private readonly ListBox _path = new() { MinHeight = 48 };
     private readonly List<WalkKey> _keys = [];
     private readonly DispatcherTimer _play = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private float _playT;
@@ -51,6 +51,10 @@ internal sealed class StagePage : UserControl
                 Margin = new Thickness(6),
                 Children =
                 {
+                    Title("Lighting"),
+                    _lights,
+                    studioLights,
+                    addLight,
                     Title("Cameras"),
                     _cameras,
                     addCamera,
@@ -59,10 +63,6 @@ internal sealed class StagePage : UserControl
                     _path,
                     addKey,
                     play,
-                    Title("Lighting"),
-                    _lights,
-                    studioLights,
-                    addLight,
                     Title("Render"),
                     render,
                 },

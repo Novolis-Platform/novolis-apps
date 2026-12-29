@@ -116,7 +116,7 @@ internal sealed class MainWindow : Window
     internal Control _toolPaletteHost = null!;
     internal Control _objectsHost = null!;
     internal Control _attributesHost = null!;
-    internal DockPanel _attributesBody = null!;
+    internal Grid _attributesBody = null!;
     internal Control _simulationHost = null!;
     internal Grid _managersHost = null!;
     internal Grid _cadLayout = null!;
@@ -129,6 +129,7 @@ internal sealed class MainWindow : Window
     internal System.Numerics.Vector3 _viewTarget;
     internal bool _objectsVisible = true;
     internal bool _attributesVisible = true;
+    internal bool _featuresVisible;
     internal bool _forceClose;
     internal StudioWorkspace _workspace = StudioWorkspace.Draft2D;
     internal bool _scenePresenting;
@@ -208,14 +209,16 @@ internal sealed class MainWindow : Window
             }
 
             if (IsSceneWorkspace(_workspace))
+            {
                 _views.RefreshLiveSceneFromCad();
+                ApplyCadSelectionToScene();
+            }
         };
         _bus.Changed += RefreshTitle;
         _scene.DocumentChanged += RefreshTitle;
         _dispatcher.ToolChanged += () =>
         {
-            _commandBar.PromptLabel = _tools.PromptHint;
-            _commandBar.Placeholder = _tools.PromptHint;
+            SyncCommandHint();
             StyleActiveTool();
         };
 
@@ -711,6 +714,14 @@ internal sealed class MainWindow : Window
     internal void InvalidateDraftViews()
     {
         _commands.InvalidateDraftViews();
+    }
+
+    internal void SyncCommandHint()
+    {
+        if (_isolatePick is not null)
+            return;
+        _commandBar.PromptLabel = _tools.PromptHint;
+        _commandBar.Placeholder = "Type a command…";
     }
 
     internal void ExecTool(string tool) => _commands.ExecTool(tool);

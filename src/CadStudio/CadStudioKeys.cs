@@ -78,8 +78,7 @@ internal sealed class CadStudioKeys
 
     void RefreshTypedPrompt()
     {
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
         _w._feedback.SetStatus(_w.DraftStatusLine());
     }
 
@@ -131,8 +130,7 @@ internal sealed class CadStudioKeys
         }
         else
             _w._tools.Cancel();
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
         _w._feedback.SetStatus(_w.DraftStatusLine());
         e.Handled = true;
         return true;

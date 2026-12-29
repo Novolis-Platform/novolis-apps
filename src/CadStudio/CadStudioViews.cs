@@ -288,8 +288,7 @@ internal sealed class CadStudioViews
             _w._feedback.SetStatus("Bridging scene…");
         else
             _w._feedback.SetStatus(_w.DraftStatusLine());
-        _w._commandBar.PromptLabel = _w._tools.PromptHint;
-        _w._commandBar.Placeholder = _w._tools.PromptHint;
+        _w.SyncCommandHint();
         CadStudioRaylibHosts.ReleaseHidden(_w._cadEditor, _w._shipEditor, cadVisible: !sceneMode, shipVisible: false);
     }
 
@@ -332,9 +331,6 @@ internal sealed class CadStudioViews
     {
         MainWindow.Detach(surface.Viewport);
         MainWindow.Detach(surface.ObjectManager);
-        MainWindow.Detach(surface.Properties);
-        MainWindow.Detach(surface.MeshAttributes);
-        MainWindow.Detach(surface.ModifierStack);
         AgentProperties.SetId(surface.Viewport, "cad.studio.viewport.scene");
         return surface.Viewport;
     }
@@ -353,14 +349,28 @@ internal sealed class CadStudioViews
         var stage = workspace == StudioWorkspace.Stage;
         var rendering = workspace == StudioWorkspace.Rendering;
         var model = workspace == StudioWorkspace.Model;
+        var takeover = stage || rendering;
         if (_w._stagePage is not null)
+        {
             _w._stagePage.IsVisible = stage;
+            Grid.SetRow(_w._stagePage, stage ? 0 : 1);
+            Grid.SetRowSpan(_w._stagePage, stage ? 2 : 1);
+        }
+
         if (_w._renderingPage is not null)
+        {
             _w._renderingPage.IsVisible = rendering;
+            Grid.SetRow(_w._renderingPage, rendering ? 0 : 1);
+            Grid.SetRowSpan(_w._renderingPage, rendering ? 2 : 1);
+        }
+
+        if (_w._objectsHost is not null)
+            _w._objectsHost.IsVisible = _w._objectsVisible && !takeover;
         if (_w._modelManagers is not null)
             _w._modelManagers.IsVisible = model;
+        _w._cadEditor.PropertyPanel.IsVisible = !model;
         if (_w._attributesHost is not null)
-            _w._attributesHost.IsVisible = !stage && !rendering && workspace != StudioWorkspace.Simulation && _w._attributesVisible;
+            _w._attributesHost.IsVisible = !takeover && workspace != StudioWorkspace.Simulation && _w._attributesVisible;
         if (stage)
             _w._stagePage?.RefreshLists();
         if (rendering)
@@ -417,7 +427,7 @@ internal sealed class CadStudioViews
         _w._simulationPage.IsVisible = simulation;
         _w._simulationHost.IsVisible = simulation;
         _w._attributesHost.IsVisible = !simulation && _w._attributesVisible;
-        _w._cadEditor.FeatureTimeline.IsVisible = !simulation;
+        _w._cadEditor.FeatureTimeline.IsVisible = !simulation && _w._featuresVisible;
         if (simulation)
             _w._managersHost.RowDefinitions = new RowDefinitions("*,2*");
         else
