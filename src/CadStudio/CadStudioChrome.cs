@@ -139,7 +139,7 @@ internal sealed class CadStudioChrome
                     ? $"OK — {e.Text}"
                     : $"OK — {result.Message}");
                 _w.SyncDraftOptionsUi();
-                _w._cadEditor.Draft3DViewport.InvalidateVisual();
+                _w._cadEditor.Draft3DViewport.Refresh();
                 _w._cadEditor.DraftViewport.InvalidateVisual();
             }
 

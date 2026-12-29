@@ -170,12 +170,26 @@ internal sealed class CadStudioViews
         CompleteSceneWorkspace(workspace);
     }
 
+    public void RefreshLiveSceneFromCad()
+    {
+        var stamp = CadDocumentStamp.Compute(_w._doc.Document);
+        if (!CadStudioSceneRefresh.NeedsRebuild(stamp, _w._sceneBridgeStamp, _w._scene.Document.Nodes.Count == 0))
+        {
+            _w._bridgeDirty = false;
+            return;
+        }
+
+        BeginSceneBridge(_w._workspace);
+    }
+
     public void BeginSceneBridge(StudioWorkspace workspace)
     {
         var generation = ++_w._bridgeGeneration;
         var snapshot = CadDocumentFile.Clone(_w._doc.Document);
+        var stamp = CadDocumentStamp.Compute(snapshot);
         _w._bridgePending = true;
-        _w._feedback.SetStatus("Bridging scene…");
+        if (!_w._scenePresenting)
+            _w._feedback.SetStatus("Bridging scene…");
         _ = Task.Run(() => CadSceneBridge.ToSceneDocument(snapshot, new CadSceneBridgeOptions
         {
             EnsureStudioLights = true,
@@ -194,6 +208,7 @@ internal sealed class CadStudioViews
 
                 _w._scene.ReplaceDocument(task.Result);
                 _w._bridgeDirty = false;
+                _w._sceneBridgeStamp = stamp;
                 if (MainWindow.IsSceneWorkspace(_w._workspace))
                     CompleteSceneWorkspace(_w._workspace);
                 _w.RefreshTitle();
@@ -459,7 +474,7 @@ internal sealed class CadStudioViews
             .Select(entity => entity.Id)
             .ToList();
         _w._cadEditor.Draft3DViewport.SetFindingMarks(ids);
-        _w._cadEditor.Draft3DViewport.InvalidateVisual();
+        _w._cadEditor.Draft3DViewport.Refresh();
     }
 
 }

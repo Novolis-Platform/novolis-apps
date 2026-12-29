@@ -39,7 +39,7 @@ internal sealed class CadStudioCommands
         if (_w._cadEditor is null)
             return;
         _w._cadEditor.DraftViewport.InvalidateVisual();
-        _w._cadEditor.Draft3DViewport.InvalidateVisual();
+        _w._cadEditor.Draft3DViewport.Refresh();
     }
 
     public void ExecTool(string tool) =>
@@ -257,6 +257,7 @@ internal sealed class CadStudioCommands
     {
         _w._scene.ReplaceDocument(scene);
         _w._bridgeDirty = false;
+        _w._sceneBridgeStamp = CadDocumentStamp.Compute(_w._doc.Document);
         _w.RefreshTitle();
     }
 
@@ -271,6 +272,7 @@ internal sealed class CadStudioCommands
         });
         _w._scene.ReplaceDocument(scene);
         _w._bridgeDirty = false;
+        _w._sceneBridgeStamp = CadDocumentStamp.Compute(_w._doc.Document);
     }
 
     public void RefreshTitle()

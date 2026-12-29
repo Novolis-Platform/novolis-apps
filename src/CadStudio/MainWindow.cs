@@ -144,6 +144,7 @@ internal sealed class MainWindow : Window
     internal int _simulationStamp = int.MinValue;
     internal string? _simulationPath;
     internal int _bridgeGeneration;
+    internal int _sceneBridgeStamp = int.MinValue;
 
     public MainWindow(
         CadSessionService cad,
@@ -205,6 +206,9 @@ internal sealed class MainWindow : Window
                 SyncDraftOptionsUi();
                 _feedback.SetStatus(DraftStatusLine());
             }
+
+            if (IsSceneWorkspace(_workspace))
+                _views.RefreshLiveSceneFromCad();
         };
         _bus.Changed += RefreshTitle;
         _scene.DocumentChanged += RefreshTitle;
