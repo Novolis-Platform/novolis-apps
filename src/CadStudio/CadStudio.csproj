@@ -5,7 +5,7 @@
     <AssemblyName>CadStudio</AssemblyName>
     <ApplicationTitle>Novolis CAD Studio</ApplicationTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <Description>Novolis CAD Studio — 2D/3D CAD drafting, appearance, mesh modelling, staging, and lit PNG render. Dual Cad+Scene Agent Surfaces.</Description>
+    <Description>Novolis CAD Studio — 2D/3D CAD drafting, stock and coating assignment, isolate, drawings, and CAD stills. Scene combination lives in 4D Studio.</Description>
     <NovolisReadabilityComplexity>true</NovolisReadabilityComplexity>
   </PropertyGroup>
   <ItemGroup>

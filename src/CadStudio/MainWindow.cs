@@ -267,6 +267,12 @@ internal sealed class MainWindow : Window
 
     internal void SetStudioWorkspace(StudioWorkspace workspace)
     {
+        if (IsSceneWorkspace(workspace))
+        {
+            _feedback.SetStatus("Mesh DCC, staging, and scene render live in 4D Studio.");
+            workspace = StudioWorkspace.Draft3D;
+        }
+
         _views.SetStudioWorkspace(workspace);
     }
 

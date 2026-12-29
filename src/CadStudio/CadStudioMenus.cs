@@ -175,7 +175,7 @@ internal sealed class CadStudioMenus
         view.Items.Add(new Separator());
         view.Items.Add(CadStudioUi.MenuCmd("Objects", _host.ToggleObjects, "cad.studio.view.objects"));
         view.Items.Add(CadStudioUi.MenuCmd("Attributes", _host.ToggleAttributes, "cad.studio.view.attributes"));
-        BridgeBtn = CadStudioUi.MenuCmd("Bridge to Model", _host.OnBridge, "cad.studio.bridge");
+        BridgeBtn = CadStudioUi.MenuCmd("Publish scene…", _host.OnBridge, "cad.studio.bridge");
         view.Items.Add(BridgeBtn);
         return view;
     }
@@ -185,9 +185,6 @@ internal sealed class CadStudioMenus
         var views = new MenuItem { Header = "Views" };
         views.Items.Add(CadStudioUi.MenuCmd("Plan", () => _host.SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
         views.Items.Add(CadStudioUi.MenuCmd("Draft 3D", () => _host.SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
-        views.Items.Add(CadStudioUi.MenuCmd("Model", () => _host.SetStudioWorkspace(StudioWorkspace.Model), "cad.studio.menu.model"));
-        views.Items.Add(CadStudioUi.MenuCmd("Stage", () => _host.SetStudioWorkspace(StudioWorkspace.Stage), "cad.studio.menu.stage"));
-        views.Items.Add(CadStudioUi.MenuCmd("Rendering", () => _host.SetStudioWorkspace(StudioWorkspace.Rendering), "cad.studio.menu.rendering"));
         views.Items.Add(CadStudioUi.MenuCmd("Simulation", () => _host.SetStudioWorkspace(StudioWorkspace.Simulation), "cad.studio.menu.simulation"));
         return views;
     }

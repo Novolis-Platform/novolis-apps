@@ -5,7 +5,7 @@
     <AssemblyName>AssetStudio</AssemblyName>
     <ApplicationTitle>Asset Studio</ApplicationTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <Description>Novolis Asset Studio product host for host-neutral visual authoring.</Description>
+    <Description>Novolis Asset Studio product host for parametric materials and coatings.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,8 +21,6 @@
     <LibraryReference Include="Novolis.AssetStudio.Export" />
     <LibraryReference Include="Novolis.Visual.Definitions" />
     <LibraryReference Include="Novolis.Visual.Materials" />
-    <LibraryReference Include="Novolis.Visual.Assets" />
-    <LibraryReference Include="Novolis.Visual.Presets" />
     <LibraryReference Include="Novolis.Visual.Compile" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="FourDStudio.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../../tests/FourDStudio.Unit/FourDStudio.Unit.csproj" />
+  </Folder>
+</Solution>

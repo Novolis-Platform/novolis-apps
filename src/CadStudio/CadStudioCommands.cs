@@ -247,8 +247,8 @@ internal sealed class CadStudioCommands
             _w._feedback.FlashError(result.Message);
         else
         {
-            _w._feedback.Flash(result.Message);
-            _w.SetStudioWorkspace(StudioWorkspace.Model);
+            _w._feedback.Flash(result.Message + " Open the publication in 4D Studio to dress the scene.");
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
         }
     }
 

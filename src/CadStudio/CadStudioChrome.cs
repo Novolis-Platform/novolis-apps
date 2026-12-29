@@ -211,9 +211,9 @@ internal sealed class CadStudioChrome
         _w._modeSimulation = _w.ModeBtn("Simulation", StudioWorkspace.Simulation, "cad.studio.ws.simulation", "Simulation");
         toolbar.Children.Add(_w._modePlan);
         toolbar.Children.Add(_w._modeDraft3D);
-        toolbar.Children.Add(_w._modeModel);
-        toolbar.Children.Add(_w._modeStage);
-        toolbar.Children.Add(_w._modeRendering);
+        _w._modeModel.IsVisible = false;
+        _w._modeStage.IsVisible = false;
+        _w._modeRendering.IsVisible = false;
         toolbar.Children.Add(_w._modeSimulation);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));
