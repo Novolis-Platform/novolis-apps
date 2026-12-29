@@ -256,18 +256,42 @@ internal sealed class CadStudioViews
 
     public void ApplyCadSelectionToScene()
     {
-        var name = _w._doc.SelectedEntity?.Name;
-        if (string.IsNullOrWhiteSpace(name))
+        var selected = _w._doc.SelectedEntity;
+        if (selected is null)
             return;
-        var node = _w._scene.Document.Nodes.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+        var node = _w._scene.Document.Find(selected.Id)
+            ?? _w._scene.Document.Nodes.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, selected.Name, StringComparison.OrdinalIgnoreCase));
         if (node is null)
+            return;
+        if (_w._scene.Document.SelectionId == node.Id)
             return;
         _w._scene.Execute(new AgentCommand
         {
             ActionId = SceneSessionActionIds.Select,
             NodeId = node.Id.ToString(),
         });
+    }
+
+    public void ApplySceneSelectionToCad()
+    {
+        if (_w._scene.Document.SelectionId is not { } sceneId)
+            return;
+        var entity = _w._doc.Document.Entities.FirstOrDefault(candidate => candidate.Id == sceneId);
+        if (entity is null)
+        {
+            var node = _w._scene.Document.Find(sceneId);
+            if (node is null || string.IsNullOrWhiteSpace(node.Name))
+                return;
+            entity = _w._doc.Document.Entities.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, node.Name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (entity is null)
+            return;
+        if (_w._doc.SelectedIds.Count == 1 && _w._doc.IsSelected(entity.Id))
+            return;
+        _w._doc.SetSelection(entity.Id);
     }
 
     public void StopScenePresenting()

@@ -215,7 +215,12 @@ internal sealed class MainWindow : Window
             }
         };
         _bus.Changed += RefreshTitle;
-        _scene.DocumentChanged += RefreshTitle;
+        _scene.DocumentChanged += () =>
+        {
+            RefreshTitle();
+            if (IsSceneWorkspace(_workspace))
+                _views.ApplySceneSelectionToCad();
+        };
         _dispatcher.ToolChanged += () =>
         {
             SyncCommandHint();
