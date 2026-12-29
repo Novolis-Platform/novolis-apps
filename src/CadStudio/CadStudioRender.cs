@@ -368,11 +368,11 @@ internal sealed class CadStudioRender
         }
 
         var next = _w.BuildSceneHost(_w._sceneEditor);
-        var index = _w._host.Children.IndexOf(_w._sceneHost);
-        _w._host.Children.Remove(_w._sceneHost);
+        _w._viewportHost.Children.Remove(_w._sceneHost);
         _w._sceneHost = next;
         _w._sceneHost.IsVisible = MainWindow.IsSceneWorkspace(_w._workspace);
-        _w._host.Children.Insert(index < 0 ? 1 : index, _w._sceneHost);
+        _w._viewportHost.Children.Add(_w._sceneHost);
+        _w._chrome.RebuildSceneManagers();
     }
 
     public static void Detach(Control control)

@@ -11,7 +11,7 @@ using Novolis.Modeling;
 
 namespace CadStudio;
 
-/// <summary>Rendering view: cameras, current-view stills, and save.</summary>
+/// <summary>Rendering managers: cameras, look through, current-view capture, and save.</summary>
 internal sealed class RenderingPage : UserControl
 {
     private readonly SceneSessionService _scene;
@@ -20,9 +20,6 @@ internal sealed class RenderingPage : UserControl
     private Action<string>? _status;
     private Func<string, Task>? _preview;
     private Func<Task>? _saveAs;
-    private Func<Task>? _cycles;
-    private Func<string, Task>? _still;
-    private Func<string, Task>? _movie;
 
     public RenderingPage(SceneSessionService scene, SceneEditorSurface surface)
     {
@@ -35,63 +32,26 @@ internal sealed class RenderingPage : UserControl
         var addCamera = ActionButton("Add camera from view", "cad.studio.rendering.camera.add", AddCameraFromView);
         var render = ActionButton("Render current view", "cad.studio.rendering.render.current", RenderCurrentView);
         var save = ActionButton("Save current view…", "cad.studio.rendering.render.save", () => _ = SaveCurrent());
-        var cycles = ActionButton("Cycles stills…", "cad.studio.rendering.render.cycles", () => _ = Cycles());
-        var raylib = ActionButton("Raylib still…", "cad.studio.rendering.render.raylib", () => _ = Still("raylib"));
-        var cpu = ActionButton("CPU path trace…", "cad.studio.rendering.render.cpu", () => _ = Still("cpu"));
-        var vulkan = ActionButton("Vulkan path trace…", "cad.studio.rendering.render.vulkan", () => _ = Still("vulkan"));
-        var orbit = ActionButton("Orbit movie…", "cad.studio.rendering.movie.orbit", () => _ = Movie("orbit"));
-        var flyby = ActionButton("Flyby movie…", "cad.studio.rendering.movie.flyby", () => _ = Movie("flyby"));
-        var walk = ActionButton("Walk movie…", "cad.studio.rendering.movie.walk", () => _ = Movie("walk"));
-        var captain = ActionButton("Captain look…", "cad.studio.rendering.movie.captain", () => _ = Movie("captain"));
 
-        var left = new StackPanel
+        Content = new ScrollViewer
         {
-            Spacing = 6,
-            Margin = new Thickness(6),
-            Children =
+            Content = new StackPanel
             {
-                Title("Cameras"),
-                _cameras,
-                addCamera,
-                look,
+                Spacing = 6,
+                Margin = new Thickness(6),
+                Children =
+                {
+                    Title("Cameras"),
+                    _cameras,
+                    addCamera,
+                    look,
+                    Title("Render"),
+                    render,
+                    save,
+                },
             },
         };
-        var right = new StackPanel
-        {
-            Spacing = 6,
-            Margin = new Thickness(6),
-            Children =
-            {
-                Title("Render"),
-                render,
-                save,
-                cycles,
-                raylib,
-                cpu,
-                vulkan,
-                Title("Movies"),
-                orbit,
-                flyby,
-                walk,
-                captain,
-                surface.Properties,
-            },
-        };
-
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("220,*,300") };
-        Grid.SetColumn(left, 0);
-        Grid.SetColumn(surface.Viewport, 1);
-        Grid.SetColumn(right, 2);
-        layout.Children.Add(left);
-        layout.Children.Add(surface.Viewport);
-        layout.Children.Add(right);
-        Content = layout;
         RefreshLists();
-        AttachedToVisualTree += (_, _) =>
-        {
-            _surface.Viewport.Fit();
-            _surface.Viewport.RequestPresent();
-        };
     }
 
     public void SetStatus(Action<string> status) => _status = status;
@@ -99,12 +59,6 @@ internal sealed class RenderingPage : UserControl
     public void SetPreview(Func<string, Task> preview) => _preview = preview;
 
     public void SetSaveAs(Func<Task> saveAs) => _saveAs = saveAs;
-
-    public void SetCycles(Func<Task> cycles) => _cycles = cycles;
-
-    public void SetStill(Func<string, Task> still) => _still = still;
-
-    public void SetMovie(Func<string, Task> movie) => _movie = movie;
 
     public void EnsureDefaultCameras()
     {
@@ -115,10 +69,19 @@ internal sealed class RenderingPage : UserControl
         }
 
         var orbit = _surface.Viewport.Camera.Orbit;
-        AddNamedCamera("Render", orbit.Yaw, orbit.Pitch, orbit.Distance, orbit.Target);
-        AddNamedCamera("Front", 0f, 0f, orbit.Distance, orbit.Target);
-        AddNamedCamera("Aft", MathF.PI, 0f, orbit.Distance, orbit.Target);
-        AddNamedCamera("Iso", 0.72f, 0.55f, orbit.Distance, orbit.Target);
+        var yaw = orbit.Yaw;
+        var pitch = orbit.Pitch;
+        var distance = orbit.Distance;
+        var target = orbit.Target;
+        AddNamedCamera("Render", yaw, pitch, distance, target);
+        AddNamedCamera("Front", 0f, 0f, distance, target);
+        AddNamedCamera("Aft", MathF.PI, 0f, distance, target);
+        AddNamedCamera("Iso", 0.72f, 0.55f, distance, target);
+        orbit.Yaw = yaw;
+        orbit.Pitch = pitch;
+        orbit.Distance = distance;
+        orbit.Target = target;
+        _surface.Viewport.RequestPresent();
         RefreshLists();
         _status?.Invoke("Rendering cameras ready.");
     }
@@ -139,6 +102,12 @@ internal sealed class RenderingPage : UserControl
             return path;
         return "Rendering still failed.";
     }
+
+    public void LookThroughSelected() => LookThrough();
+
+    public void AddCameraFromCurrentView() => AddCameraFromView();
+
+    public void RenderCurrent() => RenderCurrentView();
 
     private async void RenderCurrentView()
     {
@@ -164,24 +133,6 @@ internal sealed class RenderingPage : UserControl
     {
         if (_saveAs is not null)
             await _saveAs();
-    }
-
-    private async Task Cycles()
-    {
-        if (_cycles is not null)
-            await _cycles();
-    }
-
-    private async Task Still(string engine)
-    {
-        if (_still is not null)
-            await _still(engine);
-    }
-
-    private async Task Movie(string move)
-    {
-        if (_movie is not null)
-            await _movie(move);
     }
 
     private void AddCameraFromView()

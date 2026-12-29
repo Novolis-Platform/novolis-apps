@@ -214,6 +214,7 @@ internal sealed class CadStudioCommands
             _w._scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.Fit });
         else
             _w._cadEditor.Fit();
+        _w._views.CaptureLiveCamera();
     }
 
     public void OnOpened(object? sender, EventArgs e)

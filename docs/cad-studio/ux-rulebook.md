@@ -60,7 +60,7 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | Draft 3D | Orbit shaded view | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
 | Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
 | Stage | Lit preview | Cameras, walkthrough path, lights | Lighting and cameras |
-| Rendering | Lit output | Cameras, render current view, save, Cycles | Cameras and render |
+| Rendering | Lit output of the selected camera or view | Cameras, look through, render current view, save | Cameras and render |
 | Simulation | Draft 3D with red finding marks | Cadspec and geometry findings on the right; Show all, Show selected, multi-select | Validation errors |
 
 ## 3. Object Manager
@@ -190,6 +190,6 @@ Render… stills the current selection or the whole document. Engines are Softwa
 
 The materials pass added a Materials menu, catalog presets, and PBR finish fields. Attributes now leads with size, placement, and material. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
 
-Stage is the render page: cameras, walkthrough keys, lighting, and Render current view. Material pickers show prerendered spheres. The Objects tree nests physical parents, uses readable names, and can isolate a uniquely matched space from the find box. View can slice the top off for interior views.
+Stage keeps cameras, walkthrough keys, and lighting. Rendering is the live look-through view: cameras, Render current view, and save. Cycles, Raylib, path traces, movies, sheets, and selection engines stay on the Render menu. Material pickers show prerendered spheres. The Objects tree nests physical parents, uses readable names, and can isolate a uniquely matched space from the find box. View can slice the top off for interior views.
 
 This UX pass keeps the Objects tree live after selection, compacting Attributes into size, placement, and classification rows so Layer and Space stay on screen, and quieting Draft 3D HUD and status text. Model fits the bridged scene on entry. Stage uses the lit shaded preview and keeps the CAD document name in the title.

@@ -13,7 +13,7 @@ using Novolis.Modeling;
 
 namespace CadStudio;
 
-/// <summary>Stage managers: cameras, walkthrough keys, lighting, and current-view render.</summary>
+/// <summary>Stage managers: cameras, walkthrough keys, lighting, and current-view capture.</summary>
 internal sealed class StagePage : UserControl
 {
     private readonly SceneSessionService _scene;
@@ -26,7 +26,6 @@ internal sealed class StagePage : UserControl
     private float _playT;
     private Action<string>? _status;
     private Func<string, Task>? _preview;
-    private Func<string, Task>? _movie;
 
     public StagePage(SceneSessionService scene, SceneEditorSurface surface)
     {
@@ -43,76 +42,44 @@ internal sealed class StagePage : UserControl
         var studioLights = ActionButton("Studio lights", "cad.studio.stage.lights.studio", EnsureLights);
         var addLight = ActionButton("Add light", "cad.studio.stage.lights.add", AddLight);
         var render = ActionButton("Render current view", "cad.studio.stage.render.current", RenderCurrentView);
-        var orbit = ActionButton("Orbit movie…", "cad.studio.stage.movie.orbit", () => _ = Movie("orbit"));
-        var flyby = ActionButton("Flyby movie…", "cad.studio.stage.movie.flyby", () => _ = Movie("flyby"));
-        var walk = ActionButton("Walk movie…", "cad.studio.stage.movie.walk", () => _ = Movie("walk"));
-        var captain = ActionButton("Captain look…", "cad.studio.stage.movie.captain", () => _ = Movie("captain"));
 
-        var left = new StackPanel
+        Content = new ScrollViewer
         {
-            Spacing = 6,
-            Margin = new Thickness(6),
-            Children =
+            Content = new StackPanel
             {
-                Title("Cameras"),
-                _cameras,
-                addCamera,
-                look,
-                Title("Walkthrough"),
-                _path,
-                addKey,
-                play,
+                Spacing = 6,
+                Margin = new Thickness(6),
+                Children =
+                {
+                    Title("Cameras"),
+                    _cameras,
+                    addCamera,
+                    look,
+                    Title("Walkthrough"),
+                    _path,
+                    addKey,
+                    play,
+                    Title("Lighting"),
+                    _lights,
+                    studioLights,
+                    addLight,
+                    Title("Render"),
+                    render,
+                },
             },
         };
-
-        var right = new StackPanel
-        {
-            Spacing = 6,
-            Margin = new Thickness(6),
-            Children =
-            {
-                Title("Lighting"),
-                _lights,
-                studioLights,
-                addLight,
-                Title("Render"),
-                render,
-                Title("Movies"),
-                orbit,
-                flyby,
-                walk,
-                captain,
-                surface.Properties,
-            },
-        };
-
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("220,*,300") };
-        Grid.SetColumn(left, 0);
-        Grid.SetColumn(surface.Viewport, 1);
-        Grid.SetColumn(right, 2);
-        layout.Children.Add(left);
-        layout.Children.Add(surface.Viewport);
-        layout.Children.Add(right);
-        Content = layout;
         RefreshLists();
-        AttachedToVisualTree += (_, _) =>
-        {
-            _surface.Viewport.Fit();
-            _surface.Viewport.RequestPresent();
-        };
     }
 
     public void SetStatus(Action<string> status) => _status = status;
 
     public void SetPreview(Func<string, Task> preview) => _preview = preview;
 
-    public void SetMovie(Func<string, Task> movie) => _movie = movie;
+    public void AddCameraFromCurrentView() => AddCameraFromView();
 
-    private async Task Movie(string move)
-    {
-        if (_movie is not null)
-            await _movie(move);
-    }
+    public void LookThroughSelected() => LookThrough();
+
+    public void EnsureStudioLights() => EnsureLights();
 
     public void EnsureDefaultCameras()
     {

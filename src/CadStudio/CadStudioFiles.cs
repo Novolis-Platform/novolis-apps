@@ -271,6 +271,7 @@ internal sealed class CadStudioFiles
                 {
                     _w._cadHost.IsVisible = true;
                     _w._sceneHost.IsVisible = false;
+                    _w._cadEditor.IsVisible = true;
                     _w._cad.Execute(new CadCommandDto
                     {
                         ActionId = CadSessionActionIds.SetWorkspace,
@@ -387,6 +388,7 @@ internal sealed class CadStudioFiles
 
         _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.New });
         _w._bridgeDirty = true;
+        _w._views.ResetViewMemory();
         _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
         _w._feedback.Flash("New Cad document");
     }
@@ -433,6 +435,7 @@ internal sealed class CadStudioFiles
         else
         {
             _w._bridgeDirty = true;
+            _w._views.ResetViewMemory();
             _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
             _w._feedback.Flash(result.Message);
         }

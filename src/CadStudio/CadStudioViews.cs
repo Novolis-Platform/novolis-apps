@@ -26,6 +26,7 @@ using Novolis.Avalonia.Studio;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge;
 using Novolis.Modeling;
+using Novolis.Simulation.View;
 
 namespace CadStudio;
 
@@ -47,11 +48,11 @@ internal sealed class CadStudioViews
         _w._sceneBackend = backend;
         _w._sceneEditor = new SceneEditorSurface(_w._scene, composeDefaultLayout: false, _w._sceneBackend);
         var next = _w.BuildSceneHost(_w._sceneEditor);
-        var index = _w._host.Children.IndexOf(_w._sceneHost);
-        _w._host.Children.Remove(_w._sceneHost);
+        _w._viewportHost.Children.Remove(_w._sceneHost);
         _w._sceneHost = next;
         _w._sceneHost.IsVisible = MainWindow.IsSceneWorkspace(_w._workspace);
-        _w._host.Children.Insert(index < 0 ? 1 : index, _w._sceneHost);
+        _w._viewportHost.Children.Add(_w._sceneHost);
+        _w._chrome.RebuildSceneManagers();
         if (MainWindow.IsSceneWorkspace(_w._workspace))
         {
             _w._sceneEditor.StartPresenting();
@@ -64,6 +65,7 @@ internal sealed class CadStudioViews
 
     public void SetStudioWorkspace(StudioWorkspace workspace)
     {
+        CaptureLiveCamera();
         _w._workspace = workspace;
         if (workspace == StudioWorkspace.Ship)
         {
@@ -78,6 +80,7 @@ internal sealed class CadStudioViews
             _w.EnterSceneWorkspace(workspace);
         else
             _w.EnterDraftWorkspace(workspace);
+        RestoreLiveCamera(workspace);
         _w.FinishWorkspaceSwitch(sceneMode);
         if (workspace == StudioWorkspace.Simulation)
             _w.RefreshSimulation();
@@ -88,6 +91,7 @@ internal sealed class CadStudioViews
         _w.StopScenePresenting();
         _w._cadHost.IsVisible = false;
         _w._sceneHost.IsVisible = false;
+        _w._cadEditor.IsVisible = false;
         _w._shipHost.IsVisible = true;
         _w.ShowSimulationManagers(false);
         _w._commandBar.IsVisible = false;
@@ -112,12 +116,12 @@ internal sealed class CadStudioViews
     {
         _w._cad.Editor = _w._cadEditor;
         _w._commandBar.IsVisible = true;
-        _w._cadHost.IsVisible = !sceneMode;
-        if (sceneMode && !_w.SceneHostMatches(workspace))
-            _w.ReplaceSceneHost();
+        _w._cadHost.IsVisible = true;
+        _w._cadEditor.IsVisible = !sceneMode;
         _w._sceneHost.IsVisible = sceneMode;
         _w._shipHost.IsVisible = false;
         _w.ShowSimulationManagers(workspace == StudioWorkspace.Simulation);
+        ShowSceneManagers(workspace);
         _w._modeBanner.Text = MainWindow.WorkspaceBanner(workspace);
     }
 
@@ -146,9 +150,12 @@ internal sealed class CadStudioViews
         });
         if (workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
             return;
-        _w._cadEditor.Draft3DViewport.Fit();
-        Dispatcher.UIThread.Post(() => _w._cadEditor.Draft3DViewport.Fit(), DispatcherPriority.Loaded);
-        Dispatcher.UIThread.Post(() => _w._cadEditor.Draft3DViewport.Fit(), DispatcherPriority.Render);
+        if (!_w._viewReady)
+        {
+            _w._cadEditor.Draft3DViewport.Fit();
+            Dispatcher.UIThread.Post(() => _w._cadEditor.Draft3DViewport.Fit(), DispatcherPriority.Loaded);
+        }
+
         _w.SyncDraftOptionsUi();
     }
 
@@ -204,12 +211,11 @@ internal sealed class CadStudioViews
         }
 
         _w._sceneEditor.SetShadedPreview(true);
-        if (workspace is StudioWorkspace.Stage or StudioWorkspace.Rendering)
+        if (MainWindow.IsSceneWorkspace(workspace))
             _w._scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.EnsureStudioLights });
         _w.ApplyCadSelectionToScene();
         _w._sceneFitRetries = 0;
         Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Loaded);
-        Dispatcher.UIThread.Post(FitSceneViewport, DispatcherPriority.Render);
         _w._feedback.SetStatus(_w.DraftStatusLine());
     }
 
@@ -223,12 +229,14 @@ internal sealed class CadStudioViews
         }
 
         _w._sceneFitRetries = 0;
-        _w._sceneEditor.Viewport.Fit();
+        if (!_w._viewReady)
+            _w._sceneEditor.Viewport.Fit();
         _w._sceneEditor.Viewport.RequestPresent();
         if (_w._workspace == StudioWorkspace.Stage)
             _w._stagePage?.EnsureDefaultCameras();
         if (_w._workspace == StudioWorkspace.Rendering)
             _w._renderingPage?.EnsureDefaultCameras();
+        CaptureLiveCamera();
     }
 
     public void ApplyCadSelectionToScene()
@@ -289,12 +297,12 @@ internal sealed class CadStudioViews
         _w._draftBarHost.IsVisible = draft;
         _w._commandBar.IsVisible = !ship;
         _w._portsLine.IsVisible = false;
-        foreach (var tool in _w._planTools)
-            tool.IsVisible = _w._workspace == StudioWorkspace.Draft2D;
-        foreach (var option in _w._planOptions)
-            option.IsVisible = _w._workspace == StudioWorkspace.Draft2D;
-        foreach (var tool in _w._draft3dTools)
-            tool.IsVisible = _w._workspace == StudioWorkspace.Draft3D;
+        ShowTools(_w._planTools, _w._workspace == StudioWorkspace.Draft2D);
+        ShowTools(_w._planOptions, _w._workspace == StudioWorkspace.Draft2D);
+        ShowTools(_w._draft3dTools, _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation);
+        ShowTools(_w._modelTools, _w._workspace == StudioWorkspace.Model);
+        ShowTools(_w._stageTools, _w._workspace == StudioWorkspace.Stage);
+        ShowTools(_w._renderingTools, _w._workspace == StudioWorkspace.Rendering);
         MainWindow.StyleMode(_w._modePlan, _w._workspace == StudioWorkspace.Draft2D);
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
         MainWindow.StyleMode(_w._modeModel, _w._workspace == StudioWorkspace.Model);
@@ -312,71 +320,80 @@ internal sealed class CadStudioViews
         MainWindow.Detach(surface.Properties);
         MainWindow.Detach(surface.MeshAttributes);
         MainWindow.Detach(surface.ModifierStack);
-        if (_w._workspace == StudioWorkspace.Stage)
-        {
-            _w._stagePage = new StagePage(_w._scene, surface);
-            _w._stagePage.SetStatus(text => _w._feedback.SetStatus(text));
-            _w._stagePage.SetPreview(path =>
-            {
-                _w.ShowRenderPreview(path);
-                return Task.CompletedTask;
-            });
-            _w._stagePage.SetMovie(move => _w.OnRenderMovieAsync(move));
-            return _w._stagePage;
-        }
-
-        if (_w._workspace == StudioWorkspace.Rendering)
-        {
-            _w._renderingPage = new RenderingPage(_w._scene, surface);
-            _w._renderingPage.SetStatus(text => _w._feedback.SetStatus(text));
-            _w._renderingPage.SetPreview(path =>
-            {
-                _w.ShowRenderPreview(path);
-                return Task.CompletedTask;
-            });
-            _w._renderingPage.SetSaveAs(() => _w.OnSaveCurrentViewAsync());
-            _w._renderingPage.SetCycles(() => _w.OnExportCyclesAsync());
-            _w._renderingPage.SetStill(engine => _w.OnRenderStillAsync(engine, "document"));
-            _w._renderingPage.SetMovie(move => _w.OnRenderMovieAsync(move));
-            return _w._renderingPage;
-        }
-
-        var rightRail = new ScrollViewer
-        {
-            Width = 300,
-            Content = new StackPanel
-            {
-                Children =
-                {
-                    surface.MeshAttributes,
-                    surface.ModifierStack,
-                    surface.Properties,
-                },
-            },
-        };
-
-        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*,300") };
-        Grid.SetColumn(surface.ObjectManager, 0);
-        Grid.SetColumn(surface.Viewport, 1);
-        Grid.SetColumn(rightRail, 2);
-        center.Children.Add(surface.ObjectManager);
-        center.Children.Add(surface.Viewport);
-        center.Children.Add(rightRail);
-
-        return new DockPanel
-        {
-            Background = GraphicalProfile.BackgroundBrush,
-            Children = { center },
-        };
+        AgentProperties.SetId(surface.Viewport, "cad.studio.viewport.scene");
+        return surface.Viewport;
     }
 
     public bool SceneHostMatches(StudioWorkspace workspace) =>
-        workspace switch
+        MainWindow.IsSceneWorkspace(workspace) || _w._sceneHost is SceneViewportControl;
+
+    private static void ShowTools(List<Control> tools, bool visible)
+    {
+        foreach (var tool in tools)
+            tool.IsVisible = visible;
+    }
+
+    public void ShowSceneManagers(StudioWorkspace workspace)
+    {
+        var stage = workspace == StudioWorkspace.Stage;
+        var rendering = workspace == StudioWorkspace.Rendering;
+        var model = workspace == StudioWorkspace.Model;
+        if (_w._stagePage is not null)
+            _w._stagePage.IsVisible = stage;
+        if (_w._renderingPage is not null)
+            _w._renderingPage.IsVisible = rendering;
+        if (_w._modelManagers is not null)
+            _w._modelManagers.IsVisible = model;
+        if (_w._attributesHost is not null)
+            _w._attributesHost.IsVisible = !stage && !rendering && workspace != StudioWorkspace.Simulation && _w._attributesVisible;
+        if (stage)
+            _w._stagePage?.RefreshLists();
+        if (rendering)
+            _w._renderingPage?.RefreshLists();
+    }
+
+    public void ResetViewMemory()
+    {
+        _w._viewReady = false;
+    }
+
+    public void CaptureLiveCamera()
+    {
+        if (_w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation)
+            Remember(_w._cadEditor.Draft3DViewport.Orbit);
+        else if (MainWindow.IsSceneWorkspace(_w._workspace))
+            Remember(_w._sceneEditor.Viewport.Camera.Orbit);
+    }
+
+    public void RestoreLiveCamera(StudioWorkspace workspace)
+    {
+        if (!_w._viewReady)
+            return;
+        if (workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation)
+            Apply(_w._cadEditor.Draft3DViewport.Orbit);
+        else if (MainWindow.IsSceneWorkspace(workspace))
         {
-            StudioWorkspace.Stage => _w._sceneHost is StagePage,
-            StudioWorkspace.Rendering => _w._sceneHost is RenderingPage,
-            _ => _w._sceneHost is not StagePage and not RenderingPage,
-        };
+            Apply(_w._sceneEditor.Viewport.Camera.Orbit);
+            _w._sceneEditor.Viewport.RequestPresent();
+        }
+    }
+
+    private void Remember(OrbitCameraRig orbit)
+    {
+        _w._viewYaw = orbit.Yaw;
+        _w._viewPitch = orbit.Pitch;
+        _w._viewDistance = orbit.Distance;
+        _w._viewTarget = orbit.Target;
+        _w._viewReady = true;
+    }
+
+    private void Apply(OrbitCameraRig orbit)
+    {
+        orbit.Yaw = _w._viewYaw;
+        orbit.Pitch = _w._viewPitch;
+        orbit.Distance = _w._viewDistance;
+        orbit.Target = _w._viewTarget;
+    }
 
     public void ShowSimulationManagers(bool simulation)
     {

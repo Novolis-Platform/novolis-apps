@@ -73,6 +73,7 @@ internal sealed class CadStudioChrome
         AgentProperties.SetId(_w._cadEditor.SceneTree, "cad.studio.sceneTree");
         AgentProperties.SetId(_w._cadEditor.PropertyPanel, "cad.studio.properties");
 
+        _w._sceneEditor = new SceneEditorSurface(_w._scene, composeDefaultLayout: false, _w._sceneBackend);
         _w._cadHost = _w.BuildCadHost(_w._cadEditor);
 
         _w._shipEditor = new CadEditorSurface(
@@ -94,12 +95,8 @@ internal sealed class CadStudioChrome
         _w._shipHost = ShipDesignChrome.CreateShell(_w._shipCad, _w._shipDesign, _w._shipEditor, shipStatus);
         _w._shipHost.IsVisible = false;
 
-        _w._sceneEditor = new SceneEditorSurface(_w._scene, composeDefaultLayout: false, _w._sceneBackend);
-        _w._sceneHost = _w.BuildSceneHost(_w._sceneEditor);
-
         _w._host = new Panel();
         _w._host.Children.Add(_w._cadHost);
-        _w._host.Children.Add(_w._sceneHost);
         _w._host.Children.Add(_w._shipHost);
 
         _w._commandBar = new StudioCommandBar();
@@ -295,9 +292,12 @@ internal sealed class CadStudioChrome
         var tools = BuildToolsColumn();
         var managers = _w.BuildManagersColumn(editor);
         HideMeshModeStrips(editor);
-        var center = new Grid();
-        center.Children.Add(editor);
-        return _w.ComposeCadLayout(tools, center, managers);
+        _w._sceneHost = _w.BuildSceneHost(_w._sceneEditor);
+        _w._sceneHost.IsVisible = false;
+        _w._viewportHost = new Panel();
+        _w._viewportHost.Children.Add(editor);
+        _w._viewportHost.Children.Add(_w._sceneHost);
+        return _w.ComposeCadLayout(tools, _w._viewportHost, managers);
     }
 
     public DockPanel BuildToolsColumn()
@@ -320,7 +320,14 @@ internal sealed class CadStudioChrome
         var objects = BuildManagerPane("Objects", objectsBody);
         _w._objectsHost = objects;
         AgentProperties.SetId(editor.FeatureTimeline, "cad.studio.features");
-        var attributes = BuildManagerPane("Attributes", editor.PropertyPanel);
+        var attributesBody = new DockPanel();
+        _w._attributesBody = attributesBody;
+        _w._modelManagers = BuildModelManagers(_w._sceneEditor);
+        _w._modelManagers.IsVisible = false;
+        DockPanel.SetDock(_w._modelManagers, Dock.Bottom);
+        attributesBody.Children.Add(_w._modelManagers);
+        attributesBody.Children.Add(editor.PropertyPanel);
+        var attributes = BuildManagerPane("Attributes", attributesBody);
         _w._attributesHost = attributes;
         _w._simulationPage = new SimulationPage();
         _w._simulationPage.SetMarksChanged(_w.ApplyFindingMarks);
@@ -328,15 +335,94 @@ internal sealed class CadStudioChrome
         AgentProperties.SetId(_w._simulationPage, "cad.studio.simulation");
         _w._simulationHost = BuildManagerPane("Simulation", _w._simulationPage);
         _w._simulationHost.IsVisible = false;
+        _w._stagePage = CreateStagePage(_w._sceneEditor);
+        _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
+        _w._stagePage.IsVisible = false;
+        _w._renderingPage.IsVisible = false;
         var managers = new Grid { RowDefinitions = new RowDefinitions("*,*"), Width = 312 };
         _w._managersHost = managers;
         Grid.SetRow(objects, 0);
         Grid.SetRow(attributes, 1);
         Grid.SetRow(_w._simulationHost, 1);
+        Grid.SetRow(_w._stagePage, 1);
+        Grid.SetRow(_w._renderingPage, 1);
         managers.Children.Add(objects);
         managers.Children.Add(attributes);
         managers.Children.Add(_w._simulationHost);
+        managers.Children.Add(_w._stagePage);
+        managers.Children.Add(_w._renderingPage);
         return managers;
+    }
+
+    public Control BuildModelManagers(SceneEditorSurface surface)
+    {
+        MainWindow.Detach(surface.MeshAttributes);
+        MainWindow.Detach(surface.ModifierStack);
+        MainWindow.Detach(surface.Properties);
+        return new ScrollViewer
+        {
+            MaxHeight = 220,
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    surface.MeshAttributes,
+                    surface.ModifierStack,
+                    surface.Properties,
+                },
+            },
+        };
+    }
+
+    public StagePage CreateStagePage(SceneEditorSurface surface)
+    {
+        var page = new StagePage(_w._scene, surface);
+        page.SetStatus(text => _w._feedback.SetStatus(text));
+        page.SetPreview(path =>
+        {
+            _w.ShowRenderPreview(path);
+            return Task.CompletedTask;
+        });
+        return page;
+    }
+
+    public void RebuildSceneManagers()
+    {
+        if (_w._managersHost is null)
+            return;
+        if (_w._stagePage is not null)
+            _w._managersHost.Children.Remove(_w._stagePage);
+        if (_w._renderingPage is not null)
+            _w._managersHost.Children.Remove(_w._renderingPage);
+        if (_w._modelManagers is not null)
+            _w._attributesBody.Children.Remove(_w._modelManagers);
+
+        _w._modelManagers = BuildModelManagers(_w._sceneEditor);
+        _w._modelManagers.IsVisible = _w._workspace == StudioWorkspace.Model;
+        DockPanel.SetDock(_w._modelManagers, Dock.Bottom);
+        _w._attributesBody.Children.Insert(0, _w._modelManagers);
+
+        _w._stagePage = CreateStagePage(_w._sceneEditor);
+        _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
+        _w._stagePage.IsVisible = _w._workspace == StudioWorkspace.Stage;
+        _w._renderingPage.IsVisible = _w._workspace == StudioWorkspace.Rendering;
+        Grid.SetRow(_w._stagePage, 1);
+        Grid.SetRow(_w._renderingPage, 1);
+        _w._managersHost.Children.Add(_w._stagePage);
+        _w._managersHost.Children.Add(_w._renderingPage);
+    }
+
+    public RenderingPage CreateRenderingPage(SceneEditorSurface surface)
+    {
+        var page = new RenderingPage(_w._scene, surface);
+        page.SetStatus(text => _w._feedback.SetStatus(text));
+        page.SetPreview(path =>
+        {
+            _w.ShowRenderPreview(path);
+            return Task.CompletedTask;
+        });
+        page.SetSaveAs(() => _w.OnSaveCurrentViewAsync());
+        return page;
     }
 
     public static DockPanel BuildManagerPane(string title, Control body)
@@ -413,6 +499,45 @@ internal sealed class CadStudioChrome
         row.Children.Add(BuildDisplayTools());
         row.Children.Add(GroupRule());
         row.Children.Add(BuildViewTools());
+        row.Children.Add(GroupRule());
+        row.Children.Add(BuildModelTools());
+        row.Children.Add(BuildStageTools());
+        row.Children.Add(BuildRenderingTools());
+    }
+
+    public WrapPanel BuildModelTools()
+    {
+        var tools = ToolGroup();
+        AddHiddenTool(tools, _w._modelTools, "model", () => _w.ExecCad(CadSessionActionIds.MeshFromSolid), "cad.studio.tool.mesh", "Mesh from solid");
+        AddHiddenTool(tools, _w._modelTools, "commit", () => _w.ExecCad(CadSessionActionIds.Weld), "cad.studio.tool.weld", "Weld");
+        AddHiddenTool(tools, _w._modelTools, "fit", () => _w.ExecCad(CadSessionActionIds.Optimize), "cad.studio.tool.optimize", "Optimize");
+        return tools;
+    }
+
+    public WrapPanel BuildStageTools()
+    {
+        var tools = ToolGroup();
+        AddHiddenTool(tools, _w._stageTools, "stage", () => _w._stagePage?.AddCameraFromCurrentView(), "cad.studio.toolbar.stage.camera", "Add camera from view");
+        AddHiddenTool(tools, _w._stageTools, "iso", () => _w._stagePage?.LookThroughSelected(), "cad.studio.toolbar.stage.look", "Look through");
+        AddHiddenTool(tools, _w._stageTools, "shade", () => _w._stagePage?.EnsureStudioLights(), "cad.studio.toolbar.stage.lights", "Studio lights");
+        return tools;
+    }
+
+    public WrapPanel BuildRenderingTools()
+    {
+        var tools = ToolGroup();
+        AddHiddenTool(tools, _w._renderingTools, "stage", () => _w._renderingPage?.AddCameraFromCurrentView(), "cad.studio.toolbar.rendering.camera", "Add camera from view");
+        AddHiddenTool(tools, _w._renderingTools, "iso", () => _w._renderingPage?.LookThroughSelected(), "cad.studio.toolbar.rendering.look", "Look through");
+        AddHiddenTool(tools, _w._renderingTools, "shade", () => _w._renderingPage?.RenderCurrent(), "cad.studio.toolbar.rendering.render", "Render current view");
+        return tools;
+    }
+
+    private static void AddHiddenTool(Panel row, List<Control> bucket, string icon, Action action, string agentId, string tip)
+    {
+        var tool = IconBtn(icon, action, agentId, tip);
+        tool.IsVisible = false;
+        bucket.Add(tool);
+        row.Children.Add(tool);
     }
 
     public WrapPanel BuildDrawTools()
@@ -911,6 +1036,24 @@ internal sealed class CadStudioChrome
     public void AddDraft3dTool(Panel row, Control tool)
     {
         _w._draft3dTools.Add(tool);
+        row.Children.Add(tool);
+    }
+
+    public void AddModelTool(Panel row, Control tool)
+    {
+        _w._modelTools.Add(tool);
+        row.Children.Add(tool);
+    }
+
+    public void AddStageTool(Panel row, Control tool)
+    {
+        _w._stageTools.Add(tool);
+        row.Children.Add(tool);
+    }
+
+    public void AddRenderingTool(Panel row, Control tool)
+    {
+        _w._renderingTools.Add(tool);
         row.Children.Add(tool);
     }
 
