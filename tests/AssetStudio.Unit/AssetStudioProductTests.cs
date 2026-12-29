@@ -12,16 +12,10 @@ public sealed class AssetStudioProductTests
         await Assert.That(AssetStudioProductInfo.GraphicalProfile)
             .IsEqualTo("Novolis.GraphicalProfile");
         await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Image/Sprite");
+            .Contains("Material");
         await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Frame");
+            .Contains("Coating");
         await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Lightsaber Blade");
-        await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Neon Sign");
-        await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Glass");
-        await Assert.That(AssetStudioProductInfo.SupportedAuthoringModes)
-            .Contains("Orbital Reusable Rocket");
+            .DoesNotContain("Scene/Assembly");
     }
 }

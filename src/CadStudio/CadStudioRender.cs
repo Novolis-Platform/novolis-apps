@@ -427,47 +427,8 @@ internal sealed class CadStudioRender
             "renders");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-        if (_w._workspace == StudioWorkspace.Rendering && _w._renderingPage is not null)
-        {
-            var written = await _w._renderingPage.RenderCurrentViewTo(path);
-            if (File.Exists(path))
-            {
-                ShowRenderPreview(path);
-                _w._feedback.SetStatus($"Rendered {path}");
-            }
-            else
-                _w._feedback.FlashError(written);
-            return;
-        }
-
-        if (_w._workspace == StudioWorkspace.Stage && _w._stagePage is not null)
-        {
-            var written = await _w._stagePage.RenderCurrentViewTo(path);
-            if (File.Exists(path))
-            {
-                ShowRenderPreview(path);
-                _w._feedback.SetStatus($"Rendered {path}");
-            }
-            else
-                _w._feedback.FlashError(written);
-            return;
-        }
-
-        if (_w._workspace != StudioWorkspace.Rendering)
-            _w.SetStudioWorkspace(StudioWorkspace.Rendering);
-
-        if (_w._renderingPage is not null)
-        {
-            var written = await _w._renderingPage.RenderCurrentViewTo(path);
-            if (File.Exists(path))
-            {
-                ShowRenderPreview(path);
-                _w._feedback.SetStatus($"Rendered {path}");
-            }
-            else
-                _w._feedback.FlashError(written);
-            return;
-        }
+        if (_w._workspace != StudioWorkspace.Draft3D)
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
 
         var result = _w._cad.Execute(new CadCommandDto
         {
@@ -549,52 +510,17 @@ internal sealed class CadStudioRender
             "renders");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-        if (_w._workspace == StudioWorkspace.Rendering && _w._renderingPage is not null)
+        if (_w._workspace != StudioWorkspace.Draft3D)
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+        var result = _w._cad.Execute(new CadCommandDto
         {
-            var written = await _w._renderingPage.RenderCurrentViewTo(path);
-            if (!File.Exists(path))
-            {
-                _w._feedback.FlashError(written);
-                return;
-            }
-        }
-        else if (_w._workspace == StudioWorkspace.Stage && _w._stagePage is not null)
+            ActionId = CadSessionActionIds.RenderCurrentView,
+            Path = path,
+        });
+        if (!result.Ok)
         {
-            var written = await _w._stagePage.RenderCurrentViewTo(path);
-            if (!File.Exists(path))
-            {
-                _w._feedback.FlashError(written);
-                return;
-            }
-        }
-        else
-        {
-            if (_w._workspace != StudioWorkspace.Rendering)
-                _w.SetStudioWorkspace(StudioWorkspace.Rendering);
-            if (_w._renderingPage is not null)
-            {
-                var written = await _w._renderingPage.RenderCurrentViewTo(path);
-                if (!File.Exists(path))
-                {
-                    _w._feedback.FlashError(written);
-                    return;
-                }
-            }
-            else
-            {
-                if (_w._workspace != StudioWorkspace.Draft3D)
-                    _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
-                var result = _w._cad.Execute(new CadCommandDto
-                {
-                    ActionId = CadSessionActionIds.RenderCurrentView,
-                    Path = path,
-                });
-                if (!result.Ok)
-                {
-                    _w._feedback.FlashError(result.Message);
-                    return;
-                }
-            }
+            _w._feedback.FlashError(result.Message);
+            return;
         }
 
         var saved = await SaveRenderCopyAsync(path);

@@ -5,7 +5,7 @@
     <AssemblyName>AssetStudio</AssemblyName>
     <ApplicationTitle>Asset Studio</ApplicationTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <Description>Novolis Asset Studio product host for host-neutral visual authoring.</Description>
+    <Description>Novolis Asset Studio product host for parametric materials and coatings.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +14,11 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <LibraryReference Include="Novolis.Avalonia.AssetStudio" />
     <LibraryReference Include="Novolis.Avalonia.GraphicalProfile" />
+    <LibraryReference Include="Novolis.Avalonia.Raylib" />
+    <LibraryReference Include="Novolis.Raylib.Scene" />
+    <LibraryReference Include="Novolis.Raylib.Runtime" />
+    <LibraryReference Include="Novolis.Raylib.Bindings" />
+    <LibraryReference Include="Novolis.Raylib.Abstractions" />
     <PackageReference Include="Novolis.Avalonia.Packaging.Inno" PrivateAssets="all" />
     <LibraryReference Include="Novolis.Avalonia.Agent" />
     <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
@@ -21,8 +26,6 @@
     <LibraryReference Include="Novolis.AssetStudio.Export" />
     <LibraryReference Include="Novolis.Visual.Definitions" />
     <LibraryReference Include="Novolis.Visual.Materials" />
-    <LibraryReference Include="Novolis.Visual.Assets" />
-    <LibraryReference Include="Novolis.Visual.Presets" />
     <LibraryReference Include="Novolis.Visual.Compile" />
   </ItemGroup>
 </Project>

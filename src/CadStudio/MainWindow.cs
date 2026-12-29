@@ -64,7 +64,6 @@ internal sealed class MainWindow : Window
     internal CadStudioIsolate _isolate = null!;
     internal CadStudioDialogs _dialogs = null!;
     internal CadStudioShip _ship = null!;
-    internal CadStudioMaterials _materials = null!;
     internal CadStudioCommands _commands = null!;
 
     internal CadDocumentSession Document => _doc;
@@ -186,7 +185,6 @@ internal sealed class MainWindow : Window
         _isolate = new CadStudioIsolate(this);
         _dialogs = new CadStudioDialogs(this);
         _ship = new CadStudioShip(this);
-        _materials = new CadStudioMaterials(this);
         _commands = new CadStudioCommands(this);
         Content = BuildLayout();
         _cad.Editor = _cadEditor;
@@ -267,6 +265,12 @@ internal sealed class MainWindow : Window
 
     internal void SetStudioWorkspace(StudioWorkspace workspace)
     {
+        if (IsSceneWorkspace(workspace))
+        {
+            _feedback.SetStatus("Mesh DCC, staging, and scene render live in 4D Studio.");
+            workspace = StudioWorkspace.Draft3D;
+        }
+
         _views.SetStudioWorkspace(workspace);
     }
 
@@ -474,26 +478,6 @@ internal sealed class MainWindow : Window
     internal async Task OnSaveShipAsAsync()
     {
         await _ship.OnSaveShipAsAsync();
-    }
-
-    internal void AssignMaterial(string name)
-    {
-        _materials.AssignMaterial(name);
-    }
-
-    internal void PaintSelection(string coating)
-    {
-        _materials.Paint(coating);
-    }
-
-    internal void ReportLooks()
-    {
-        _materials.ReportLooks();
-    }
-
-    internal async Task OnMaterialLibraryAsync()
-    {
-        await _materials.OnMaterialLibraryAsync();
     }
 
     internal Control BuildLayout()

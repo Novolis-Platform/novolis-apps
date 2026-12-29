@@ -338,14 +338,8 @@ internal sealed class CadStudioViews
         ShowTools(_w._planTools, _w._workspace == StudioWorkspace.Draft2D);
         ShowTools(_w._planOptions, _w._workspace == StudioWorkspace.Draft2D);
         ShowTools(_w._draft3dTools, _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation);
-        ShowTools(_w._modelTools, _w._workspace == StudioWorkspace.Model);
-        ShowTools(_w._stageTools, _w._workspace == StudioWorkspace.Stage);
-        ShowTools(_w._renderingTools, _w._workspace == StudioWorkspace.Rendering);
         MainWindow.StyleMode(_w._modePlan, _w._workspace == StudioWorkspace.Draft2D);
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
-        MainWindow.StyleMode(_w._modeModel, _w._workspace == StudioWorkspace.Model);
-        MainWindow.StyleMode(_w._modeStage, _w._workspace == StudioWorkspace.Stage);
-        MainWindow.StyleMode(_w._modeRendering, _w._workspace == StudioWorkspace.Rendering);
         MainWindow.StyleMode(_w._modeSimulation, _w._workspace == StudioWorkspace.Simulation);
         _w.StyleActiveTool();
         _w.SyncWorkingSetUi();

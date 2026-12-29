@@ -29,7 +29,7 @@ Default CAD layout, left to right, matching Cinema 4D:
 
 ```text
 ┌ Menu / document commands ─────────────────────────────────────┐
-│ Views: Plan | Draft 3D | Model | Stage | Rendering | Simulation │
+│ Views: Plan | Draft 3D | Simulation │
 │ View options: units, snap, grid                               │
 ├──────┬──────────────────────────────────────┬─────────────────┤
 │Tools │                                      │ Objects         │
@@ -57,22 +57,20 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | View | Viewport | Tools | Attributes focus |
 | --- | --- | --- | --- |
 | Plan | Fitted plan of the current level | Select, Line, Circle, Rect, Wall, Dim | 2D size, level, layer, space |
-| Draft 3D | Orbit shaded view | Select, Box, Extrude, Hole, Fillet | 3D size, placement |
-| Model | Bridged mesh | Mesh From Solid, Weld, Optimize | Mesh / modifier |
-| Stage | Lit preview | Cameras, walkthrough path, lights | Lighting and cameras |
-| Rendering | Lit output of the selected camera or view | Cameras, look through, render current view, save | Cameras and render |
+| Draft 3D | Orbit shaded mesh preview | Select, Box, Extrude, Hole, Fillet | 3D size, placement, read-only stock and coating names |
 | Simulation | Draft 3D with red finding marks | Cadspec and geometry findings on the right; Show all, Show selected, multi-select | Validation errors |
 
 ## 3. Object Manager
 
 The left panel is the model, named the way a designer thinks about it.
 
-- Show the ownership hierarchy only: document or assembly root, systems, parts, then entities. Expand the first level. Collapse deep entity lists until the user opens them or filters.
+- Show the ownership hierarchy only: document or assembly root, systems, parts, then entities. Expand the document and the vessel assembly so the first semantic children are visible. Collapse deep entity lists until the user opens them or filters.
+- Use registry `displayName` values. When a registry exists, name-token and 32-item buckets stay only on leftover unparented parts.
 - Realize child rows only when a node expands. Page long child lists so opening a large assembly never blocks the UI thread.
 - Treat hierarchy, space, layer, and tag as perpendicular axes. Spaces, layers, and tags never appear as sibling branches of assemblies.
 - Filter the tree by name, and by space, layer, and tag. Those filters combine with AND. Filtering expands matches and keeps ancestors visible.
 - Use readable names. Show kind as a quiet suffix or icon, and show child counts on groups.
-- Selecting a group selects its members and frames them.
+- Selecting a group selects that group and frames its members. Attributes show the group name and member count.
 - Selecting in the viewport highlights the matching tree row and its parents.
 - Provide a visibility toggle on groups and entities, matching Cinema 4D viewport dots. Hidden objects leave the viewport and stay in the tree.
 - Keep tags, layer, and space as attributes and filters. The tree itself stays a hierarchy.
@@ -83,7 +81,7 @@ The left panel is the model, named the way a designer thinks about it.
 The right panel always describes the current selection.
 
 - With nothing selected, show document defaults and a one-line hint for the current mode.
-- With one object selected, show name, kind, and the editable fields for that kind: size, placement, material, level, layer, space, tags.
+- With one object selected, show name, kind, and the editable fields for that kind: size, placement, level, layer, space, tags. Show the assigned stock or coating name as read-only text.
 - With many objects selected, show shared fields and mark mixed values.
 - Apply edits through the same session commands the viewport and agent use.
 - Keep identity (id, parent) in a collapsed Details section.
@@ -161,7 +159,7 @@ Isolation is a temporary room, like entering a Cinema 4D group.
 - Use designer words in the UI: Objects, Attributes, Plan, Isolate, Commit, Level, Space.
 - Keep internal ids and GUIDs out of the primary labels.
 - Tooltips are one sentence that says what the command does.
-- Mode names stay stable: Plan, Draft 3D, Model, Stage.
+- Mode names stay stable: Plan, Draft 3D, Simulation.
 - The default CAD chrome stays domain-neutral.
 
 ## 12. Review checklist
@@ -184,12 +182,12 @@ This pass added visibility dots, object context menus, hover pre-highlight, rena
 
 The commercial pass added typed lengths and coordinates while a draw tool is active, one-click and keyed standard 3D views, and Isolate pick-state when Isolate is chosen with nothing selected.
 
-The market pass added shaded Draft 3D display modes, industry import/export (DXF, STL, OBJ, STEP), measure, boolean/mirror/array, prompted feature sizes, and a Render menu for plan, model, shaded stills, SVG, contact sheet, view tour, and Cycles stills. Draft 3D shows the full model; Isolate level applies to Plan.
+The market pass added shaded Draft 3D display modes, industry import/export (DXF, STL, OBJ, STEP), measure, boolean/mirror/array, prompted feature sizes, and a Render menu for Plan PNG, Draft 3D mesh-preview stills, SVG, and a contact sheet. Draft 3D shows the mesh preview as a simple stock-albedo mesh shade; Isolate level applies to Plan.
 
-Render… stills the current selection or the whole document. Engines are Software, Novolis Silk, Cycles, Raylib, Scene OpenGL, CPU, and Vulkan. Stage presenter switches the Scene viewport among those Scene backends.
+CAD Studio views stay Plan, Draft 3D, and Simulation. Look authoring lives in Asset Studio. Look assignment, dressing, lights, cameras, and scene render live in 4D Studio.
 
-The materials pass added a Materials menu, catalog presets, and PBR finish fields. Attributes now leads with size, placement, and material. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
+Attributes lead with size, placement, and classification. Material and Coating show the assigned stock or coating name as read-only text. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
 
-Stage keeps cameras, walkthrough keys, and lighting. Rendering is the live look-through view: cameras, Render current view, and save. Cycles, Raylib, path traces, movies, sheets, and selection engines stay on the Render menu. Material pickers show prerendered spheres. The Objects tree nests physical parents, uses readable names, and can isolate a uniquely matched space from the find box. View can slice the top off for interior views.
+The Objects tree nests physical parents, uses registry display names, and can isolate a uniquely matched space from the find box. View can slice the top off for interior views. Hull-hidden Draft 3D stays on the mesh preview.
 
-This UX pass keeps the Objects tree live after selection, compacting Attributes into size, placement, and classification rows so Layer and Space stay on screen, and quieting Draft 3D HUD and status text. Model fits the bridged scene on entry. Stage uses the lit shaded preview and keeps the CAD document name in the title.
+This UX pass keeps the Objects tree live after selection, compacting Attributes into size, placement, and classification rows so Layer and Space stay on screen, and quieting Draft 3D HUD and status text.

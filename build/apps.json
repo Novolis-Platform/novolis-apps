@@ -127,6 +127,59 @@
       "release": { "githubRelease": true, "checksums": true }
     },
     {
+      "key": "fourd-studio",
+      "choice": "FourDStudio",
+      "displayName": "Novolis 4D Studio",
+      "sourceRoot": "src/FourDStudio",
+      "solution": "src/FourDStudio/FourDStudio.slnx",
+      "artifactPrefix": "FourDStudio",
+      "stack": "avalonia-desktop",
+      "status": "internal",
+      "projects": {
+        "publishWindows": "src/FourDStudio/FourDStudio.csproj",
+        "linuxCi": ["src/FourDStudio/FourDStudio.csproj", "tests/FourDStudio.Unit/FourDStudio.Unit.csproj"],
+        "android": null,
+        "maui": null,
+        "tests": ["tests/FourDStudio.Unit/FourDStudio.Unit.csproj"],
+        "all": ["src/FourDStudio/FourDStudio.csproj", "tests/FourDStudio.Unit/FourDStudio.Unit.csproj"]
+      },
+      "local": ["windows", "linux"],
+      "ship": ["windows-inno", "linux-tar"],
+      "validation": {
+        "changedPathGlobs": ["src/FourDStudio/**", "tests/FourDStudio.Unit/**"],
+        "runTests": true,
+        "androidCompile": false,
+        "windowsCi": true,
+        "windowsWorkload": false,
+        "linuxCi": true,
+        "fanOutStacks": ["avalonia"]
+      },
+      "windows": {
+        "exeName": "FourDStudio.exe",
+        "appId": "Novolis.FourDStudio",
+        "installDir": "Novolis\\4D Studio",
+        "groupName": "Novolis 4D Studio",
+        "setupBase": "FourDStudioSetup",
+        "scriptFile": "fourd-studio.iss",
+        "closeApplicationsFilter": "FourDStudio.exe",
+        "fileAssociationsAllowed": false
+      },
+      "android": null,
+      "linux": {
+        "project": "src/FourDStudio/FourDStudio.csproj",
+        "exeName": "FourDStudio"
+      },
+      "data": {
+        "appDataRoot": "%LOCALAPPDATA%\\Novolis\\4D Studio",
+        "cacheRoot": "%LOCALAPPDATA%\\Novolis\\4D Studio\\cache",
+        "credentialsNamespace": "Novolis.FourDStudio",
+        "networkDestinations": [],
+        "retention": "uninstall-preserves-user-data"
+      },
+      "update": { "enabled": false, "appId": "Novolis.FourDStudio", "repository": "https://github.com/Novolis-Platform/novolis-apps", "channel": "stable", "distribution": "direct-github" },
+      "release": { "githubRelease": true, "checksums": true }
+    },
+    {
       "key": "sketch-studio",
       "choice": "SketchStudio",
       "displayName": "Sketch Studio",

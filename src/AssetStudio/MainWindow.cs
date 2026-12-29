@@ -8,9 +8,7 @@ using Novolis.Avalonia.AssetStudio;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Visual.Compile;
 using Novolis.Visual.Definitions;
-using Novolis.Visual.Assets;
 using Novolis.Visual.Materials;
-using Novolis.Visual.Presets;
 
 namespace AssetStudio;
 
@@ -38,9 +36,64 @@ internal sealed class MainWindow : Window
 
         _surface = new AssetStudioEditorSurface();
         _surface.CommandSubmitted += OnCommandSubmitted;
-        _surface.SetMaterial(
-            AssetStudioBlankDocumentFactory.CreateBlankMaterial());
+        _surface.SetMaterial(AssetStudioBlankDocumentFactory.CreateBlankMaterial());
         Content = _surface;
+        Opened += (_, _) => OpenLaunchRequest();
+    }
+
+    private async void OpenLaunchRequest()
+    {
+        var args = Program.Args;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--recipe", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < args.Length)
+            {
+                var recipeId = args[i + 1];
+                var graph = CadLookCatalog.Find(recipeId);
+                if (graph is null)
+                {
+                    _surface.Feedback.FlashError("Look recipe was not found · " + recipeId);
+                    return;
+                }
+
+                _surface.SetMaterial(graph);
+                _currentFilePath = null;
+                _surface.Feedback.SetStatus("Opened look · " + recipeId);
+                return;
+            }
+
+            if (string.Equals(args[i], "--open", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < args.Length)
+            {
+                await OpenPathAsync(args[i + 1]);
+                return;
+            }
+        }
+    }
+
+    private async Task OpenPathAsync(string path)
+    {
+        try
+        {
+            var document = AssetStudioModulePersistence.DeserializeDocument(
+                await File.ReadAllTextAsync(path, Encoding.UTF8),
+                registry: VisualCompiler.CreateDefaultRegistry());
+            if (document.DocumentKind != AssetStudioDocumentKind.Material)
+            {
+                _surface.Feedback.FlashError(
+                    "Asset Studio opens material recipes. Scene assembly belongs in 4D Studio.");
+                return;
+            }
+
+            _surface.SetDocument(document);
+            _currentFilePath = path;
+            _surface.Feedback.SetStatus($"Opened · {Path.GetFileName(path)}");
+        }
+        catch (Exception exception)
+        {
+            _surface.Feedback.FlashError($"Open failed · {exception.Message}");
+        }
     }
 
     private async void OnCommandSubmitted(
@@ -71,41 +124,38 @@ internal sealed class MainWindow : Window
         if (string.Equals(command, "preview", StringComparison.OrdinalIgnoreCase))
         {
             _ = _surface.RefreshPreviewAsync();
-            _surface.Feedback.SetStatus("Path-trace preview requested (GPU when available).");
+            _surface.Feedback.SetStatus("Raylib preview requested.");
             return;
         }
 
         if (string.Equals(command, "new material", StringComparison.OrdinalIgnoreCase))
         {
             _surface.SetMaterial(
-                AssetStudioBlankDocumentFactory.CreateBlankMaterial());
+                AssetStudioBlankDocumentFactory.CreateBlankMaterial(
+                    "material." + Guid.NewGuid().ToString("N")[..8],
+                    "Untitled Material"));
             _currentFilePath = null;
             _surface.Feedback.SetStatus(
                 "New blank material created.");
             return;
         }
 
-        if (string.Equals(command, "new asset", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(command, "duplicate material", StringComparison.OrdinalIgnoreCase))
         {
-            _surface.SetAsset(
-                AssetStudioBlankDocumentFactory.CreateBlankAsset());
+            if (!_surface.TryDuplicateCurrentMaterial())
+            {
+                _surface.Feedback.FlashError("Duplicate requires an open look.");
+            }
+
             _currentFilePath = null;
-            _surface.Feedback.SetStatus(
-                "New blank asset assembly created.");
             return;
         }
 
-        if (command.StartsWith("open template ", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(command, "new asset", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("open template ", StringComparison.OrdinalIgnoreCase))
         {
-            var id = command["open template ".Length..].Trim();
-            var template = VisualPresetCatalog.CreateDefault().Find(id);
-            if (template is null)
-            {
-                _surface.Feedback.SetStatus($"Template not found · {id}");
-                return;
-            }
-
-            _surface.SetAssetTemplate(template);
+            _surface.Feedback.SetStatus(
+                "Asset Studio authors materials and coatings. Scene assembly belongs in 4D Studio.");
             return;
         }
 
@@ -118,7 +168,7 @@ internal sealed class MainWindow : Window
             else
             {
                 _surface.Feedback.FlashError(
-                    "Create Instance requires a material or asset document.");
+                    "Create Instance requires a material document.");
             }
             return;
         }
@@ -133,6 +183,26 @@ internal sealed class MainWindow : Window
             string.Equals(command, "save preset", StringComparison.OrdinalIgnoreCase))
         {
             await SaveAsync();
+            return;
+        }
+
+        if (command.StartsWith("save ", StringComparison.OrdinalIgnoreCase))
+        {
+            await SaveAsync(command[5..].Trim().Trim('"'));
+            return;
+        }
+
+        if (command.StartsWith("name ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_surface.TryRenameCurrentMaterial(command[5..].Trim().Trim('"')))
+                _surface.Feedback.FlashError("Name requires an open look.");
+            return;
+        }
+
+        if (command.StartsWith("id ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_surface.TrySetCurrentMaterialId(command[3..].Trim().Trim('"')))
+                _surface.Feedback.FlashError("Id requires an open look.");
             return;
         }
 
@@ -167,8 +237,8 @@ internal sealed class MainWindow : Window
         if (string.Equals(command, "help", StringComparison.OrdinalIgnoreCase))
         {
             _surface.Feedback.SetStatus(
-                "Commands: new material · new asset · open · save · " +
-                "open template <id> · create instance · undo · redo · " +
+                "Commands: new material · open · save · save path · name · id · " +
+                "create instance · undo · redo · " +
                 "apply source · validate · preview · build · export · help");
             return;
         }
@@ -190,11 +260,6 @@ internal sealed class MainWindow : Window
                         material,
                         document.MaterialInstance,
                         options),
-                AssetStudioDocumentKind.Asset when document.Asset is { } asset =>
-                    VisualMaterialCompiler.CompileAsset(
-                        asset,
-                        document.AssetInstance,
-                        options),
                 _ => VisualCompiler.Compile(document.Recipe, options),
             };
             _surface.SetCompilation(
@@ -212,7 +277,7 @@ internal sealed class MainWindow : Window
                 [
                     new FilePickerFileType("Asset Studio documents")
                     {
-                        Patterns = ["*.json", "*.novmaterial.json", "*.novasset.json"],
+                        Patterns = ["*.json", "*.novmaterial.json"],
                     },
                 ],
                 Title = "Open Asset Studio document",
@@ -225,13 +290,7 @@ internal sealed class MainWindow : Window
 
         try
         {
-            var path = file.Path.LocalPath;
-            var document = AssetStudioModulePersistence.DeserializeDocument(
-                await File.ReadAllTextAsync(path, Encoding.UTF8),
-                registry: VisualCompiler.CreateDefaultRegistry());
-            _surface.SetDocument(document);
-            _currentFilePath = path;
-            _surface.Feedback.SetStatus($"Opened · {Path.GetFileName(path)}");
+            await OpenPathAsync(file.Path.LocalPath);
         }
         catch (Exception exception)
         {
@@ -239,7 +298,7 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(string? requestedPath = null)
     {
         if (_surface.CurrentDocument is not { } document)
         {
@@ -247,18 +306,13 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        var path = _currentFilePath;
+        var path = string.IsNullOrWhiteSpace(requestedPath) ? _currentFilePath : requestedPath;
         if (string.IsNullOrWhiteSpace(path))
         {
             var file = await StorageProvider.SaveFilePickerAsync(
                 new FilePickerSaveOptions
                 {
-                    SuggestedFileName = document.DocumentKind switch
-                    {
-                        AssetStudioDocumentKind.Material => "material.novmaterial.json",
-                        AssetStudioDocumentKind.Asset => "asset.novasset.json",
-                        _ => "recipe.novvisual.json",
-                    },
+                    SuggestedFileName = "material.novmaterial.json",
                     Title = "Save Asset Studio document",
                 });
             path = file?.Path.LocalPath;
@@ -286,21 +340,17 @@ internal sealed class MainWindow : Window
 
     private async Task SaveInstanceAsync()
     {
-        if (_surface.CurrentDocument is not { } document ||
-            (document.Material is null && document.Asset is null))
+        if (_surface.CurrentDocument is not { Material: { } } document)
         {
             _surface.Feedback.FlashError(
-                "Create Instance requires a material or asset document.");
+                "Create Instance requires a material document.");
             return;
         }
 
         var file = await StorageProvider.SaveFilePickerAsync(
             new FilePickerSaveOptions
             {
-                SuggestedFileName = document.DocumentKind ==
-                                    AssetStudioDocumentKind.Material
-                    ? "material.instance.json"
-                    : "asset.instance.json",
+                SuggestedFileName = "material.instance.json",
                 Title = "Save reusable instance",
             });
         if (file is null)
@@ -310,15 +360,10 @@ internal sealed class MainWindow : Window
 
         try
         {
-            var content = document.Material is { } material
-                ? AssetStudioModulePersistence.SerializeMaterialInstance(
-                    document.MaterialInstance ??
-                    new MaterialInstance(material.MaterialId + ".instance", material))
-                : AssetStudioModulePersistence.SerializeAssetInstance(
-                    document.AssetInstance ??
-                    new AssetInstance(
-                        document.Asset!.AssetId + ".instance",
-                        document.Asset));
+            var material = document.Material!;
+            var content = AssetStudioModulePersistence.SerializeMaterialInstance(
+                document.MaterialInstance ??
+                new MaterialInstance(material.MaterialId + ".instance", material));
             await File.WriteAllTextAsync(
                 file.Path.LocalPath,
                 content,
@@ -352,20 +397,14 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        var profile = document.DocumentKind ==
-                      AssetStudioDocumentKind.Material
-            ? AssetStudioExportProfile.MaterialModule
-            : document.DocumentKind == AssetStudioDocumentKind.Asset
-                ? AssetStudioExportProfile.AssetPackage
-                : AssetStudioExportProfile.Definition;
+        var profile = AssetStudioExportProfile.MaterialModule;
         try
         {
             var result = new AssetStudioExporter().Export(
                 new AssetStudioExportRequest(
                     document,
                     profile,
-                    material: document.Material,
-                    asset: document.Asset));
+                    material: document.Material));
             await File.WriteAllTextAsync(
                 file.Path.LocalPath,
                 result.Manifest.ToCanonicalJson(),
