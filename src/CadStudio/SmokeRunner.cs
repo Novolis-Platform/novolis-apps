@@ -7,6 +7,7 @@ using Novolis.Avalonia.Cad.Session;
 using Novolis.Avalonia.Ship.Design;
 using Novolis.Avalonia.Ship.Design.Session;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.Raylib;
 using Novolis.Cad.SceneBridge;
 using Novolis.Ship.Design;
 using Novolis.Modeling;
@@ -28,6 +29,7 @@ public static class SmokeRunner
         }
         finally
         {
+            CadStills.Release();
             TryDelete(root);
         }
 

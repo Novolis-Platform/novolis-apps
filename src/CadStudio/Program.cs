@@ -9,6 +9,7 @@ using Novolis.Avalonia.Cad.Commands;
 using Novolis.Avalonia.Cad.Core;
 using Novolis.Avalonia.Cad.Services;
 using Novolis.Avalonia.Cad.Session;
+using Novolis.Cad.Raylib;
 
 namespace CadStudio;
 
@@ -28,6 +29,7 @@ internal static class Program
         if (args.Any(a => string.Equals(a, "--smoke", StringComparison.OrdinalIgnoreCase)))
         {
             Environment.ExitCode = SmokeRunner.Run();
+            CadStills.Release();
             return;
         }
 
@@ -88,6 +90,7 @@ internal static class Program
                     SceneSurface.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 if (CadSurface is not null)
                     CadSurface.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                CadStills.Release();
                 ApplicationHost.StopAsync().GetAwaiter().GetResult();
             }
         }

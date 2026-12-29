@@ -42,6 +42,7 @@ internal static class CadStudioCapture
         var (resources, lights, _, folder) = PrepareRaylib(document, solidIds);
         var cameras = CadStudioMoves.For(move, resources.Solids);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        CadStills.Release();
         using var renderer = new CadGpuRenderer(resources, lights, folder, width, height, scale: 1);
         CadVideo.Encode(renderer, path, fps, cameras.Length, i => cameras[i]);
     }
