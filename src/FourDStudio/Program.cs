@@ -28,7 +28,7 @@ internal static class Program
                 services.AddSingleton(_ =>
                 {
                     var session = new SceneSessionService();
-                    session.ReplaceDocument(SceneDocument.CreatePrimitiveStage("Untitled"), path: null);
+                    session.ReplaceDocument(SceneDocument.CreateEmpty("Untitled"), path: null);
                     session.AppId = "fourd-studio";
                     return session;
                 });

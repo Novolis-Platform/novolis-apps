@@ -220,7 +220,7 @@ internal sealed class CadStudioCommands
     public void OnOpened(object? sender, EventArgs e)
     {
         _w._cad.Editor = _w._cadEditor;
-        _w._doc.OpenOrCreateDefault();
+        _w._doc.OpenEmpty();
         _w.SyncDraftOptionsUi();
         _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
         _w.RefreshTitle();

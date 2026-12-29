@@ -182,7 +182,9 @@ internal sealed class CadStudioFiles
         var file = await _w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save CADJSON As",
-            SuggestedFileName = Path.GetFileName(_w._doc.DocumentPath),
+            SuggestedFileName = string.IsNullOrWhiteSpace(_w._doc.DocumentPath)
+                ? "untitled.cadjson"
+                : Path.GetFileName(_w._doc.DocumentPath),
             DefaultExtension = "cadjson",
             FileTypeChoices =
             [
@@ -362,6 +364,12 @@ internal sealed class CadStudioFiles
                     ? $"Saved {Path.GetFileName(shipPath)}"
                     : "Create a ship before saving.");
             _w.RefreshTitle();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_w._doc.DocumentPath))
+        {
+            _ = OnSaveAsAsync();
             return;
         }
 

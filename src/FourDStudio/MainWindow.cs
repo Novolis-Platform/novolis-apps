@@ -1,13 +1,17 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Modeling;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
 using Novolis.Modeling;
+using Novolis.Visual.Materials;
 
 namespace FourDStudio;
 
@@ -15,8 +19,10 @@ internal sealed class MainWindow : Window
 {
     private readonly SceneSessionService _session;
     private readonly SceneEditorSurface _surface;
-    private readonly TextBlock _status;
     private readonly DispatcherTimer _play;
+    private readonly ComboBox _looks;
+    private readonly FourDTimelineBar _timeline;
+    private readonly Button _playButton;
     private float _time;
     private bool _playing;
 
@@ -32,14 +38,24 @@ internal sealed class MainWindow : Window
         GraphicalProfileBinding.Bind(this, ForegroundProperty, GraphicalProfile.TextResourceKey);
 
         _surface = new SceneEditorSurface(session, composeDefaultLayout: false);
-        _status = new TextBlock { Margin = new Thickness(10, 4), Text = "Scene ready" };
+        _looks = BuildLookCatalog();
+        WireLookHandlers();
         _play = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _play.Tick += (_, _) => Advance();
+        _playButton = HostButton("Play", TogglePlay, "fourd.play");
+        _timeline = new FourDTimelineBar(session, TogglePlay, message => _surface.StatusBar.SetNotice(message), () => _ = ExportVideoAsync());
+        session.ExportVideoRequested += spec => Dispatcher.UIThread.Post(() => _ = ExportVideoAsync(spec));
 
         Content = BuildLayout();
         session.DocumentChanged += RefreshTitle;
         RefreshTitle();
-        Opened += (_, _) => _surface.StartPresenting();
+        KeyDown += OnFileHotkeys;
+        Opened += (_, _) =>
+        {
+            _surface.SetShadedPreview(true);
+            _surface.StartPresenting();
+            _surface.Fit();
+        };
         Closed += (_, _) =>
         {
             _play.Stop();
@@ -49,23 +65,24 @@ internal sealed class MainWindow : Window
 
     private Control BuildLayout()
     {
-        var commands = new WrapPanel { Margin = new Thickness(8, 6), ItemSpacing = 6 };
-        commands.Children.Add(CommandButton("Open scene", () => _ = OpenSceneAsync()));
-        commands.Children.Add(CommandButton("Save scene", () => _ = SaveSceneAsync()));
-        commands.Children.Add(CommandButton("Link CAD", () => _ = LinkCadAsync()));
-        commands.Children.Add(CommandButton("Refresh CAD", RefreshCad));
-        commands.Children.Add(CommandButton("Bind cabin white", BindCabinWhite));
-        commands.Children.Add(CommandButton("Play", TogglePlay));
+        var chrome = new Border
+        {
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = _surface.CreateChrome(hostTools: BuildFourDCluster()),
+            [DockPanel.DockProperty] = Dock.Top,
+        };
+        GraphicalProfileBinding.Bind(chrome, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
+        GraphicalProfileBinding.Bind(chrome, Border.BackgroundProperty, GraphicalProfile.SurfaceResourceKey);
 
         var right = new ScrollViewer
         {
-            Width = 300,
+            Width = 340,
             Content = new StackPanel
             {
-                Children = { _surface.MeshAttributes, _surface.ModifierStack, _surface.Properties },
+                Children = { _surface.Properties, _surface.MeshAttributes, _surface.ModifierStack },
             },
         };
-        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*,300") };
+        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("320,*,340") };
         Grid.SetColumn(_surface.ObjectManager, 0);
         Grid.SetColumn(_surface.Viewport, 1);
         Grid.SetColumn(right, 2);
@@ -73,57 +90,113 @@ internal sealed class MainWindow : Window
         center.Children.Add(_surface.Viewport);
         center.Children.Add(right);
 
+        var timeline = new Border
+        {
+            Child = _timeline,
+            [DockPanel.DockProperty] = Dock.Bottom,
+        };
+
+        var status = new Border
+        {
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = _surface.StatusBar,
+            [DockPanel.DockProperty] = Dock.Bottom,
+        };
+        GraphicalProfileBinding.Bind(status, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
+        GraphicalProfileBinding.Bind(status, Border.BackgroundProperty, GraphicalProfile.SurfaceResourceKey);
+
         return new DockPanel
         {
-            Children =
-            {
-                new Border { Child = commands, [DockPanel.DockProperty] = Dock.Top },
-                _status,
-                center,
-            },
+            Children = { chrome, status, timeline, center },
         };
     }
 
-    private static Button CommandButton(string label, Action action)
+    private Control BuildFourDCluster()
     {
-        var button = new Button { Content = label };
+        var link = HostButton("Link CAD", () => _ = LinkCadAsync(), "fourd.linkCad");
+        var refresh = HostButton("Refresh CAD", RefreshCad, "fourd.refreshCad");
+        var openLook = HostButton("Open Asset Studio", OpenSelectedLook, "fourd.openAssetStudio");
+        AgentProperties.SetId(_looks, "fourd.looks");
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Children = { link, refresh, _playButton, _looks, openLook },
+        };
+    }
+
+    private ComboBox BuildLookCatalog()
+    {
+        var looks = CollectLookChoices();
+        var combo = new ComboBox
+        {
+            MinWidth = 180,
+            PlaceholderText = "Looks",
+            ItemsSource = looks.Select(look => look.DisplayName).ToList(),
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex < 0 || combo.SelectedIndex >= looks.Count)
+                return;
+            BindLook(looks[combo.SelectedIndex].RecipeId);
+        };
+        return combo;
+    }
+
+    private void WireLookHandlers()
+    {
+        _surface.Properties.LookChoices = CollectLookChoices();
+        _surface.Properties.BindLookHandler = (meshId, recipeId) => BindLook(recipeId, meshId);
+        _surface.Properties.OpenLookEditorHandler = OpenAssetStudio;
+        _surface.Properties.SetOverrideHandler = (materialId, key, value) =>
+        {
+            FourDStudioCommands.SetOverride(_session.Document, materialId, key, value);
+            _session.ReplaceDocument(_session.Document, _session.DocumentPath);
+            _surface.StatusBar.SetNotice("Override " + key);
+        };
+    }
+
+    private static Button HostButton(string label, Action action, string id)
+    {
+        var button = new Button
+        {
+            Content = label,
+            Padding = new Thickness(8, 4),
+        };
+        GraphicalProfileBinding.Bind(button, Button.BackgroundProperty, GraphicalProfile.RaisedResourceKey);
+        GraphicalProfileBinding.Bind(button, Button.ForegroundProperty, GraphicalProfile.TextResourceKey);
+        AgentProperties.SetId(button, id);
         button.Click += (_, _) => action();
         return button;
     }
 
-    private async Task OpenSceneAsync()
+    private void OnFileHotkeys(object? sender, KeyEventArgs e)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Novolis scene") { Patterns = ["*.nov3djson"] }],
-        });
-        var file = files.FirstOrDefault();
-        if (file is null)
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
             return;
-        var path = file.Path.LocalPath;
-        _session.ReplaceDocument(SceneSerializer.Load(path), path);
-        _status.Text = "Opened " + Path.GetFileName(path);
-    }
 
-    private async Task SaveSceneAsync()
-    {
-        var path = _session.DocumentPath;
-        if (string.IsNullOrWhiteSpace(path))
+        void Notice(string message) => _surface.StatusBar.SetNotice(message);
+
+        if (e.Key == Key.O)
         {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                SuggestedFileName = "scene.nov3djson",
-                FileTypeChoices = [new FilePickerFileType("Novolis scene") { Patterns = ["*.nov3djson"] }],
-            });
-            if (file is null)
-                return;
-            path = file.Path.LocalPath;
+            SceneFileActions.Open(_surface, _session, Notice);
+            e.Handled = true;
         }
-
-        SceneSerializer.Save(_session.Document, path);
-        _session.ReplaceDocument(_session.Document, path);
-        _status.Text = "Saved " + Path.GetFileName(path);
+        else if (e.Key == Key.I)
+        {
+            SceneFileActions.ImportMesh(_surface, _session, Notice);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            SceneFileActions.SaveAs(_surface, _session, Notice);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.S)
+        {
+            SceneFileActions.Save(_surface, _session, Notice);
+            e.Handled = true;
+        }
     }
 
     private async Task LinkCadAsync()
@@ -140,11 +213,13 @@ internal sealed class MainWindow : Window
         {
             var linked = FourDStudioCommands.LinkCad(_session.Document, file.Path.LocalPath);
             _session.ReplaceDocument(linked, _session.DocumentPath);
-            _status.Text = "Linked " + Path.GetFileName(file.Path.LocalPath);
+            _surface.SetShadedPreview(true);
+            _surface.Fit();
+            _surface.StatusBar.SetNotice("Linked " + Path.GetFileName(file.Path.LocalPath));
         }
         catch (Exception exception)
         {
-            _status.Text = exception.Message;
+            _surface.StatusBar.SetNotice(exception.Message);
         }
     }
 
@@ -154,51 +229,185 @@ internal sealed class MainWindow : Window
         {
             var refreshed = FourDStudioCommands.RefreshCad(_session.Document);
             _session.ReplaceDocument(refreshed, _session.DocumentPath);
-            _status.Text = "CAD link refreshed";
+            _surface.StatusBar.SetNotice("CAD link refreshed");
         }
         catch (Exception exception)
         {
-            _status.Text = exception.Message;
+            _surface.StatusBar.SetNotice(exception.Message);
         }
     }
 
-    private void BindCabinWhite()
+    private void BindLook(string recipeId, Guid? meshId = null)
     {
-        var mesh = _session.Document.SelectionId is Guid id
+        var mesh = meshId is Guid id
             ? _session.Document.Find(id) as MeshNode
-            : _session.Document.Nodes.OfType<MeshNode>().FirstOrDefault();
+            : _session.Document.SelectionId is Guid selected
+                ? _session.Document.Find(selected) as MeshNode
+                : _session.Document.Nodes.OfType<MeshNode>().FirstOrDefault();
         if (mesh is null)
         {
-            _status.Text = "Select a mesh to bind a look.";
+            _surface.StatusBar.SetNotice("Select a mesh to bind a look.");
             return;
         }
 
-        FourDStudioCommands.BindLook(_session.Document, mesh.Id, "cad.coating.cabin-white");
+        FourDStudioCommands.BindLook(_session.Document, mesh.Id, recipeId);
         _session.ReplaceDocument(_session.Document, _session.DocumentPath);
-        _status.Text = "Bound cad.coating.cabin-white";
+        _surface.StatusBar.SetNotice("Bound " + recipeId);
+    }
+
+    private void OpenSelectedLook()
+    {
+        var recipeId = SelectedRecipeId();
+        if (string.IsNullOrWhiteSpace(recipeId))
+        {
+            _surface.StatusBar.SetNotice("Select a mesh with a bound look.");
+            return;
+        }
+
+        OpenAssetStudio(recipeId);
+    }
+
+    private string? SelectedRecipeId()
+    {
+        if (_session.Document.SelectionId is not Guid id)
+            return null;
+        var node = _session.Document.Find(id);
+        if (node is MaterialNode material)
+            return material.RecipeId;
+        if (node is MeshNode mesh && mesh.MaterialId is Guid materialId
+            && _session.Document.Find(materialId) is MaterialNode meshMaterial)
+            return meshMaterial.RecipeId;
+        return null;
+    }
+
+    private void OpenAssetStudio(string recipeId)
+    {
+        var exe = FindAssetStudio();
+        if (exe is null)
+        {
+            _surface.StatusBar.SetNotice("Asset Studio executable was not found.");
+            return;
+        }
+
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        var recipePath = FourDStudioCommands.FindRecipePath(recipeId);
+        if (recipePath is not null)
+        {
+            start.ArgumentList.Add("--open");
+            start.ArgumentList.Add(recipePath);
+        }
+        else
+        {
+            start.ArgumentList.Add("--recipe");
+            start.ArgumentList.Add(recipeId);
+        }
+        Process.Start(start);
+        _surface.StatusBar.SetNotice("Opened Asset Studio · " + recipeId);
+    }
+
+    private static string? FindAssetStudio()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var candidates = new[]
+        {
+            Path.Combine(baseDir, "AssetStudio.exe"),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "debug", "AssetStudio.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "release", "AssetStudio.exe")),
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static List<SceneLookChoice> CollectLookChoices()
+    {
+        var looks = CadLookCatalog.CreateDefault()
+            .Select(graph => new SceneLookChoice(graph.MaterialId, graph.DisplayName))
+            .ToList();
+        foreach (var graph in FourDStudioCommands.UserRecipes())
+        {
+            if (looks.Any(look => string.Equals(look.RecipeId, graph.MaterialId, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            looks.Add(new SceneLookChoice(graph.MaterialId, graph.DisplayName));
+        }
+
+        return looks;
     }
 
     private void TogglePlay()
     {
         _playing = !_playing;
         if (_playing)
+        {
+            _time = _session.CurrentTime;
             _play.Start();
+        }
         else
+        {
             _play.Stop();
-        _status.Text = _playing ? "Playing" : "Paused";
+        }
+
+        _playButton.Content = _playing ? "Pause" : "Play";
+        _timeline.SetPlaying(_playing);
+        _surface.StatusBar.SetNotice(_playing ? "Playing" : "Paused");
     }
 
     private void Advance()
     {
         var duration = Math.Max(_session.Document.Duration, SceneTimeEvaluator.Duration(_session.Document));
         if (duration <= 0)
-            return;
+            duration = 6f;
         _time += 0.033f;
         if (_time > duration)
             _time = 0;
-        SceneTimeEvaluator.Evaluate(_session.Document, _time);
-        _session.ReplaceDocument(_session.Document, _session.DocumentPath);
-        _status.Text = $"t = {_time:0.00}s";
+        _session.Execute(new Novolis.Agent.Core.AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetTime,
+            Distance = _time,
+        }.With("time", _time));
+        _timeline.Refresh();
+        _surface.StatusBar.SetNotice($"t = {_time:0.00}s");
+    }
+
+    private async Task ExportVideoAsync(string? spec = null)
+    {
+        var fps = 24;
+        string? path = null;
+        if (!string.IsNullOrWhiteSpace(spec))
+        {
+            var parts = spec.Split('|');
+            path = string.IsNullOrWhiteSpace(parts[0]) ? null : parts[0];
+            if (parts.Length > 1 && int.TryParse(parts[1], out var parsed) && parsed > 0)
+                fps = parsed;
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Video",
+                SuggestedFileName = "scene.mp4",
+                DefaultExtension = "mp4",
+                FileTypeChoices = [new FilePickerFileType("MP4 video") { Patterns = ["*.mp4"] }],
+            });
+            path = file?.TryGetLocalPath();
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            _surface.StatusBar.SetNotice("Exporting video…");
+            var written = await SceneVideoExport.ExportAsync(_surface, _session, path, fps);
+            _surface.StatusBar.SetNotice("Exported " + written);
+        }
+        catch (Exception exception)
+        {
+            _surface.StatusBar.SetNotice("Video export failed: " + exception.Message);
+        }
     }
 
     private void RefreshTitle()

@@ -36,9 +36,64 @@ internal sealed class MainWindow : Window
 
         _surface = new AssetStudioEditorSurface();
         _surface.CommandSubmitted += OnCommandSubmitted;
-        _surface.SetMaterial(
-            AssetStudioBlankDocumentFactory.CreateBlankMaterial());
+        _surface.SetMaterial(AssetStudioBlankDocumentFactory.CreateBlankMaterial());
         Content = _surface;
+        Opened += (_, _) => OpenLaunchRequest();
+    }
+
+    private async void OpenLaunchRequest()
+    {
+        var args = Program.Args;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--recipe", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < args.Length)
+            {
+                var recipeId = args[i + 1];
+                var graph = CadLookCatalog.Find(recipeId);
+                if (graph is null)
+                {
+                    _surface.Feedback.FlashError("Look recipe was not found · " + recipeId);
+                    return;
+                }
+
+                _surface.SetMaterial(graph);
+                _currentFilePath = null;
+                _surface.Feedback.SetStatus("Opened look · " + recipeId);
+                return;
+            }
+
+            if (string.Equals(args[i], "--open", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < args.Length)
+            {
+                await OpenPathAsync(args[i + 1]);
+                return;
+            }
+        }
+    }
+
+    private async Task OpenPathAsync(string path)
+    {
+        try
+        {
+            var document = AssetStudioModulePersistence.DeserializeDocument(
+                await File.ReadAllTextAsync(path, Encoding.UTF8),
+                registry: VisualCompiler.CreateDefaultRegistry());
+            if (document.DocumentKind != AssetStudioDocumentKind.Material)
+            {
+                _surface.Feedback.FlashError(
+                    "Asset Studio opens material recipes. Scene assembly belongs in 4D Studio.");
+                return;
+            }
+
+            _surface.SetDocument(document);
+            _currentFilePath = path;
+            _surface.Feedback.SetStatus($"Opened · {Path.GetFileName(path)}");
+        }
+        catch (Exception exception)
+        {
+            _surface.Feedback.FlashError($"Open failed · {exception.Message}");
+        }
     }
 
     private async void OnCommandSubmitted(
@@ -69,17 +124,30 @@ internal sealed class MainWindow : Window
         if (string.Equals(command, "preview", StringComparison.OrdinalIgnoreCase))
         {
             _ = _surface.RefreshPreviewAsync();
-            _surface.Feedback.SetStatus("Path-trace preview requested (GPU when available).");
+            _surface.Feedback.SetStatus("Raylib preview requested.");
             return;
         }
 
         if (string.Equals(command, "new material", StringComparison.OrdinalIgnoreCase))
         {
             _surface.SetMaterial(
-                AssetStudioBlankDocumentFactory.CreateBlankMaterial());
+                AssetStudioBlankDocumentFactory.CreateBlankMaterial(
+                    "material." + Guid.NewGuid().ToString("N")[..8],
+                    "Untitled Material"));
             _currentFilePath = null;
             _surface.Feedback.SetStatus(
                 "New blank material created.");
+            return;
+        }
+
+        if (string.Equals(command, "duplicate material", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_surface.TryDuplicateCurrentMaterial())
+            {
+                _surface.Feedback.FlashError("Duplicate requires an open look.");
+            }
+
+            _currentFilePath = null;
             return;
         }
 
@@ -118,6 +186,26 @@ internal sealed class MainWindow : Window
             return;
         }
 
+        if (command.StartsWith("save ", StringComparison.OrdinalIgnoreCase))
+        {
+            await SaveAsync(command[5..].Trim().Trim('"'));
+            return;
+        }
+
+        if (command.StartsWith("name ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_surface.TryRenameCurrentMaterial(command[5..].Trim().Trim('"')))
+                _surface.Feedback.FlashError("Name requires an open look.");
+            return;
+        }
+
+        if (command.StartsWith("id ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_surface.TrySetCurrentMaterialId(command[3..].Trim().Trim('"')))
+                _surface.Feedback.FlashError("Id requires an open look.");
+            return;
+        }
+
         if (string.Equals(command, "undo", StringComparison.OrdinalIgnoreCase))
         {
             _surface.Feedback.SetStatus(
@@ -149,7 +237,7 @@ internal sealed class MainWindow : Window
         if (string.Equals(command, "help", StringComparison.OrdinalIgnoreCase))
         {
             _surface.Feedback.SetStatus(
-                "Commands: new material · open · save · " +
+                "Commands: new material · open · save · save path · name · id · " +
                 "create instance · undo · redo · " +
                 "apply source · validate · preview · build · export · help");
             return;
@@ -202,20 +290,7 @@ internal sealed class MainWindow : Window
 
         try
         {
-            var path = file.Path.LocalPath;
-            var document = AssetStudioModulePersistence.DeserializeDocument(
-                await File.ReadAllTextAsync(path, Encoding.UTF8),
-                registry: VisualCompiler.CreateDefaultRegistry());
-            if (document.DocumentKind != AssetStudioDocumentKind.Material)
-            {
-                _surface.Feedback.FlashError(
-                    "Asset Studio opens material recipes. Scene assembly belongs in 4D Studio.");
-                return;
-            }
-
-            _surface.SetDocument(document);
-            _currentFilePath = path;
-            _surface.Feedback.SetStatus($"Opened · {Path.GetFileName(path)}");
+            await OpenPathAsync(file.Path.LocalPath);
         }
         catch (Exception exception)
         {
@@ -223,7 +298,7 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(string? requestedPath = null)
     {
         if (_surface.CurrentDocument is not { } document)
         {
@@ -231,7 +306,7 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        var path = _currentFilePath;
+        var path = string.IsNullOrWhiteSpace(requestedPath) ? _currentFilePath : requestedPath;
         if (string.IsNullOrWhiteSpace(path))
         {
             var file = await StorageProvider.SaveFilePickerAsync(

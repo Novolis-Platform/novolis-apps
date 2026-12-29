@@ -205,15 +205,9 @@ internal sealed class CadStudioChrome
 
         _w._modePlan = _w.ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
         _w._modeDraft3D = _w.ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
-        _w._modeModel = _w.ModeBtn("Model", StudioWorkspace.Model, "cad.studio.ws.model", "Model");
-        _w._modeStage = _w.ModeBtn("Stage", StudioWorkspace.Stage, "cad.studio.ws.stage", "Stage");
-        _w._modeRendering = _w.ModeBtn("Rendering", StudioWorkspace.Rendering, "cad.studio.ws.rendering", "Rendering");
         _w._modeSimulation = _w.ModeBtn("Simulation", StudioWorkspace.Simulation, "cad.studio.ws.simulation", "Simulation");
         toolbar.Children.Add(_w._modePlan);
         toolbar.Children.Add(_w._modeDraft3D);
-        _w._modeModel.IsVisible = false;
-        _w._modeStage.IsVisible = false;
-        _w._modeRendering.IsVisible = false;
         toolbar.Children.Add(_w._modeSimulation);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));
@@ -500,10 +494,6 @@ internal sealed class CadStudioChrome
         row.Children.Add(BuildDisplayTools());
         row.Children.Add(GroupRule());
         row.Children.Add(BuildViewTools());
-        row.Children.Add(GroupRule());
-        row.Children.Add(BuildModelTools());
-        row.Children.Add(BuildStageTools());
-        row.Children.Add(BuildRenderingTools());
     }
 
     public WrapPanel BuildModelTools()
@@ -565,6 +555,9 @@ internal sealed class CadStudioChrome
     {
         var inspect = ToolGroup();
         AddDraft3dTool(inspect, IconBtn("measure", _w.OnMeasure, "cad.studio.tool.measure", "Measure"));
+        AddDraft3dTool(inspect, IconBtn("boolean", () => _w.ExecBoolean("subtract"), "cad.studio.tool.boolean", "Boolean"));
+        AddDraft3dTool(inspect, IconBtn("mirror", () => _w.ExecCad(CadSessionActionIds.Symmetry), "cad.studio.tool.mirror", "Mirror"));
+        AddDraft3dTool(inspect, IconBtn("array", () => _w.ExecCad(CadSessionActionIds.Clone), "cad.studio.tool.array", "Linear array"));
         AddDraft3dTool(inspect, _w.MoreDraft3dTools());
         return inspect;
     }
@@ -575,6 +568,7 @@ internal sealed class CadStudioChrome
         AddDraft3dTool(display, IconBtn("wire", () => _w.SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.toolbar.wire", "Wireframe"));
         AddDraft3dTool(display, IconBtn("hidden", () => _w.SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.toolbar.hidden", "Hidden line"));
         AddDraft3dTool(display, IconBtn("shade", () => _w.SetDisplayMode(CadDraftDisplayMode.Shaded), "cad.studio.toolbar.shade", "Shaded"));
+        AddDraft3dTool(display, IconBtn("edges", () => _w.SetDisplayMode(CadDraftDisplayMode.ShadedEdges), "cad.studio.toolbar.shadededges", "Shaded with edges"));
         return display;
     }
 
@@ -985,7 +979,7 @@ internal sealed class CadStudioChrome
 
     public Control MoreDraft3dTools()
     {
-        var more = IconBtn("more", () => { }, "cad.studio.tool.more", "Revolve, sweep, loft, shell, chamfer, and mannequin");
+        var more = IconBtn("more", () => { }, "cad.studio.tool.more", "Revolve, boolean, mirror, array, chamfer, and mannequin");
         more.Flyout = new MenuFlyout
         {
             Items =
@@ -995,11 +989,17 @@ internal sealed class CadStudioChrome
                 FlyoutCmd("Loft", () => _w.ExecCad(CadSessionActionIds.Loft)),
                 FlyoutCmd("Shell", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Shell, "Shell thickness (m)", 0.01f, "distance")),
                 FlyoutCmd("Chamfer", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Chamfer, "Chamfer distance (m)", 0.01f, "distance")),
+                FlyoutCmd("Boolean subtract", () => _w.ExecBoolean("subtract")),
+                FlyoutCmd("Boolean union", () => _w.ExecBoolean("union")),
+                FlyoutCmd("Boolean intersect", () => _w.ExecBoolean("intersect")),
+                FlyoutCmd("Mirror", () => _w.ExecCad(CadSessionActionIds.Symmetry)),
+                FlyoutCmd("Linear array", () => _w.ExecCad(CadSessionActionIds.Clone)),
                 FlyoutCmd("Mannequin", () => _w.ExecCad(CadSessionActionIds.AddMannequin)),
                 FlyoutCmd("Sit", () => _w.ExecCadPose("sit")),
                 FlyoutCmd("Stand", () => _w.ExecCadPose("stand")),
             },
         };
+        more.Click += (_, _) => more.Flyout?.ShowAt(more);
         return more;
     }
 

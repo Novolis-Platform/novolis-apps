@@ -10,6 +10,7 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string LinkCadAction = "linkcad";
     public const string RefreshCadAction = "refreshcad";
     public const string BindLookAction = "bindlook";
+    public const string NewAction = "new";
 
     private readonly SceneSessionService _scene;
 
@@ -48,6 +49,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 LinkCadAction => LinkCad(command),
                 RefreshCadAction => RefreshCad(),
                 BindLookAction => BindLook(command),
+                NewAction => NewScene(),
                 _ => _scene.Execute(command),
             };
         }
@@ -77,6 +79,12 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         add => _scene.ActionResult += value;
         remove => _scene.ActionResult -= value;
+    }
+
+    private AgentCommandResult NewScene()
+    {
+        _scene.ReplaceDocument(SceneDocument.CreateEmpty(), path: null);
+        return Ok(NewAction, "New empty scene.");
     }
 
     private AgentCommandResult LinkCad(AgentCommand command)
