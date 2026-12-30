@@ -315,12 +315,12 @@ internal sealed class CadStudioRender : IStudioRenderHost
 
     async Task<(Vector3 Eye, Vector3 Target, float Fov, double Aspect)> ReadyCurrentViewCameraAsync()
     {
-        if (_w._walkabout)
+        if (_w._walkabout && _w._walkaboutWindow is { } walkabout)
         {
-            var host = _w._cadEditor.ModelHost;
+            var host = walkabout.Host;
             for (var i = 0; i < 20 && (host.Bounds.Width < 2 || host.Bounds.Height < 2); i++)
                 await Task.Delay(50);
-            var walk = _w._cadEditor.ModelRenderer.Walk;
+            var walk = walkabout.Renderer.Walk;
             var walkAspect = host.Bounds.Width / Math.Max(1.0, host.Bounds.Height);
             return (walk.Eye, walk.Target, walk.FieldOfViewDegrees, walkAspect);
         }
@@ -397,6 +397,7 @@ internal sealed class CadStudioRender : IStudioRenderHost
     {
         _w._cadEditor.ModelHost.SetHostActive(false);
         _w._shipEditor.ModelHost.SetHostActive(false);
+        _w._walkaboutWindow?.ReleaseHost();
         return new RestoreCaptureHosts(_w);
     }
 
@@ -604,32 +605,13 @@ internal sealed class CadStudioRender : IStudioRenderHost
         Directory.CreateDirectory(RenderFolder);
         var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         ApplyNamedCamera();
-        var walkabout = _w._walkabout;
         var (eye, target, fov, aspect) = await ReadyCurrentViewCameraAsync();
-        if (walkabout)
-        {
-            _w.SetWalkabout(false);
-            await Task.Delay(200);
-        }
-
         Settings.Normalize();
         var (width, height) = Settings.CurrentViewSize(aspect);
         var engine = Settings.Engine;
         _w._feedback.SetStatus($"Rendering {engine} current view from {eye.X:0.##},{eye.Y:0.##},{eye.Z:0.##}…");
-        try
-        {
-            using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
-            await Task.Run(() => RenderCurrentViewStill(path, engine, eye, target, fov, width, height));
-        }
-        catch (Exception)
-        {
-            if (walkabout)
-                _w.SetWalkabout(true);
-            throw;
-        }
-
-        if (walkabout)
-            _w.SetWalkabout(true);
+        using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
+        await Task.Run(() => RenderCurrentViewStill(path, engine, eye, target, fov, width, height));
         return path;
     }
 
@@ -724,12 +706,9 @@ internal sealed class CadStudioRender : IStudioRenderHost
 
         public void Dispose()
         {
-            var preview = _window._walkabout
-                || _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship;
             if (_window._workspace == StudioWorkspace.Ship)
                 _window._shipEditor.ModelHost.SetHostActive(true);
-            else if (preview)
-                _window._cadEditor.ModelHost.SetHostActive(true);
+            _window._walkaboutWindow?.RestoreHost();
         }
     }
 

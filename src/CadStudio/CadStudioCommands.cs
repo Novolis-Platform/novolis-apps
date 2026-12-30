@@ -210,9 +210,10 @@ internal sealed class CadStudioCommands
             return;
         }
 
-        if (_w._walkabout)
+        if (_w._walkabout && _w._walkaboutWindow is { } walkabout)
         {
-            _w._cadEditor.Fit();
+            walkabout.Renderer.Walk.PlaceAtOrigin();
+            walkabout.Host.RequestFrame();
             return;
         }
 

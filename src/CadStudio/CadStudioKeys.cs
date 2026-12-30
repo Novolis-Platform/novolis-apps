@@ -111,12 +111,6 @@ internal sealed class CadStudioKeys
             return;
         }
 
-        if (_w._walkabout)
-        {
-            _w.TryHandleFileKeys(e);
-            return;
-        }
-
         if (_w.TryHandleDraftEscape(e))
             return;
         if (MainWindow.IsDraftWorkspace(_w._workspace) && _w.TryHandleTypedToolKey(e))

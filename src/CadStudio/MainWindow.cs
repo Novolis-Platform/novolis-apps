@@ -133,6 +133,7 @@ internal sealed class MainWindow : Window
     internal bool _forceClose;
     internal StudioWorkspace _workspace = StudioWorkspace.Draft2D;
     internal bool _walkabout;
+    internal CadStudioWalkaboutWindow? _walkaboutWindow;
     internal bool _scenePresenting;
     internal SceneViewportBackendKind _sceneBackend = SceneViewportBackendKind.OpenGl;
     internal IDisposable? _shipAttachment;
@@ -279,7 +280,9 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        _walkabout = false;
+        if (workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
+            SetWalkabout(false);
+
         _views.SetStudioWorkspace(workspace);
     }
 
@@ -297,21 +300,41 @@ internal sealed class MainWindow : Window
     {
         if (_workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
             _views.SetStudioWorkspace(StudioWorkspace.Draft3D);
-        _views.CaptureLiveCamera();
         _walkabout = true;
-        _views.EnterWalkaboutRendering();
+        if (_walkaboutWindow is { IsVisible: true })
+        {
+            _walkaboutWindow.Activate();
+            RefreshModeChrome();
+            return;
+        }
+
+        _walkaboutWindow = new CadStudioWalkaboutWindow(_doc, _settings);
+        _walkaboutWindow.Closed += OnWalkaboutClosed;
+        _walkaboutWindow.Show(this);
+        _feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
+        RefreshModeChrome();
     }
 
     void LeaveWalkabout()
     {
-        if (!_walkabout)
+        if (!_walkabout && _walkaboutWindow is null)
             return;
         _walkabout = false;
-        _cadEditor.ModelRenderer.Walkabout = false;
-        var view = _workspace == StudioWorkspace.Simulation
-            ? StudioWorkspace.Simulation
-            : StudioWorkspace.Draft3D;
-        _views.SetStudioWorkspace(view);
+        var window = _walkaboutWindow;
+        _walkaboutWindow = null;
+        window?.Close();
+        RefreshModeChrome();
+        _feedback.SetStatus(DraftStatusLine());
+    }
+
+    void OnWalkaboutClosed(object? sender, EventArgs e)
+    {
+        if (_walkaboutWindow != sender)
+            return;
+        _walkaboutWindow = null;
+        _walkabout = false;
+        RefreshModeChrome();
+        _feedback.SetStatus(DraftStatusLine());
     }
 
     internal void EnterShipWorkspace()
@@ -777,8 +800,6 @@ internal sealed class MainWindow : Window
 
     internal void SetDisplayMode(CadDraftDisplayMode mode)
     {
-        if (_walkabout)
-            SetWalkabout(false);
         _commands.SetDisplayMode(mode);
     }
 

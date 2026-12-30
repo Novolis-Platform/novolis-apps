@@ -140,23 +140,15 @@ internal sealed class CadStudioViews
     public void EnterDraftWorkspace(StudioWorkspace workspace)
     {
         _w.StopScenePresenting();
-        var walk = _w._walkabout && workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation;
-        var cadWs = walk
-            ? CadWorkspace.Preview
-            : workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation
-                ? CadWorkspace.Modeling
-                : CadWorkspace.Cad;
-        _w._cadEditor.ModelRenderer.Walkabout = walk;
+        var cadWs = workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation
+            ? CadWorkspace.Modeling
+            : CadWorkspace.Cad;
+        _w._cadEditor.ModelRenderer.Walkabout = false;
         _w._cad.Execute(new CadCommandDto
         {
             ActionId = CadSessionActionIds.SetWorkspace,
             Workspace = CadWorkspaceMapping.ToStorage(cadWs),
         });
-        if (walk)
-        {
-            PlaceWalkabout();
-            return;
-        }
 
         if (workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
             return;
@@ -167,36 +159,6 @@ internal sealed class CadStudioViews
         }
 
         _w.SyncDraftOptionsUi();
-    }
-
-    void PlaceWalkabout()
-    {
-        var renderer = _w._cadEditor.ModelRenderer;
-        renderer.Walkabout = true;
-        if (_w._viewReady)
-        {
-            var orbit = new OrbitCameraRig
-            {
-                Yaw = _w._viewYaw,
-                Pitch = _w._viewPitch,
-                Distance = _w._viewDistance,
-                Target = _w._viewTarget,
-            };
-            renderer.PlaceWalkFrom(orbit.BuildEyePosition(), orbit.Target);
-        }
-        else
-            renderer.PlaceWalk();
-        _w._cadEditor.ModelHost.Focus();
-        _w._feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
-        _w.RefreshModeChrome();
-    }
-
-    public void EnterWalkaboutRendering()
-    {
-        EnterDraftWorkspace(_w._workspace == StudioWorkspace.Simulation
-            ? StudioWorkspace.Simulation
-            : StudioWorkspace.Draft3D);
-        FinishWorkspaceSwitch(sceneMode: false);
     }
 
     public void EnterSceneWorkspace(StudioWorkspace workspace)

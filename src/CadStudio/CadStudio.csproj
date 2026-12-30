@@ -27,6 +27,7 @@
     <LibraryReference Include="Novolis.Avalonia.Modeling" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.Query" />
+    <LibraryReference Include="Novolis.Cad.Evaluation" />
     <LibraryReference Include="Novolis.Cad.Rendering" />
     <LibraryReference Include="Novolis.Cad.Raylib" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
