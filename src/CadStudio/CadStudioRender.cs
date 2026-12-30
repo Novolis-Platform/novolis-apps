@@ -29,11 +29,26 @@ namespace CadStudio;
 internal sealed class CadStudioRender
 {
     private readonly MainWindow _w;
+    internal CadStudioRenderSettings Settings { get; } = CadStudioRenderSettings.Load();
     public CadStudioRender(MainWindow window) => _w = window;
+
+    public async Task OnRenderSettingsAsync()
+    {
+        if (await CadStudioRenderSettingsDialog.ShowAsync(_w, Settings))
+        {
+            _w._renderingPage?.RefreshSettings();
+            _w._feedback.SetStatus($"Render engine {Settings.Engine}, {Settings.Width}×{Settings.Height}.");
+        }
+    }
 
     public async Task OnExportCyclesAsync()
     {
         await OnRenderStillAsync("cycles", "document");
+    }
+
+    public async Task OnRenderEngineStillsAsync()
+    {
+        await OnRenderStillAsync(Settings.Engine, "document");
     }
 
     public async Task OnRenderStillAsync(string? engine = null, string? target = null)
@@ -75,8 +90,11 @@ internal sealed class CadStudioRender
 
     async Task<string?> PickRenderPathAsync(string engine, string target)
     {
+        Settings.Engine = CadStudioRenderSettings.NormalizeEngine(engine);
+        Settings.Save();
         if (engine is "cycles")
             return await PickCyclesFolderAsync(target);
+
         return await PickRenderPngPathAsync(engine);
     }
 
@@ -105,17 +123,20 @@ internal sealed class CadStudioRender
         return file?.TryGetLocalPath();
     }
 
-    void ExecuteRenderStill(string engine, string target, string path)
+    async void ExecuteRenderStill(string engine, string target, string path)
     {
         _w._feedback.SetStatus($"Rendering {engine}…");
-        var result = _w._cad.Execute(new CadCommandDto
+        var command = new CadCommandDto
         {
             ActionId = CadSessionActionIds.RenderStill,
             Path = path,
             Kind = engine,
             Realization = target,
             Mode = "iso",
-        });
+        };
+        var result = engine is "cycles" or "cpu" or "ilgpu" or "vulkan" or "raylib"
+            ? await Task.Run(() => _w._cad.Execute(command))
+            : _w._cad.Execute(command);
         if (result.Ok)
             _w._feedback.Flash(result.Message);
         else
@@ -132,7 +153,9 @@ internal sealed class CadStudioRender
         {
             if (engine is "raylib" or "model")
                 return RenderRaylibStill(command);
-            if (engine is "cpu" or "vulkan")
+            if (engine is "cycles")
+                return RenderCyclesStill(command);
+            if (CadStudioRenderSettings.IsPathTrace(engine))
                 return RenderPathTraceStill(command, engine);
             return RenderSceneStill(command, engine);
         }
@@ -148,12 +171,54 @@ internal sealed class CadStudioRender
         using var hidden = HideUnselectedForRender(command);
         try
         {
-            CadStudioCapture.WriteRaylibStill(_w._doc.Document, command.Path!, RenderSolidIds(command));
+            CadStudioCapture.WriteRaylibStill(
+                _w._doc.Document,
+                command.Path!,
+                RenderSolidIds(command),
+                Settings.Width,
+                Settings.Height);
             return RenderStillOk(command.Path!);
         }
         catch (Exception ex)
         {
             return RenderStillFailure(ex.Message, "raylib");
+        }
+    }
+
+    public CadCommandResultDto RenderCyclesStill(CadCommandDto command)
+    {
+        try
+        {
+            var folder = command.Path!;
+            if (folder.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                var solids = CadTourSolids.Remaining(_w._doc.Document, solidIds: RenderSolidIds(command));
+                var iso = CadStillRig.DefaultViews(solids, ["iso"])[0];
+                CadStudioCapture.WriteCyclesStill(
+                    _w._doc.Document,
+                    folder,
+                    iso,
+                    Settings.ToCyclesOptions(),
+                    RenderSolidIds(command));
+                return RenderStillOk(folder);
+            }
+
+            var written = CadStudioCapture.WriteCyclesViews(
+                _w._doc.Document,
+                folder,
+                Settings.ToCyclesOptions(),
+                RenderSolidIds(command));
+            return new CadCommandResultDto
+            {
+                Ok = true,
+                ActionId = CadSessionActionIds.RenderStill,
+                Message = folder,
+                Paths = written.ToArray(),
+            };
+        }
+        catch (Exception ex)
+        {
+            return RenderStillFailure(ex.Message, "cycles");
         }
     }
 
@@ -166,7 +231,11 @@ internal sealed class CadStudioRender
                 _w._doc.Document,
                 command.Path!,
                 vulkan: engine == "vulkan",
-                RenderSolidIds(command));
+                RenderSolidIds(command),
+                Settings.Width,
+                Settings.Height,
+                Settings.PathTraceSamples,
+                backend: engine);
             return RenderStillOk(command.Path!);
         }
         catch (Exception ex)
@@ -436,16 +505,40 @@ internal sealed class CadStudioRender
         var eye = orbit.BuildEyePosition();
         var target = orbit.Target;
         var fov = orbit.FieldOfViewDegrees;
-        const int width = 3840;
-        const int height = 2160;
-        _w._feedback.SetStatus("Rendering current view…");
+        Settings.Normalize();
+        var width = Settings.Width;
+        var height = Settings.Height;
+        var engine = Settings.Engine;
+        _w._feedback.SetStatus($"Rendering {engine} current view…");
         try
         {
-            using var hosts = ReleaseCaptureHosts();
+            using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
             await Task.Run(() =>
             {
                 var solids = CadTourSolids.Remaining(_w._doc.Document);
                 var camera = CadStudioCapture.CurrentViewCamera(eye, target, fov, width / (float)height, solids);
+                if (engine is "cycles")
+                {
+                    CadStudioCapture.WriteCyclesStill(_w._doc.Document, path, camera, Settings.ToCyclesOptions());
+                    return;
+                }
+
+                if (CadStudioRenderSettings.IsPathTrace(engine))
+                {
+                    CadStudioCapture.WritePathTraceStill(
+                        _w._doc.Document,
+                        path,
+                        vulkan: engine == "vulkan",
+                        width: width,
+                        height: height,
+                        samples: Settings.PathTraceSamples,
+                        eye: eye,
+                        target: target,
+                        fieldOfViewDegrees: fov,
+                        backend: engine);
+                    return;
+                }
+
                 CadStudioCapture.WriteRaylibStill(_w._doc.Document, path, width: width, height: height, camera: camera);
             });
         }

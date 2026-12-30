@@ -3,11 +3,13 @@ using Novolis.Avalonia.Modeling;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.Raylib;
+using Novolis.Cad.Rendering;
 using Novolis.Cad.SceneBridge;
 using Novolis.Cad.SceneBridge.Tessellation;
 using Novolis.Math.Geometry;
 using Novolis.Modeling;
 using Novolis.Rendering.Backends.Cpu;
+using Novolis.Rendering.Backends.Igpu;
 using Novolis.Rendering.Backends.Vulkan;
 using Novolis.Rendering.Compile;
 using Novolis.Rendering.Runtime;
@@ -33,6 +35,38 @@ internal static class CadStudioCapture
         CopyPng(Path.Combine(folder, "still.png"), path);
         if (camera is not null)
             FlipPngHorizontal(path);
+    }
+
+    public static void WriteCyclesStill(
+        CadDocument document,
+        string path,
+        CadRenderView camera,
+        RenderOptions options,
+        IReadOnlyCollection<Guid>? solidIds = null)
+    {
+        var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
+        if (solids.Count == 0)
+            throw new InvalidOperationException("Document has no drawable mesh.");
+        var folder = Path.Combine(Path.GetTempPath(), "cadstudio-cycles-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var quality = options with { CacheDirectory = options.CacheDirectory ?? Path.Combine(folder, "cache") };
+        CadCycles.Render(folder, document, solids, [camera with { Name = "still" }], quality);
+        CopyPng(Path.Combine(folder, "still.png"), path);
+    }
+
+    public static IReadOnlyList<string> WriteCyclesViews(
+        CadDocument document,
+        string folder,
+        RenderOptions options,
+        IReadOnlyCollection<Guid>? solidIds = null,
+        IReadOnlyList<string>? views = null)
+    {
+        return CadCycles.RenderDocument(
+            folder,
+            document,
+            options: options,
+            solidIds: solidIds,
+            views: views);
     }
 
     public static CadRenderView CurrentViewCamera(
@@ -72,7 +106,11 @@ internal static class CadStudioCapture
         IReadOnlyCollection<Guid>? solidIds = null,
         int width = 960,
         int height = 540,
-        int samples = 48)
+        int samples = 48,
+        Vector3? eye = null,
+        Vector3? target = null,
+        float fieldOfViewDegrees = 42f,
+        string? backend = null)
     {
         var sceneDoc = CadSceneBridge.ToSceneDocument(document, new CadSceneBridgeOptions
         {
@@ -82,18 +120,24 @@ internal static class CadStudioCapture
         var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
         AddStudioSet(sceneDoc, solids);
         var compiled = SceneCompiler.Compile(SceneDocumentRenderingBridge.ToScene(sceneDoc));
-        var camera = LitCamera(solids, width / (float)height);
-        IRayTracingBackend backend = vulkan
-            ? new VulkanRayTracingBackend(deterministic: true)
-            : new CpuRayTracingBackend(deterministic: true);
-        backend.ResizeAsync(width, height).GetAwaiter().GetResult();
-        backend.UploadSceneAsync(compiled).GetAwaiter().GetResult();
+        var camera = eye is { } from && target is { } to
+            ? CameraSnapshot.LookAt(from, to, Vector3.UnitY, fieldOfViewDegrees, width / (float)height)
+            : LitCamera(solids, width / (float)height);
+        var kind = CadStudioRenderSettings.NormalizeEngine(backend ?? (vulkan ? "vulkan" : "cpu"));
+        IRayTracingBackend tracer = kind switch
+        {
+            "vulkan" => new VulkanRayTracingBackend(deterministic: true),
+            "ilgpu" => new IlgpuRayTracingBackend(),
+            _ => new CpuRayTracingBackend(deterministic: true),
+        };
+        tracer.ResizeAsync(width, height).GetAwaiter().GetResult();
+        tracer.UploadSceneAsync(compiled).GetAwaiter().GetResult();
         for (var sample = 0; sample < samples; sample++)
-            backend.RenderAsync(camera, sample).GetAwaiter().GetResult();
-        if (!backend.Output.TryGetCpuPixels(out var pixels, out var w, out var h))
+            tracer.RenderAsync(camera, sample).GetAwaiter().GetResult();
+        if (!tracer.Output.TryGetCpuPixels(out var pixels, out var w, out var h))
             throw new InvalidOperationException("Path tracer produced no pixels.");
         WritePng(path, pixels, w, h);
-        if (backend is IDisposable disposable)
+        if (tracer is IDisposable disposable)
             disposable.Dispose();
     }
 

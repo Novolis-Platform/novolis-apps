@@ -27,10 +27,12 @@
     <LibraryReference Include="Novolis.Avalonia.Modeling" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.Query" />
+    <LibraryReference Include="Novolis.Cad.Rendering" />
     <LibraryReference Include="Novolis.Cad.Raylib" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
     <LibraryReference Include="Novolis.Rendering.Compile" />
     <LibraryReference Include="Novolis.Rendering.Backends.Cpu" />
+    <LibraryReference Include="Novolis.Rendering.Backends.Igpu" />
     <LibraryReference Include="Novolis.Rendering.Backends.Vulkan" />
     <LibraryReference Include="Novolis.Rendering.Runtime" />
     <LibraryReference Include="Novolis.Rendering.Scene" />

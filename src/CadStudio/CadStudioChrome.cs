@@ -409,7 +409,7 @@ internal sealed class CadStudioChrome
 
     public RenderingPage CreateRenderingPage(SceneEditorSurface surface)
     {
-        var page = new RenderingPage(_w._scene, surface);
+        var page = new RenderingPage(_w._scene, surface, _w._render.Settings);
         page.SetStatus(text => _w._feedback.SetStatus(text));
         page.SetPreview(path =>
         {
@@ -417,6 +417,8 @@ internal sealed class CadStudioChrome
             return Task.CompletedTask;
         });
         page.SetSaveAs(() => _w.OnSaveCurrentViewAsync());
+        page.SetRenderCurrent(() => _w.OnRenderCurrentView());
+        page.SetOpenSettings(() => _ = _w.OnRenderSettingsAsync());
         return page;
     }
 

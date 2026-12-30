@@ -860,6 +860,8 @@ internal sealed class MainWindow : Window
 
     internal async Task OnExportCyclesAsync() => await _render.OnExportCyclesAsync();
 
+    internal async Task OnRenderEngineStillsAsync() => await _render.OnRenderEngineStillsAsync();
+
     internal async Task OnRenderStillAsync(string? engine = null, string? target = null) =>
         await _render.OnRenderStillAsync(engine, target);
 
@@ -878,6 +880,8 @@ internal sealed class MainWindow : Window
     internal void OnClearSlice() => _render.OnClearSlice();
 
     internal void OnRenderCurrentView() => _render.OnRenderCurrentView();
+
+    internal async Task OnRenderSettingsAsync() => await _render.OnRenderSettingsAsync();
 
     internal void ShowRenderPreview(string path) => _render.ShowRenderPreview(path);
 

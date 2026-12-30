@@ -16,20 +16,30 @@ internal sealed class RenderingPage : UserControl
 {
     private readonly SceneSessionService _scene;
     private readonly SceneEditorSurface _surface;
+    private readonly CadStudioRenderSettings _settings;
     private readonly ListBox _cameras = new() { MinHeight = 120 };
+    private readonly ComboBox _engine;
+    private readonly ComboBox _preset;
     private Action<string>? _status;
     private Func<string, Task>? _preview;
     private Func<Task>? _saveAs;
+    private Action? _renderCurrent;
+    private Action? _openSettings;
+    private bool _refreshing;
 
-    public RenderingPage(SceneSessionService scene, SceneEditorSurface surface)
+    public RenderingPage(SceneSessionService scene, SceneEditorSurface surface, CadStudioRenderSettings settings)
     {
         _scene = scene;
         _surface = surface;
+        _settings = settings;
         _scene.DocumentChanged += RefreshLists;
         AgentProperties.SetId(_cameras, "cad.studio.rendering.cameras");
 
+        _engine = EngineBox();
+        _preset = PresetBox();
         var look = ActionButton("Look through", "cad.studio.rendering.camera.look", LookThrough);
         var addCamera = ActionButton("Add camera from view", "cad.studio.rendering.camera.add", AddCameraFromView);
+        var settingsButton = ActionButton("Render settings…", "cad.studio.rendering.render.settings", OpenSettings);
         var render = ActionButton("Render current view", "cad.studio.rendering.render.current", RenderCurrentView);
         var save = ActionButton("Save current preview…", "cad.studio.rendering.render.save", () => _ = SaveCurrent());
 
@@ -46,12 +56,18 @@ internal sealed class RenderingPage : UserControl
                     addCamera,
                     look,
                     Title("Render"),
+                    Label("Engine"),
+                    _engine,
+                    Label("Quality preset"),
+                    _preset,
+                    settingsButton,
                     render,
                     save,
                 },
             },
         };
         RefreshLists();
+        RefreshSettings();
     }
 
     public void SetStatus(Action<string> status) => _status = status;
@@ -59,6 +75,18 @@ internal sealed class RenderingPage : UserControl
     public void SetPreview(Func<string, Task> preview) => _preview = preview;
 
     public void SetSaveAs(Func<Task> saveAs) => _saveAs = saveAs;
+
+    public void SetRenderCurrent(Action renderCurrent) => _renderCurrent = renderCurrent;
+
+    public void SetOpenSettings(Action openSettings) => _openSettings = openSettings;
+
+    public void RefreshSettings()
+    {
+        _refreshing = true;
+        _engine.SelectedItem = CadStudioRenderSettings.EngineLabel(_settings.Engine);
+        _preset.SelectedItem = _settings.Preset;
+        _refreshing = false;
+    }
 
     public void EnsureDefaultCameras()
     {
@@ -109,7 +137,18 @@ internal sealed class RenderingPage : UserControl
 
     public void RenderCurrent() => RenderCurrentView();
 
-    private async void RenderCurrentView()
+    private void RenderCurrentView()
+    {
+        if (_renderCurrent is not null)
+        {
+            _renderCurrent();
+            return;
+        }
+
+        _ = RenderCurrentViewFallbackAsync();
+    }
+
+    private async Task RenderCurrentViewFallbackAsync()
     {
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -128,6 +167,52 @@ internal sealed class RenderingPage : UserControl
         else
             _status?.Invoke(written);
     }
+
+    private void OpenSettings() => _openSettings?.Invoke();
+
+    private ComboBox EngineBox()
+    {
+        var box = new ComboBox
+        {
+            ItemsSource = CadStudioRenderSettings.EngineLabels,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        AgentProperties.SetId(box, "cad.studio.rendering.engine");
+        box.SelectionChanged += (_, _) =>
+        {
+            if (_refreshing || box.SelectedItem is not string engine)
+                return;
+            _settings.Engine = CadStudioRenderSettings.NormalizeEngine(engine);
+            _settings.Save();
+            _status?.Invoke($"Render engine {_settings.Engine}.");
+        };
+        return box;
+    }
+
+    private ComboBox PresetBox()
+    {
+        var box = new ComboBox
+        {
+            ItemsSource = new[] { "preview", "interactive", "standard", "cinematic", "hero" },
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        AgentProperties.SetId(box, "cad.studio.rendering.preset");
+        box.SelectionChanged += (_, _) =>
+        {
+            if (_refreshing || box.SelectedItem is not string preset)
+                return;
+            _settings.ApplyPreset(preset);
+            _settings.Save();
+            _status?.Invoke($"Render preset {_settings.Preset}, {_settings.Width}×{_settings.Height}.");
+        };
+        return box;
+    }
+
+    private static TextBlock Label(string text) => new()
+    {
+        Text = text,
+        Foreground = GraphicalProfile.TextBrush,
+    };
 
     private async Task SaveCurrent()
     {
