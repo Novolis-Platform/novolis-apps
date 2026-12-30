@@ -1,0 +1,148 @@
+using System.Numerics;
+using Avalonia.Controls;
+using Novolis.Avalonia.Modeling;
+using Novolis.Avalonia.Modeling.Services;
+using Novolis.Avalonia.Modeling.Session;
+using Novolis.Avalonia.Modeling.Ui;
+using Novolis.Avalonia.Render;
+using Novolis.Modeling;
+
+namespace FourDStudio;
+
+/// <summary>Hosts the shared studio renderer inside 4D Studio.</summary>
+internal sealed class FourDStudioRender : IStudioRenderHost
+{
+    readonly MainWindow _window;
+    readonly SceneSessionService _session;
+    readonly SceneEditorSurface _surface;
+    readonly StudioRenderSession _render;
+
+    public FourDStudioRender(MainWindow window, SceneSessionService session, SceneEditorSurface surface)
+    {
+        _window = window;
+        _session = session;
+        _surface = surface;
+        Settings = StudioRenderSettings.Load(SettingsPath);
+        if (!File.Exists(SettingsPath))
+        {
+            Settings.ApplyPreset("hero");
+            Settings.Engine = "cpu";
+        }
+
+        _render = new StudioRenderSession(this, StudioRenderIds.FourD);
+    }
+
+    public StudioRenderSettings Settings { get; }
+
+    public Window Owner => _window;
+
+    public string SettingsPath =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis",
+            "4D Studio",
+            "render-settings.json");
+
+    public string RenderFolder =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Novolis",
+            "4D Studio",
+            "renders");
+
+    public IReadOnlyList<string> CameraNames =>
+        _session.Document.Nodes.OfType<CameraNode>()
+            .Select(node => string.IsNullOrWhiteSpace(node.Name) ? "Camera" : node.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    public Task OpenSettingsAsync() => _render.OpenSettingsAsync();
+
+    public Task RenderToPictureViewerAsync() => _render.RenderToPictureViewerAsync();
+
+    public void ShowPictureViewer()
+    {
+        var latest = LatestRender();
+        if (latest is null)
+        {
+            FlashError("No render yet.");
+            return;
+        }
+
+        _render.ShowPictureViewer(latest);
+    }
+
+    public async Task PrepareFrameAsync(int frame, CancellationToken cancellation = default)
+    {
+        var time = frame / (float)Math.Max(1, Settings.Fps);
+        _session.Execute(new Novolis.Agent.Core.AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetTime,
+            Distance = time,
+        }.With("time", time));
+        _surface.Viewport.RequestPresent();
+        await Task.Delay(40, cancellation);
+    }
+
+    public async Task<string> RenderCurrentAsync(CancellationToken cancellation = default)
+    {
+        Directory.CreateDirectory(RenderFolder);
+        var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        ApplyNamedCamera();
+        var orbit = _surface.Viewport.Camera.Orbit;
+        var eye = orbit.BuildEyePosition();
+        var target = orbit.Target;
+        var fov = orbit.FieldOfViewDegrees;
+        var aspect = _surface.Viewport.Bounds.Width / Math.Max(1.0, _surface.Viewport.Bounds.Height);
+        var (width, height) = Settings.CurrentViewSize(aspect);
+        SetStatus($"Rendering {Settings.Engine} current view…");
+        await Task.Run(() => FourDStudioCapture.WriteStill(_session.Document, path, eye, target, fov, Settings, width, height), cancellation);
+        return path;
+    }
+
+    public async Task SavePreviewAsync()
+    {
+        Directory.CreateDirectory(RenderFolder);
+        var path = Path.Combine(RenderFolder, $"preview-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        if (!await SceneViewportExporter.ExportViewportPngAsync(_surface.Viewport, path))
+        {
+            FlashError("Preview capture failed.");
+            return;
+        }
+
+        _render.ShowPictureViewer(path);
+        SetStatus($"Saved preview {path}");
+    }
+
+    public void SetStatus(string message) => _surface.StatusBar.SetNotice(message);
+
+    public void FlashError(string message) => _surface.StatusBar.SetNotice(message);
+
+    void ApplyNamedCamera()
+    {
+        if (string.IsNullOrWhiteSpace(Settings.Camera))
+            return;
+        var camera = _session.Document.Nodes.OfType<CameraNode>()
+            .FirstOrDefault(node => string.Equals(node.Name, Settings.Camera, StringComparison.OrdinalIgnoreCase));
+        if (camera is null)
+            return;
+        _session.Execute(new Novolis.Agent.Core.AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetActiveCamera,
+            NodeId = camera.Id.ToString(),
+        });
+        _surface.Viewport.Camera.FollowDocumentCamera = true;
+        _surface.Viewport.Camera.ApplyActiveCameraFromDocument();
+        _surface.Viewport.RequestPresent();
+    }
+
+    string? LatestRender()
+    {
+        if (!Directory.Exists(RenderFolder))
+            return null;
+        return Directory.GetFiles(RenderFolder, "render-*.*")
+            .Concat(Directory.GetFiles(RenderFolder, "preview-*.*"))
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
+    }
+}

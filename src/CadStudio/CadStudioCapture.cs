@@ -121,7 +121,8 @@ internal static class CadStudioCapture
         Vector3? eye = null,
         Vector3? target = null,
         float fieldOfViewDegrees = 42f,
-        string? backend = null)
+        string? backend = null,
+        bool keepAlpha = false)
     {
         var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
         var currentView = eye is not null && target is not null;
@@ -157,7 +158,7 @@ internal static class CadStudioCapture
             tracer.RenderAsync(camera, sample).GetAwaiter().GetResult();
         if (!tracer.Output.TryGetCpuPixels(out var pixels, out var w, out var h))
             throw new InvalidOperationException("Path tracer produced no pixels.");
-        WritePng(path, pixels, w, h);
+        WritePng(path, pixels, w, h, keepAlpha);
         if (tracer is IDisposable disposable)
             disposable.Dispose();
     }
@@ -202,6 +203,14 @@ internal static class CadStudioCapture
             new(center + new Vector3(0f, span * 1.7f, 0f), center, watts, span * 2.2f, span * 2.2f, new Vector3(0.82f, 0.88f, 1f)),
             new(center + new Vector3(0f, -span * 0.15f, 0f), center + Vector3.UnitY, watts * 0.4, span * 2.4f, span * 2.4f, new Vector3(0.62f, 0.58f, 0.52f)),
         ];
+    }
+
+    public static CadAreaLight[] ScaleAmbient(CadAreaLight[] lights, double strength, bool ambientOcclusion)
+    {
+        var scale = ambientOcclusion ? strength : strength * 0.35;
+        if (System.Math.Abs(scale - 1) < 1e-4)
+            return lights;
+        return lights.Select(light => light with { Watts = light.Watts * scale }).ToArray();
     }
 
     static CompiledScene CompileTourScene(IReadOnlyList<CadTourSolid> solids)
@@ -295,7 +304,7 @@ internal static class CadStudioCapture
         File.Copy(source, dest, overwrite: true);
     }
 
-    static void WritePng(string path, ReadOnlySpan<Rgba32> pixels, int width, int height)
+    public static void WritePng(string path, ReadOnlySpan<Rgba32> pixels, int width, int height, bool keepAlpha = false)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrWhiteSpace(dir))
@@ -306,7 +315,8 @@ internal static class CadStudioCapture
             for (var x = 0; x < width; x++)
             {
                 var pixel = pixels[y * width + x];
-                bitmap.SetPixel(x, y, new SKColor(pixel.R, pixel.G, pixel.B, pixel.A == 0 ? (byte)255 : pixel.A));
+                var alpha = keepAlpha ? pixel.A : (pixel.A == 0 ? (byte)255 : pixel.A);
+                bitmap.SetPixel(x, y, new SKColor(pixel.R, pixel.G, pixel.B, alpha));
             }
         }
 

@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="TUnit" />
     <LibraryReference Include="Novolis.Avalonia.Cad" />
+    <LibraryReference Include="Novolis.Avalonia.Render" />
     <LibraryReference Include="Novolis.Avalonia.Modeling" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.Query" />

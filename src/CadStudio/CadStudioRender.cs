@@ -18,6 +18,7 @@ using Novolis.Avalonia.Cad.Services;
 using Novolis.Avalonia.Cad.Session;
 using Novolis.Avalonia.Cad.Ui;
 using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Avalonia.Render;
 using Novolis.Avalonia.Studio;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
@@ -27,19 +28,42 @@ using System.Numerics;
 
 namespace CadStudio;
 
-internal sealed class CadStudioRender
+internal sealed class CadStudioRender : IStudioRenderHost
 {
     private readonly MainWindow _w;
+    private readonly StudioRenderSession _session;
     internal CadStudioRenderSettings Settings { get; } = CadStudioRenderSettings.Load();
-    public CadStudioRender(MainWindow window) => _w = window;
+    public CadStudioRender(MainWindow window)
+    {
+        _w = window;
+        _session = new StudioRenderSession(this, StudioRenderIds.Cad);
+    }
+
+    Window IStudioRenderHost.Owner => _w;
+    StudioRenderSettings IStudioRenderHost.Settings => Settings;
+    public string SettingsPath => CadStudioRenderSettings.DefaultPath;
+    public string RenderFolder => Path.Combine(CadStudioDataMigration.DefaultRoot, "renders");
+    public IReadOnlyList<string> CameraNames =>
+        _w._scene.Document.Nodes.OfType<CameraNode>()
+            .Select(node => string.IsNullOrWhiteSpace(node.Name) ? "Camera" : node.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    public Task PrepareFrameAsync(int frame, CancellationToken cancellation = default) => Task.CompletedTask;
+
+    public async Task<string> RenderCurrentAsync(CancellationToken cancellation = default) =>
+        await RenderCurrentViewToPathAsync();
+
+    public void SetStatus(string message) => _w._feedback.SetStatus(message);
+
+    public void FlashError(string message) => _w._feedback.FlashError(message);
+
+    public Task SavePreviewAsync() => OnSaveCurrentPreviewAsync();
 
     public async Task OnRenderSettingsAsync()
     {
-        if (await CadStudioRenderSettingsDialog.ShowAsync(_w, Settings))
-        {
-            _w._renderingPage?.RefreshSettings();
-            _w._feedback.SetStatus($"Render engine {Settings.Engine}, {Settings.Width}×{Settings.Height}.");
-        }
+        await _session.OpenSettingsAsync();
+        _w._renderingPage?.RefreshSettings();
     }
 
     public async Task OnExportCyclesAsync()
@@ -236,8 +260,9 @@ internal sealed class CadStudioRender
                 RenderSolidIds(command),
                 Settings.Width,
                 Settings.Height,
-                Settings.PathTraceSamples,
-                backend: engine);
+                Settings.EffectivePathTraceSamples,
+                backend: engine,
+                keepAlpha: Settings.TransparentBackground || Settings.Alpha);
             return RenderStillOk(command.Path!);
         }
         catch (Exception ex)
@@ -324,7 +349,7 @@ internal sealed class CadStudioRender
                 path,
                 camera,
                 Settings.ToCyclesOptions(width, height),
-                environment: CadStudioCapture.AmbientLights(solids));
+                environment: CadStudioCapture.ScaleAmbient(CadStudioCapture.AmbientLights(solids), Settings.AmbientStrength, Settings.AmbientOcclusion));
             return;
         }
 
@@ -336,11 +361,12 @@ internal sealed class CadStudioRender
                 vulkan: engine == "vulkan",
                 width: width,
                 height: height,
-                samples: Settings.PathTraceSamples,
+                samples: Settings.EffectivePathTraceSamples,
                 eye: eye,
                 target: target,
                 fieldOfViewDegrees: fov,
-                backend: engine);
+                backend: engine,
+                keepAlpha: Settings.TransparentBackground || Settings.Alpha);
             return;
         }
 
@@ -569,15 +595,15 @@ internal sealed class CadStudioRender
             _w._feedback.SetStatus(result.Message);
     }
 
-    public async void OnRenderCurrentView()
+    public async void OnRenderCurrentView() => await _session.RenderToPictureViewerAsync();
+
+    public void ShowRenderPreview(string path) => _session.ShowPictureViewer(path);
+
+    async Task<string> RenderCurrentViewToPathAsync()
     {
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Novolis",
-            "CAD Studio",
-            "renders");
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        Directory.CreateDirectory(RenderFolder);
+        var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        ApplyNamedCamera();
         var walkabout = _w._workspace == StudioWorkspace.Walkabout;
         var (eye, target, fov, aspect) = await ReadyCurrentViewCameraAsync();
         if (walkabout)
@@ -595,74 +621,35 @@ internal sealed class CadStudioRender
             using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
             await Task.Run(() => RenderCurrentViewStill(path, engine, eye, target, fov, width, height));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             if (walkabout)
                 _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
-            _w._feedback.FlashError(ex.Message);
-            return;
+            throw;
         }
 
         if (walkabout)
             _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
-        ShowRenderPreview(path);
-        _w._feedback.SetStatus($"Rendered {path}");
+        return path;
     }
 
-    public void ShowRenderPreview(string path)
+    void ApplyNamedCamera()
     {
-        var viewer = new CadStudioRenderViewer(path);
-        var save = new Button
+        if (string.IsNullOrWhiteSpace(Settings.Camera))
+            return;
+        var camera = _w._scene.Document.Nodes.OfType<CameraNode>()
+            .FirstOrDefault(node => string.Equals(node.Name, Settings.Camera, StringComparison.OrdinalIgnoreCase));
+        if (camera is null)
+            return;
+        _w._scene.Execute(new Novolis.Agent.Core.AgentCommand
         {
-            Content = "Save As…",
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            Margin = new Thickness(8),
-        };
-        AgentProperties.SetId(save, "cad.studio.render.saveAs");
-        var close = new Button
-        {
-            Content = "Close",
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            Margin = new Thickness(8),
-        };
-        AgentProperties.SetId(close, "cad.studio.render.close");
-        var status = new TextBlock
-        {
-            Text = path,
-            Margin = new Thickness(8, 8, 8, 0),
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-        };
-        var bar = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(save, Dock.Right);
-        DockPanel.SetDock(close, Dock.Right);
-        bar.Children.Add(save);
-        bar.Children.Add(close);
-        bar.Children.Add(viewer.Toolbar);
-        bar.Children.Add(status);
-        var layout = new DockPanel();
-        DockPanel.SetDock(bar, Dock.Bottom);
-        layout.Children.Add(bar);
-        layout.Children.Add(viewer);
-        var window = new Window
-        {
-            Title = "Current view",
-            Width = 1280,
-            Height = 800,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = layout,
-            Background = GraphicalProfile.BackgroundBrush,
-        };
-        AgentProperties.SetId(window, "cad.studio.render.viewer");
-        save.Click += async (_, _) =>
-        {
-            var saved = await SaveRenderCopyAsync(path);
-            if (saved is not null)
-                status.Text = saved;
-        };
-        close.Click += (_, _) => window.Close();
-        window.Closed += (_, _) => viewer.Dispose();
-        window.Show(_w);
+            ActionId = SceneSessionActionIds.SetActiveCamera,
+            NodeId = camera.Id.ToString(),
+        });
+        _w._sceneEditor.Viewport.Camera.FollowDocumentCamera = true;
+        _w._sceneEditor.Viewport.Camera.ApplyActiveCameraFromDocument();
+        var orbit = _w._sceneEditor.Viewport.Camera.Orbit;
+        _w._cadEditor.Draft3DViewport.SetOrbit(orbit.Yaw, orbit.Pitch);
     }
 
     public async Task OnSaveCurrentViewAsync() => await OnSaveCurrentPreviewAsync();
@@ -699,20 +686,34 @@ internal sealed class CadStudioRender
 
     async Task<string?> SaveRenderCopyAsync(string sourcePath)
     {
+        var format = StudioRenderSettings.NormalizeFormat(Settings.Format);
         var file = await _w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save render",
-            SuggestedFileName = Path.GetFileName(sourcePath),
+            SuggestedFileName = Path.GetFileNameWithoutExtension(sourcePath) + StudioRenderImage.Extension(format),
             FileTypeChoices =
             [
                 new FilePickerFileType("PNG image") { Patterns = ["*.png"] },
+                new FilePickerFileType("JPEG image") { Patterns = ["*.jpg", "*.jpeg"] },
             ],
         });
         var dest = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(dest))
             return null;
-        File.Copy(sourcePath, dest, overwrite: true);
-        return dest;
+        var destFormat = dest.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+            || dest.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+            ? "jpeg"
+            : "png";
+        return StudioRenderImage.CopyAs(sourcePath, dest, destFormat);
+    }
+
+    public string? LatestRender()
+    {
+        if (!Directory.Exists(RenderFolder))
+            return null;
+        return Directory.GetFiles(RenderFolder, "render-*.*")
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
     }
 
     sealed class RestoreCaptureHosts : IDisposable

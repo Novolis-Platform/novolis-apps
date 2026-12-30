@@ -13,6 +13,7 @@
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
     <LibraryReference Include="Novolis.Visual.Materials" />
+    <LibraryReference Include="Novolis.Avalonia.Render" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\FourDStudio\FourDStudio.csproj" />

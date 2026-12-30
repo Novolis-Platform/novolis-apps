@@ -23,6 +23,7 @@ internal sealed class MainWindow : Window
     private readonly ComboBox _looks;
     private readonly FourDTimelineBar _timeline;
     private readonly Button _playButton;
+    private readonly FourDStudioRender _render;
     private float _time;
     private bool _playing;
 
@@ -38,6 +39,7 @@ internal sealed class MainWindow : Window
         GraphicalProfileBinding.Bind(this, ForegroundProperty, GraphicalProfile.TextResourceKey);
 
         _surface = new SceneEditorSurface(session, composeDefaultLayout: false);
+        _render = new FourDStudioRender(this, session, _surface);
         _looks = BuildLookCatalog();
         WireLookHandlers();
         _play = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
@@ -105,10 +107,33 @@ internal sealed class MainWindow : Window
         GraphicalProfileBinding.Bind(status, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
         GraphicalProfileBinding.Bind(status, Border.BackgroundProperty, GraphicalProfile.SurfaceResourceKey);
 
+        var menu = BuildRenderMenu();
+        menu[DockPanel.DockProperty] = Dock.Top;
         return new DockPanel
         {
-            Children = { chrome, status, timeline, center },
+            Children = { menu, chrome, status, timeline, center },
         };
+    }
+
+    private Menu BuildRenderMenu()
+    {
+        var render = new MenuItem { Header = "Render" };
+        render.Items.Add(MenuCmd("Current view", () => _ = _render.RenderToPictureViewerAsync(), "fourd.render.current"));
+        render.Items.Add(MenuCmd("Picture Viewer", _render.ShowPictureViewer, "fourd.render.viewer.menu"));
+        render.Items.Add(MenuCmd("Settings…", () => _ = _render.OpenSettingsAsync(), "fourd.render.settings.menu"));
+        render.Items.Add(MenuCmd("Save current preview…", () => _ = _render.SavePreviewAsync(), "fourd.render.save"));
+        var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
+        AgentProperties.SetId(menu, "fourd.menu");
+        menu.Items.Add(render);
+        return menu;
+    }
+
+    private static MenuItem MenuCmd(string header, Action action, string id)
+    {
+        var item = new MenuItem { Header = header };
+        AgentProperties.SetId(item, id);
+        item.Click += (_, _) => action();
+        return item;
     }
 
     private Control BuildFourDCluster()
@@ -116,12 +141,13 @@ internal sealed class MainWindow : Window
         var link = HostButton("Link CAD", () => _ = LinkCadAsync(), "fourd.linkCad");
         var refresh = HostButton("Refresh CAD", RefreshCad, "fourd.refreshCad");
         var openLook = HostButton("Open Asset Studio", OpenSelectedLook, "fourd.openAssetStudio");
+        var render = HostButton("Render", () => _ = _render.RenderToPictureViewerAsync(), "fourd.render.current.toolbar");
         AgentProperties.SetId(_looks, "fourd.looks");
         return new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Children = { link, refresh, _playButton, _looks, openLook },
+            Children = { link, refresh, _playButton, _looks, openLook, render },
         };
     }
 

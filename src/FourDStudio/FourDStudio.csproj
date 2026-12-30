@@ -22,6 +22,14 @@
     <LibraryReference Include="Novolis.Avalonia.Agent.Protocol" />
     <LibraryReference Include="Novolis.Avalonia.Raylib" />
     <LibraryReference Include="Novolis.Avalonia.Rendering" />
+    <LibraryReference Include="Novolis.Avalonia.Render" />
+    <LibraryReference Include="Novolis.Rendering.Compile" />
+    <LibraryReference Include="Novolis.Rendering.Backends.Cpu" />
+    <LibraryReference Include="Novolis.Rendering.Backends.Igpu" />
+    <LibraryReference Include="Novolis.Rendering.Runtime" />
+    <LibraryReference Include="Novolis.Rendering.Scene" />
+    <LibraryReference Include="Novolis.Rendering.Materials" />
+    <PackageReference Include="SkiaSharp" />
     <LibraryReference Include="Novolis.Avalonia.Studio" />
     <LibraryReference Include="Novolis.Agent.Core" />
     <LibraryReference Include="Novolis.Agent.Surface" />

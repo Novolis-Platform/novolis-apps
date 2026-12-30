@@ -174,6 +174,7 @@ internal sealed class CadStudioMenus
     {
         var render = new MenuItem { Header = "Render" };
         render.Items.Add(CadStudioUi.MenuCmd("Current view", _host.OnRenderCurrentView, "cad.studio.render.current"));
+        render.Items.Add(CadStudioUi.MenuCmd("Picture Viewer", _host.OnOpenPictureViewer, "cad.studio.render.viewer.menu"));
         render.Items.Add(CadStudioUi.MenuCmd("Settings…", () => _ = _host.OnRenderSettingsAsync(), "cad.studio.render.settings.menu"));
         render.Items.Add(CadStudioUi.MenuCmd("Engine stills…", () => _ = _host.OnRenderEngineStillsAsync(), "cad.studio.render.engineStills"));
         render.Items.Add(CadStudioUi.MenuCmd("Cycles stills…", () => _ = _host.OnExportCyclesAsync(), "cad.studio.render.cycles"));

@@ -45,6 +45,7 @@
     <LibraryReference Include="Novolis.Avalonia.Raylib" />
     <LibraryReference Include="Novolis.Avalonia.Studio" />
     <LibraryReference Include="Novolis.Avalonia.Rendering" />
+    <LibraryReference Include="Novolis.Avalonia.Render" />
     <LibraryReference Include="Novolis.Commands.Expressions" />
     <LibraryReference Include="Novolis.Math.Geometry" />
     <PackageReference Include="Novolis.Raylib" />

@@ -886,6 +886,18 @@ internal sealed class MainWindow : Window
 
     internal void ShowRenderPreview(string path) => _render.ShowRenderPreview(path);
 
+    internal void OnOpenPictureViewer()
+    {
+        var latest = _render.LatestRender();
+        if (latest is null)
+        {
+            _feedback.FlashError("No render yet.");
+            return;
+        }
+
+        ShowRenderPreview(latest);
+    }
+
     internal async Task OnSaveCurrentViewAsync() => await _render.OnSaveCurrentViewAsync();
 
     internal async Task OnSaveCurrentPreviewAsync() => await _render.OnSaveCurrentPreviewAsync();

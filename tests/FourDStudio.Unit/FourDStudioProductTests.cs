@@ -17,4 +17,14 @@ public sealed class FourDStudioProductTests
     {
         await Assert.That(SmokeRunner.Run()).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task SharedRenderer_UsesStudioSettings()
+    {
+        var settings = new Novolis.Avalonia.Render.StudioRenderSettings();
+        settings.ApplyPreset("preview");
+        await Assert.That(settings.Width).IsEqualTo(768);
+        await Assert.That(settings.Format).IsEqualTo("png");
+        await Assert.That(Novolis.Avalonia.Render.StudioRenderIds.FourD.Viewer).IsEqualTo("fourd.render.viewer");
+    }
 }

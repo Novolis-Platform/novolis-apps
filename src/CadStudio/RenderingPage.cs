@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Avalonia.Render;
 using Novolis.Avalonia.Modeling.Services;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
