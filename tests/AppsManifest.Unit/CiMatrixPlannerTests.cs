@@ -10,11 +10,11 @@ public sealed class CiMatrixPlannerTests
         var document = LoadManifest();
         var plan = Program.CreateCiMatrix(document, [], forceAll: false, fullCoverage: false);
 
-        await Assert.That(document.Apps).Count().IsEqualTo(23);
-        await Assert.That(plan.Linux).Count().IsEqualTo(17);
+        await Assert.That(document.Apps).Count().IsEqualTo(24);
+        await Assert.That(plan.Linux).Count().IsEqualTo(18);
         await Assert.That(plan.Android).Count().IsEqualTo(15);
-        await Assert.That(plan.Windows).Count().IsEqualTo(10);
-        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(43);
+        await Assert.That(plan.Windows).Count().IsEqualTo(11);
+        await Assert.That(plan.Summary.EstimatedCheckouts).IsEqualTo(45);
         await Assert.That(plan.Summary.EstimatedWorkloadInstalls).IsEqualTo(15);
     }
 
@@ -58,8 +58,8 @@ public sealed class CiMatrixPlannerTests
             forceAll: false,
             fullCoverage: true);
 
-        await Assert.That(plan.Summary.SelectedApps).IsEqualTo(23);
-        await Assert.That(plan.Linux).Count().IsEqualTo(17);
+        await Assert.That(plan.Summary.SelectedApps).IsEqualTo(24);
+        await Assert.That(plan.Linux).Count().IsEqualTo(18);
         await Assert.That(plan.Android).Count().IsEqualTo(15);
     }
 
