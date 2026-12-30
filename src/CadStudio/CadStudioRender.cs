@@ -317,11 +317,15 @@ internal sealed class CadStudioRender : IStudioRenderHost
     {
         if (_w._walkabout && _w._walkaboutWindow is { } walkabout)
         {
-            var host = walkabout.Host;
-            for (var i = 0; i < 20 && (host.Bounds.Width < 2 || host.Bounds.Height < 2); i++)
+            var size = walkabout.ViewportSize;
+            for (var i = 0; i < 20 && (size.Width < 2 || size.Height < 2); i++)
+            {
                 await Task.Delay(50);
-            var walk = walkabout.Renderer.Walk;
-            var walkAspect = host.Bounds.Width / Math.Max(1.0, host.Bounds.Height);
+                size = walkabout.ViewportSize;
+            }
+
+            var walk = walkabout.Walk;
+            var walkAspect = size.Width / Math.Max(1.0, size.Height);
             return (walk.Eye, walk.Target, walk.FieldOfViewDegrees, walkAspect);
         }
 

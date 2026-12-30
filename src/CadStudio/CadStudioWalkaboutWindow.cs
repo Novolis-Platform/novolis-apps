@@ -1,13 +1,19 @@
+using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.Cad.Core;
 using Novolis.Avalonia.Cad.Services;
 using Novolis.Avalonia.GraphicalProfile;
-using Novolis.Avalonia.Raylib;
-using Novolis.Cad.Evaluation;
-using Novolis.Cad.Primitives;
+using Novolis.Avalonia.Rendering;
+using Novolis.Cad.Query;
+using Novolis.Cad.Raylib;
+using Novolis.Math.Geometry;
 
 namespace CadStudio;
 
@@ -17,54 +23,109 @@ internal sealed class CadStudioWalkaboutWindow : Window
     public const string AgentPipe = "novolis-avalonia-agent-cad-walkabout";
 
     readonly CadDocumentSession _session;
-    readonly CadModelEvaluator _evaluator = new();
+    readonly Image _image;
+    readonly TextBlock _hud;
+    readonly object _gate = new();
     AgentHost? _agent;
     Point? _pointer;
+    Thread? _thread;
+    volatile bool _running;
+    volatile bool _reload = true;
+    bool _placed;
+    CadGpuRenderer? _renderer;
+    IReadOnlyList<CadTourSolid> _solids = [];
+    WriteableBitmap? _bitmap;
+    byte[]? _pixels;
+    Rgba32[]? _rgba;
+    Rgba32[]? _present;
+    Rgba32[]? _spare;
+    volatile int _width = 1280;
+    volatile int _height = 720;
+    DateTime _lastTick = DateTime.UtcNow;
 
     public CadStudioWalkaboutWindow(CadDocumentSession session, CadEditorSettings settings)
     {
+        _ = settings;
         _session = session;
+        Walk = new CadWalkCamera();
+        Walk.PlaceAtOrigin();
         Title = "Walkabout";
         Width = 1280;
         Height = 800;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Focusable = true;
         GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
 
-        Renderer = new CadModelRenderer(session, settings)
+        _image = new Image
         {
-            Workspace = CadWorkspace.Preview,
-            Walkabout = true,
-            Evaluator = _evaluator,
+            Stretch = Stretch.Fill,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Focusable = true,
         };
-        Renderer.Walk.PlaceAtOrigin();
-        Host = new RaylibHostControl { Focusable = true };
-        Renderer.Bind(Host);
-        AgentProperties.SetId(Host, "cad.studio.walkabout.viewport");
-        Content = Host;
+        RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
+        AgentProperties.SetId(_image, "cad.studio.walkabout.viewport");
+        _hud = new TextBlock
+        {
+            Margin = new Thickness(10, 8),
+            Foreground = GraphicalProfile.TextBrush,
+            Text = "Walkabout · WASD walk · mouse look · Space/C up/down · Shift faster · wheel speed",
+        };
+        AgentProperties.SetId(_hud, "cad.studio.walkabout.hud");
+        Content = new DockPanel
+        {
+            LastChildFill = true,
+            Children =
+            {
+                _hud,
+                _image,
+            },
+        };
+        DockPanel.SetDock(_hud, Dock.Top);
         BindInput();
         session.Changed += OnDocumentChanged;
         Opened += OnOpened;
         Closed += OnClosed;
+        SizeChanged += (_, _) => RequestSize();
+        _image.SizeChanged += (_, _) => RequestSize();
+        LayoutUpdated += (_, _) => RequestSize();
     }
 
-    public RaylibHostControl Host { get; }
+    public CadWalkCamera Walk { get; }
 
-    public CadModelRenderer Renderer { get; }
+    public Size ViewportSize => new(Math.Max(2, _image.Bounds.Width), Math.Max(2, _image.Bounds.Height));
 
-    public void ReleaseHost() => Host.SetHostActive(false);
+    public void ReleaseHost()
+    {
+        Walk.ClearKeys();
+        StopLoop();
+    }
 
     public void RestoreHost()
     {
-        Host.SetHostActive(true);
-        Host.EnsureHostStarted();
-        Host.Focus();
+        if (!IsVisible)
+            return;
+        Walk.ClearKeys();
+        StartLoop();
+        Activate();
+        _image.Focus();
+    }
+
+    public void PlaceClear()
+    {
+        if (_solids.Count == 0)
+            _solids = CadTourSolids.Remaining(_session.Document);
+        Walk.PlaceClear(_solids);
     }
 
     void OnOpened(object? sender, EventArgs e)
     {
-        Host.SetHostActive(true);
-        Host.EnsureHostStarted();
-        Host.Focus();
+        PlaceBesideOwner();
+        RequestSize();
+        Dispatcher.UIThread.Post(RequestSize, DispatcherPriority.Loaded);
+        StartLoop();
+        Activate();
+        _image.Focus();
         if (AgentHost.IsEnabledByEnvironment())
             _agent = AgentHost.Attach(this, AgentPipe);
     }
@@ -72,7 +133,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
     void OnClosed(object? sender, EventArgs e)
     {
         _session.Changed -= OnDocumentChanged;
-        Host.SetHostActive(false);
+        StopLoop();
         if (_agent is not null)
             _ = _agent.DisposeAsync();
         _agent = null;
@@ -81,36 +142,217 @@ internal sealed class CadStudioWalkaboutWindow : Window
     void OnDocumentChanged()
     {
         if (!_session.LastChangeWasSelection)
-            _evaluator.Invalidate();
-        Host.RequestFrame();
+            _reload = true;
+    }
+
+    void RequestSize()
+    {
+        if (_image.Bounds.Width < 2 || _image.Bounds.Height < 2)
+            return;
+        var scaling = RenderScaling;
+        var width = Math.Max(64, (int)Math.Ceiling(_image.Bounds.Width * scaling));
+        var height = Math.Max(64, (int)Math.Ceiling(_image.Bounds.Height * scaling));
+        if (width == _width && height == _height)
+            return;
+        _width = width;
+        _height = height;
+        _reload = true;
+    }
+
+    void StartLoop()
+    {
+        if (_running)
+            return;
+        _running = true;
+        _lastTick = DateTime.UtcNow;
+        _thread = new Thread(RenderLoop)
+        {
+            IsBackground = true,
+            Name = "CadStudioWalkabout",
+        };
+        _thread.Start();
+    }
+
+    void StopLoop()
+    {
+        _running = false;
+        _thread?.Join();
+        _thread = null;
+    }
+
+    void RenderLoop()
+    {
+        try
+        {
+            while (_running)
+            {
+                try
+                {
+                    DrawFrame();
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() => _hud.Text = "Walkabout render failed: " + ex.Message);
+                    Thread.Sleep(250);
+                }
+
+                Thread.Sleep(16);
+            }
+        }
+        finally
+        {
+            DisposeRenderer();
+        }
+    }
+
+    void DrawFrame()
+    {
+        var now = DateTime.UtcNow;
+        var dt = (float)Math.Clamp((now - _lastTick).TotalSeconds, 0.001, 0.05);
+        _lastTick = now;
+        Walk.Tick(dt);
+
+        EnsureRenderer();
+        if (!_running)
+            return;
+        var renderer = _renderer;
+        if (renderer is null || _pixels is null || _rgba is null || _present is null || _spare is null)
+            return;
+
+        var aspect = renderer.Width / (float)Math.Max(1, renderer.Height);
+        var view = CadStudioCapture.CurrentViewCamera(Walk.Eye, Walk.Target, Walk.FieldOfViewDegrees, aspect, _solids);
+        renderer.Draw(view, _pixels);
+        CopyBottomUp(_pixels, _rgba, renderer.Width, renderer.Height);
+        var width = renderer.Width;
+        var height = renderer.Height;
+        var rgba = _rgba;
+        (_rgba, _present, _spare) = (_present, _spare, _rgba);
+        var eye = Walk.Eye;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Present(rgba, width, height);
+            _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · WASD walk · mouse look · Space/C up/down · Shift faster · wheel speed";
+        }, DispatcherPriority.Render);
+    }
+
+    void EnsureRenderer()
+    {
+        var width = _width;
+        var height = _height;
+        if (!_reload && _renderer is { } live && live.Width == width && live.Height == height)
+            return;
+
+        if (!_running)
+            return;
+        DisposeRenderer();
+        var (resources, lights, _, folder, volumes) = CadStudioCapture.PrepareRaylib(_session.Document, solidIds: null);
+        if (!_running)
+            return;
+        _solids = resources.Solids;
+        if (!_placed)
+        {
+            Walk.PlaceClear(_solids);
+            _placed = true;
+        }
+        var scale = width <= 1920 ? 2 : 1;
+        var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale);
+        if (!_running)
+        {
+            renderer.Dispose();
+            return;
+        }
+
+        _renderer = renderer;
+        _pixels = new byte[checked(width * height * 4)];
+        _rgba = new Rgba32[checked(width * height)];
+        _present = new Rgba32[checked(width * height)];
+        _spare = new Rgba32[checked(width * height)];
+        _reload = false;
+        var eye = Walk.Eye;
+        Dispatcher.UIThread.Post(() =>
+            _hud.Text = $"Walkabout · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · WASD walk · mouse look · Space/C up/down · Shift faster · wheel speed");
+    }
+
+    void PlaceBesideOwner()
+    {
+        if (Owner is not Window owner)
+            return;
+        var screen = Screens.ScreenFromWindow(owner) ?? Screens.Primary;
+        if (screen is null)
+            return;
+        var work = screen.WorkingArea;
+        var x = owner.Position.X + (int)owner.Bounds.Width + 16;
+        if (x + (int)Width > work.X + work.Width)
+            x = owner.Position.X - (int)Width - 16;
+        if (x < work.X)
+            x = work.X + Math.Max(0, work.Width - (int)Width);
+        var y = Math.Clamp(owner.Position.Y, work.Y, work.Y + Math.Max(0, work.Height - (int)Height));
+        Position = new PixelPoint(x, y);
+    }
+
+    void DisposeRenderer()
+    {
+        lock (_gate)
+        {
+            _renderer?.Dispose();
+            _renderer = null;
+        }
+    }
+
+    void Present(Rgba32[] rgba, int width, int height)
+    {
+        if (!_running)
+            return;
+        RequestSize();
+        if (_bitmap is null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
+        {
+            _bitmap = Rgba32Bitmap.CreateBitmap(width, height);
+            _image.Source = _bitmap;
+        }
+
+        Rgba32Bitmap.CopyPixels(_bitmap, rgba, width, height);
+        _image.InvalidateVisual();
+    }
+
+    static void CopyBottomUp(byte[] pixels, Rgba32[] rgba, int width, int height)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var src = (height - 1 - y) * width * 4;
+            var dst = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var i = src + x * 4;
+                rgba[dst + x] = new Rgba32(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
+            }
+        }
     }
 
     void BindInput()
     {
-        KeyDown += OnWalkKeyDown;
-        KeyUp += OnWalkKeyUp;
-        Host.PointerPressed += OnPointerPressed;
-        Host.PointerMoved += OnPointerMoved;
-        Host.PointerReleased += OnPointerReleased;
-        Host.PointerWheelChanged += OnWheel;
-        Host.KeyDown += OnWalkKeyDown;
-        Host.KeyUp += OnWalkKeyUp;
-        Host.LostFocus += (_, _) => Renderer.Walk.ClearKeys();
+        AddHandler(KeyDownEvent, OnWalkKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnWalkKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        PointerPressed += OnPointerPressed;
+        PointerMoved += OnPointerMoved;
+        PointerReleased += OnPointerReleased;
+        PointerWheelChanged += OnWheel;
+        Deactivated += (_, _) => Walk.ClearKeys();
     }
 
     void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        _pointer = e.GetPosition(Host);
-        Host.Focus();
-        e.Pointer.Capture(Host);
+        _pointer = e.GetPosition(this);
+        Activate();
+        _image.Focus();
+        e.Pointer.Capture(this);
     }
 
     void OnPointerMoved(object? sender, PointerEventArgs e)
     {
         if (_pointer is null)
             return;
-        var point = e.GetPosition(Host);
-        Renderer.Walk.Look((float)(point.X - _pointer.Value.X), (float)(point.Y - _pointer.Value.Y));
+        var point = e.GetPosition(this);
+        Walk.Look((float)(point.X - _pointer.Value.X), (float)(point.Y - _pointer.Value.Y));
         _pointer = point;
     }
 
@@ -122,7 +364,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
 
     void OnWheel(object? sender, PointerWheelEventArgs e)
     {
-        Renderer.Zoom((float)e.Delta.Y);
+        Walk.Speed = Math.Clamp(Walk.Speed * (e.Delta.Y > 0 ? 1.12f : 0.89f), 0.6f, 40f);
         e.Handled = true;
     }
 
@@ -142,7 +384,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         var key = WalkKey(e);
         if (key is null)
             return;
-        Renderer.Walk.SetKey(key, down);
+        Walk.SetKey(key, down);
         e.Handled = true;
     }
 

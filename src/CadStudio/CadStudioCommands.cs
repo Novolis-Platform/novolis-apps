@@ -212,8 +212,7 @@ internal sealed class CadStudioCommands
 
         if (_w._walkabout && _w._walkaboutWindow is { } walkabout)
         {
-            walkabout.Renderer.Walk.PlaceAtOrigin();
-            walkabout.Host.RequestFrame();
+            walkabout.PlaceClear();
             return;
         }
 

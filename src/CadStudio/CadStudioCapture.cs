@@ -163,7 +163,7 @@ internal static class CadStudioCapture
             disposable.Dispose();
     }
 
-    static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylib(
+    internal static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylib(
         CadDocument document,
         IReadOnlyCollection<Guid>? solidIds)
     {
