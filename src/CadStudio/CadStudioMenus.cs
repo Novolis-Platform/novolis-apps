@@ -165,7 +165,6 @@ internal sealed class CadStudioMenus
         var views = new MenuItem { Header = "Views" };
         views.Items.Add(CadStudioUi.MenuCmd("Plan", () => _host.SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
         views.Items.Add(CadStudioUi.MenuCmd("Draft 3D", () => _host.SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
-        views.Items.Add(CadStudioUi.MenuCmd("Walkabout", () => _host.SetStudioWorkspace(StudioWorkspace.Walkabout), "cad.studio.menu.walkabout"));
         views.Items.Add(CadStudioUi.MenuCmd("Simulation", () => _host.SetStudioWorkspace(StudioWorkspace.Simulation), "cad.studio.menu.simulation"));
         return views;
     }
@@ -173,6 +172,7 @@ internal sealed class CadStudioMenus
     private MenuItem BuildRenderMenu()
     {
         var render = new MenuItem { Header = "Render" };
+        render.Items.Add(CadStudioUi.MenuCmd("Walkabout", _host.ToggleWalkabout, "cad.studio.render.walkabout"));
         render.Items.Add(CadStudioUi.MenuCmd("Current view", _host.OnRenderCurrentView, "cad.studio.render.current"));
         render.Items.Add(CadStudioUi.MenuCmd("Picture Viewer", _host.OnOpenPictureViewer, "cad.studio.render.viewer.menu"));
         render.Items.Add(CadStudioUi.MenuCmd("Settings…", () => _ = _host.OnRenderSettingsAsync(), "cad.studio.render.settings.menu"));

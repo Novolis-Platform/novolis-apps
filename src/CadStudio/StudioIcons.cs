@@ -63,6 +63,7 @@ internal static class StudioIcons
         "hidden" => "M4,8 L12,4 L20,8 L20,16 L12,20 L4,16 Z M12,12 V20",
         "shade" => "M4,8 L12,4 L20,8 L12,12 Z M4,8 V16 L12,20 V12 M20,8 V16 L12,20",
         "edges" => "M4,8 L12,4 L20,8 L12,12 Z M4,8 V16 L12,20 V12 M20,8 V16 L12,20 M4,8 L12,12 L20,8 M12,12 V20",
+        "walk" => "M12,4 A2,2 0 1 1 11.9,4 M10,9 H14 L16,14 M10,9 L8,20 M14,9 L16,20 M9,13 H15",
         "top" => "M5,8 H19 V16 H5 Z M8,8 V16 M16,8 V16",
         "front" => "M6,5 H18 V19 H6 Z M6,12 H18",
         "right" => "M8,5 H16 V19 H8 Z M16,5 L20,8 V16 L16,19",

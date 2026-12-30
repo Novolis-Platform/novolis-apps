@@ -315,7 +315,7 @@ internal sealed class CadStudioRender : IStudioRenderHost
 
     async Task<(Vector3 Eye, Vector3 Target, float Fov, double Aspect)> ReadyCurrentViewCameraAsync()
     {
-        if (_w._workspace == StudioWorkspace.Walkabout)
+        if (_w._walkabout)
         {
             var host = _w._cadEditor.ModelHost;
             for (var i = 0; i < 20 && (host.Bounds.Width < 2 || host.Bounds.Height < 2); i++)
@@ -604,11 +604,11 @@ internal sealed class CadStudioRender : IStudioRenderHost
         Directory.CreateDirectory(RenderFolder);
         var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         ApplyNamedCamera();
-        var walkabout = _w._workspace == StudioWorkspace.Walkabout;
+        var walkabout = _w._walkabout;
         var (eye, target, fov, aspect) = await ReadyCurrentViewCameraAsync();
         if (walkabout)
         {
-            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+            _w.SetWalkabout(false);
             await Task.Delay(200);
         }
 
@@ -624,12 +624,12 @@ internal sealed class CadStudioRender : IStudioRenderHost
         catch (Exception)
         {
             if (walkabout)
-                _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
+                _w.SetWalkabout(true);
             throw;
         }
 
         if (walkabout)
-            _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
+            _w.SetWalkabout(true);
         return path;
     }
 
@@ -724,7 +724,8 @@ internal sealed class CadStudioRender : IStudioRenderHost
 
         public void Dispose()
         {
-            var preview = _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship or StudioWorkspace.Walkabout;
+            var preview = _window._walkabout
+                || _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship;
             if (_window._workspace == StudioWorkspace.Ship)
                 _window._shipEditor.ModelHost.SetHostActive(true);
             else if (preview)

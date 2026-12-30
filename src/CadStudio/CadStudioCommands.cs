@@ -210,6 +210,12 @@ internal sealed class CadStudioCommands
             return;
         }
 
+        if (_w._walkabout)
+        {
+            _w._cadEditor.Fit();
+            return;
+        }
+
         if (MainWindow.IsSceneWorkspace(_w._workspace))
             _w._scene.Execute(new AgentCommand { ActionId = SceneSessionActionIds.Fit });
         else

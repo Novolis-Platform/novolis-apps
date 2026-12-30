@@ -132,6 +132,7 @@ internal sealed class MainWindow : Window
     internal bool _featuresVisible;
     internal bool _forceClose;
     internal StudioWorkspace _workspace = StudioWorkspace.Draft2D;
+    internal bool _walkabout;
     internal bool _scenePresenting;
     internal SceneViewportBackendKind _sceneBackend = SceneViewportBackendKind.OpenGl;
     internal IDisposable? _shipAttachment;
@@ -272,7 +273,45 @@ internal sealed class MainWindow : Window
             workspace = StudioWorkspace.Draft3D;
         }
 
+        if (workspace == StudioWorkspace.Walkabout)
+        {
+            SetWalkabout(true);
+            return;
+        }
+
+        _walkabout = false;
         _views.SetStudioWorkspace(workspace);
+    }
+
+    internal void ToggleWalkabout() => SetWalkabout(!_walkabout);
+
+    internal void SetWalkabout(bool on)
+    {
+        if (on)
+            EnterWalkabout();
+        else
+            LeaveWalkabout();
+    }
+
+    void EnterWalkabout()
+    {
+        if (_workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
+            _views.SetStudioWorkspace(StudioWorkspace.Draft3D);
+        _views.CaptureLiveCamera();
+        _walkabout = true;
+        _views.EnterWalkaboutRendering();
+    }
+
+    void LeaveWalkabout()
+    {
+        if (!_walkabout)
+            return;
+        _walkabout = false;
+        _cadEditor.ModelRenderer.Walkabout = false;
+        var view = _workspace == StudioWorkspace.Simulation
+            ? StudioWorkspace.Simulation
+            : StudioWorkspace.Draft3D;
+        _views.SetStudioWorkspace(view);
     }
 
     internal void EnterShipWorkspace()
@@ -738,6 +777,8 @@ internal sealed class MainWindow : Window
 
     internal void SetDisplayMode(CadDraftDisplayMode mode)
     {
+        if (_walkabout)
+            SetWalkabout(false);
         _commands.SetDisplayMode(mode);
     }
 

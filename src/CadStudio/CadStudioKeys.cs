@@ -104,6 +104,19 @@ internal sealed class CadStudioKeys
     {
         if (e.Source is TextBox or NumericUpDown)
             return;
+        if (_w._walkabout && e.Key == Key.Escape)
+        {
+            _w.SetWalkabout(false);
+            e.Handled = true;
+            return;
+        }
+
+        if (_w._walkabout)
+        {
+            _w.TryHandleFileKeys(e);
+            return;
+        }
+
         if (_w.TryHandleDraftEscape(e))
             return;
         if (MainWindow.IsDraftWorkspace(_w._workspace) && _w.TryHandleTypedToolKey(e))

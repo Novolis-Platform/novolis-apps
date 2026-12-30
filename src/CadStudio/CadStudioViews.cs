@@ -130,7 +130,6 @@ internal sealed class CadStudioViews
         {
             StudioWorkspace.Draft2D => "Plan",
             StudioWorkspace.Draft3D => "Draft 3D",
-            StudioWorkspace.Walkabout => "Walkabout",
             StudioWorkspace.Model => "Model",
             StudioWorkspace.Stage => "Stage",
             StudioWorkspace.Rendering => "Rendering",
@@ -141,18 +140,19 @@ internal sealed class CadStudioViews
     public void EnterDraftWorkspace(StudioWorkspace workspace)
     {
         _w.StopScenePresenting();
-        var cadWs = workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation
-            ? CadWorkspace.Modeling
-            : workspace == StudioWorkspace.Walkabout
-                ? CadWorkspace.Preview
+        var walk = _w._walkabout && workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation;
+        var cadWs = walk
+            ? CadWorkspace.Preview
+            : workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation
+                ? CadWorkspace.Modeling
                 : CadWorkspace.Cad;
-        _w._cadEditor.ModelRenderer.Walkabout = workspace == StudioWorkspace.Walkabout;
+        _w._cadEditor.ModelRenderer.Walkabout = walk;
         _w._cad.Execute(new CadCommandDto
         {
             ActionId = CadSessionActionIds.SetWorkspace,
             Workspace = CadWorkspaceMapping.ToStorage(cadWs),
         });
-        if (workspace == StudioWorkspace.Walkabout)
+        if (walk)
         {
             PlaceWalkabout();
             return;
@@ -188,6 +188,15 @@ internal sealed class CadStudioViews
             renderer.PlaceWalk();
         _w._cadEditor.ModelHost.Focus();
         _w._feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
+        _w.RefreshModeChrome();
+    }
+
+    public void EnterWalkaboutRendering()
+    {
+        EnterDraftWorkspace(_w._workspace == StudioWorkspace.Simulation
+            ? StudioWorkspace.Simulation
+            : StudioWorkspace.Draft3D);
+        FinishWorkspaceSwitch(sceneMode: false);
     }
 
     public void EnterSceneWorkspace(StudioWorkspace workspace)
@@ -341,6 +350,8 @@ internal sealed class CadStudioViews
             _w._feedback.SetStatus("Simulation · checking geometry…");
         else if (_w._bridgePending)
             _w._feedback.SetStatus("Bridging scene…");
+        else if (_w._walkabout)
+            _w._feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
         else
             _w._feedback.SetStatus(_w.DraftStatusLine());
         _w.SyncCommandHint();
@@ -371,7 +382,7 @@ internal sealed class CadStudioViews
         ShowTools(_w._draft3dTools, _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation);
         MainWindow.StyleMode(_w._modePlan, _w._workspace == StudioWorkspace.Draft2D);
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
-        MainWindow.StyleMode(_w._modeWalkabout, _w._workspace == StudioWorkspace.Walkabout);
+        MainWindow.StyleMode(_w._modeWalkabout, _w._walkabout);
         MainWindow.StyleMode(_w._modeSimulation, _w._workspace == StudioWorkspace.Simulation);
         _w.StyleActiveTool();
         _w.SyncWorkingSetUi();
