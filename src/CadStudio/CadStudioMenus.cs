@@ -173,7 +173,7 @@ internal sealed class CadStudioMenus
     {
         var render = new MenuItem { Header = "Render" };
         render.Items.Add(CadStudioUi.MenuCmd("Current view", _host.OnRenderCurrentView, "cad.studio.render.current"));
-        render.Items.Add(CadStudioUi.MenuCmd("Save current view…", () => _ = _host.OnSaveCurrentViewAsync(), "cad.studio.render.save"));
+        render.Items.Add(CadStudioUi.MenuCmd("Save current preview…", () => _ = _host.OnSaveCurrentPreviewAsync(), "cad.studio.render.save"));
         var stills = new MenuItem { Header = "Stills" };
         stills.Items.Add(CadStudioUi.MenuCmd("Plan PNG…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportPlanPng, "png", "PNG image"), "cad.studio.render.plan"));
         stills.Items.Add(CadStudioUi.MenuCmd("Shaded iso…", () => _ = _host.OnExportCadAsync(CadSessionActionIds.ExportShadedPng, "png", "PNG image", "iso"), "cad.studio.render.shaded"));

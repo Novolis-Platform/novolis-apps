@@ -31,7 +31,7 @@ internal sealed class RenderingPage : UserControl
         var look = ActionButton("Look through", "cad.studio.rendering.camera.look", LookThrough);
         var addCamera = ActionButton("Add camera from view", "cad.studio.rendering.camera.add", AddCameraFromView);
         var render = ActionButton("Render current view", "cad.studio.rendering.render.current", RenderCurrentView);
-        var save = ActionButton("Save current view…", "cad.studio.rendering.render.save", () => _ = SaveCurrent());
+        var save = ActionButton("Save current preview…", "cad.studio.rendering.render.save", () => _ = SaveCurrent());
 
         Content = new ScrollViewer
         {

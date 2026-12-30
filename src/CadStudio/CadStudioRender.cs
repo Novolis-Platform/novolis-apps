@@ -20,6 +20,7 @@ using Novolis.Avalonia.Cad.Ui;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Studio;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.Query;
 using Novolis.Cad.SceneBridge;
 using Novolis.Modeling;
 
@@ -426,18 +427,31 @@ internal sealed class CadStudioRender
             "CAD Studio",
             "renders");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        var path = Path.Combine(folder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         if (_w._workspace != StudioWorkspace.Draft3D)
             _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
 
-        var result = _w._cad.Execute(new CadCommandDto
+        var viewport = _w._cadEditor.Draft3DViewport;
+        var orbit = viewport.Orbit;
+        var eye = orbit.BuildEyePosition();
+        var target = orbit.Target;
+        var fov = orbit.FieldOfViewDegrees;
+        var width = System.Math.Max(640, (int)System.Math.Round(viewport.Bounds.Width));
+        var height = System.Math.Max(360, (int)System.Math.Round(viewport.Bounds.Height));
+        _w._feedback.SetStatus("Rendering current view…");
+        try
         {
-            ActionId = CadSessionActionIds.RenderCurrentView,
-            Path = path,
-        });
-        if (!result.Ok)
+            using var hosts = ReleaseCaptureHosts();
+            await Task.Run(() =>
+            {
+                var solids = CadTourSolids.Remaining(_w._doc.Document);
+                var camera = CadStudioCapture.CurrentViewCamera(eye, target, fov, width / (float)height, solids);
+                CadStudioCapture.WriteRaylibStill(_w._doc.Document, path, width: width, height: height, camera: camera);
+            });
+        }
+        catch (Exception ex)
         {
-            _w._feedback.FlashError(result.Message);
+            _w._feedback.FlashError(ex.Message);
             return;
         }
 
@@ -501,7 +515,9 @@ internal sealed class CadStudioRender
         window.Show(_w);
     }
 
-    public async Task OnSaveCurrentViewAsync()
+    public async Task OnSaveCurrentViewAsync() => await OnSaveCurrentPreviewAsync();
+
+    public async Task OnSaveCurrentPreviewAsync()
     {
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -509,7 +525,7 @@ internal sealed class CadStudioRender
             "CAD Studio",
             "renders");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"view-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        var path = Path.Combine(folder, $"preview-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         if (_w._workspace != StudioWorkspace.Draft3D)
             _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
         var result = _w._cad.Execute(new CadCommandDto
@@ -527,7 +543,7 @@ internal sealed class CadStudioRender
         if (saved is not null)
         {
             ShowRenderPreview(saved);
-            _w._feedback.SetStatus($"Saved {saved}");
+            _w._feedback.SetStatus($"Saved preview {saved}");
         }
     }
 

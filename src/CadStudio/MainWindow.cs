@@ -883,6 +883,8 @@ internal sealed class MainWindow : Window
 
     internal async Task OnSaveCurrentViewAsync() => await _render.OnSaveCurrentViewAsync();
 
+    internal async Task OnSaveCurrentPreviewAsync() => await _render.OnSaveCurrentPreviewAsync();
+
     internal async Task<(string Engine, string Target)?> AskRenderAsync(string engine, string target) =>
         await _dialogs.AskRenderAsync(engine, target);
 

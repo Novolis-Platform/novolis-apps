@@ -23,11 +23,29 @@ internal static class CadStudioCapture
         string path,
         IReadOnlyCollection<Guid>? solidIds = null,
         int width = 1280,
-        int height = 720)
+        int height = 720,
+        CadRenderView? camera = null)
     {
         var (resources, lights, view, folder) = PrepareRaylib(document, solidIds);
+        if (camera is not null)
+            view = camera;
         CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, scale: width <= 1920 ? 2 : 1);
         CopyPng(Path.Combine(folder, "still.png"), path);
+        if (camera is not null)
+            FlipPngHorizontal(path);
+    }
+
+    public static CadRenderView CurrentViewCamera(
+        Vector3 eye,
+        Vector3 target,
+        float fieldOfViewDegrees,
+        float aspect,
+        IReadOnlyList<CadTourSolid> solids)
+    {
+        var fill = LitView(solids).FillWatts;
+        var halfVertical = System.Math.Tan(System.Math.Max(1f, fieldOfViewDegrees) * System.Math.PI / 360.0);
+        var lensMm = 18.0 / (halfVertical * System.Math.Max(0.1, aspect));
+        return new CadRenderView("still", eye, target, lensMm, fill);
     }
 
     public static void WriteRaylibMovie(
@@ -145,6 +163,22 @@ internal static class CadStudioCapture
         var eye = center + new Vector3(size * 0.18f, size * 0.42f, size * 1.55f);
         var fill = size < 1f ? 1.0 : System.Math.Max(1.0, size * 1.5);
         return new CadRenderView("still", eye, center, 35, fill);
+    }
+
+    static void FlipPngHorizontal(string path)
+    {
+        using var source = SKBitmap.Decode(path);
+        using var flipped = new SKBitmap(source.Width, source.Height);
+        using (var canvas = new SKCanvas(flipped))
+        {
+            canvas.Scale(-1, 1, source.Width / 2f, 0);
+            canvas.DrawBitmap(source, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
+        }
+
+        using var image = SKImage.FromBitmap(flipped);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
+        using var stream = File.Create(path);
+        data.SaveTo(stream);
     }
 
     static void CopyPng(string source, string dest)
