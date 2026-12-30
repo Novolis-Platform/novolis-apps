@@ -75,6 +75,8 @@ internal sealed class CadStudioMenus
         edit.Items.Add(UndoBtn);
         edit.Items.Add(RedoBtn);
         edit.Items.Add(DeleteBtn);
+        edit.Items.Add(CadStudioUi.MenuCmd("Assembly positions…",
+            () => _ = new AssemblyPositions(_host.Document).ShowDialog(_host), "cad.studio.assembly.positions"));
         edit.Items.Add(new Separator());
         edit.Items.Add(CadStudioUi.MenuCmd("Hide", _host.OnHide, "cad.studio.hide", new KeyGesture(Key.H)));
         edit.Items.Add(CadStudioUi.MenuCmd("Show", _host.OnShow, "cad.studio.show", new KeyGesture(Key.H, KeyModifiers.Shift)));
