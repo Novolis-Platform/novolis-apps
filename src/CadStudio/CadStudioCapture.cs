@@ -165,9 +165,10 @@ internal static class CadStudioCapture
 
     internal static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylib(
         CadDocument document,
-        IReadOnlyCollection<Guid>? solidIds)
+        IReadOnlyCollection<Guid>? solidIds,
+        float? clipY = null)
     {
-        var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
+        var solids = CadTourSolids.Remaining(document, solidIds: solidIds, clipY: clipY);
         if (solids.Count == 0)
             throw new InvalidOperationException("Document has no drawable mesh.");
         var resources = CadCyclesResources.Translate(document, solids);

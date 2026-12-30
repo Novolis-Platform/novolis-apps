@@ -114,7 +114,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
     public void PlaceClear()
     {
         if (_solids.Count == 0)
-            _solids = CadTourSolids.Remaining(_session.Document);
+            _solids = CadTourSolids.Remaining(_session.Document, clipY: _session.SliceTopY);
         Walk.PlaceClear(_solids);
     }
 
@@ -245,7 +245,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         if (!_running)
             return;
         DisposeRenderer();
-        var (resources, lights, _, folder, volumes) = CadStudioCapture.PrepareRaylib(_session.Document, solidIds: null);
+        var (resources, lights, _, folder, volumes) = CadStudioCapture.PrepareRaylib(_session.Document, solidIds: null, clipY: _session.SliceTopY);
         if (!_running)
             return;
         _solids = resources.Solids;
