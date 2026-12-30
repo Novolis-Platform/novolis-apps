@@ -12,7 +12,9 @@ using Novolis.Rendering.Backends.Cpu;
 using Novolis.Rendering.Backends.Igpu;
 using Novolis.Rendering.Backends.Vulkan;
 using Novolis.Rendering.Compile;
+using Novolis.Rendering.Materials;
 using Novolis.Rendering.Runtime;
+using Novolis.Rendering.Scene;
 using SkiaSharp;
 
 namespace CadStudio;
@@ -31,10 +33,16 @@ internal static class CadStudioCapture
         var (resources, lights, view, folder) = PrepareRaylib(document, solidIds);
         if (camera is not null)
             view = camera;
-        CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, scale: width <= 1920 ? 2 : 1);
-        CopyPng(Path.Combine(folder, "still.png"), path);
-        if (camera is not null)
-            FlipPngHorizontal(path);
+        CadStills.Release();
+        try
+        {
+            CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, scale: width <= 1920 ? 2 : 1);
+            CopyPng(Path.Combine(folder, "still.png"), path);
+        }
+        finally
+        {
+            CadStills.Release();
+        }
     }
 
     public static void WriteCyclesStill(
@@ -42,7 +50,8 @@ internal static class CadStudioCapture
         string path,
         CadRenderView camera,
         RenderOptions options,
-        IReadOnlyCollection<Guid>? solidIds = null)
+        IReadOnlyCollection<Guid>? solidIds = null,
+        IEnumerable<CadAreaLight>? environment = null)
     {
         var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
         if (solids.Count == 0)
@@ -50,7 +59,7 @@ internal static class CadStudioCapture
         var folder = Path.Combine(Path.GetTempPath(), "cadstudio-cycles-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var quality = options with { CacheDirectory = options.CacheDirectory ?? Path.Combine(folder, "cache") };
-        CadCycles.Render(folder, document, solids, [camera with { Name = "still" }], quality);
+        CadCycles.Render(folder, document, solids, [camera with { Name = "still" }], quality, environment: environment);
         CopyPng(Path.Combine(folder, "still.png"), path);
     }
 
@@ -112,16 +121,26 @@ internal static class CadStudioCapture
         float fieldOfViewDegrees = 42f,
         string? backend = null)
     {
-        var sceneDoc = CadSceneBridge.ToSceneDocument(document, new CadSceneBridgeOptions
-        {
-            EnsureStudioLights = true,
-            SolidIds = solidIds,
-        });
         var solids = CadTourSolids.Remaining(document, solidIds: solidIds);
-        AddStudioSet(sceneDoc, solids);
-        var compiled = SceneCompiler.Compile(SceneDocumentRenderingBridge.ToScene(sceneDoc));
-        var camera = eye is { } from && target is { } to
-            ? CameraSnapshot.LookAt(from, to, Vector3.UnitY, fieldOfViewDegrees, width / (float)height)
+        var currentView = eye is not null && target is not null;
+        CompiledScene compiled;
+        if (currentView)
+        {
+            compiled = CompileTourScene(solids);
+        }
+        else
+        {
+            var sceneDoc = CadSceneBridge.ToSceneDocument(document, new CadSceneBridgeOptions
+            {
+                EnsureStudioLights = true,
+                SolidIds = solidIds,
+            });
+            AddStudioSet(sceneDoc, solids);
+            compiled = SceneCompiler.Compile(SceneDocumentRenderingBridge.ToScene(sceneDoc));
+        }
+
+        var camera = currentView
+            ? CameraSnapshot.LookAt(eye!.Value, target!.Value, Vector3.UnitY, fieldOfViewDegrees, width / (float)height)
             : LitCamera(solids, width / (float)height);
         var kind = CadStudioRenderSettings.NormalizeEngine(backend ?? (vulkan ? "vulkan" : "cpu"));
         IRayTracingBackend tracer = kind switch
@@ -156,6 +175,28 @@ internal static class CadStudioCapture
         var folder = Path.Combine(Path.GetTempPath(), "cadstudio-raylib-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         return (resources, lights, view, folder);
+    }
+
+    static CompiledScene CompileTourScene(IReadOnlyList<CadTourSolid> solids)
+    {
+        var meshes = new List<MeshInstance>(solids.Count);
+        foreach (var solid in solids)
+        {
+            meshes.Add(new MeshInstance(
+                solid.Vertices,
+                solid.Indices,
+                new StandardMaterial
+                {
+                    BaseColor = solid.Color,
+                    Roughness = 0.45f,
+                },
+                Matrix4x4.Identity));
+        }
+
+        var lights = CadStillRig.DefaultLights(solids)
+            .Select(light => new LightDefinition(Novolis.Rendering.Scene.LightKind.Point, light.Eye, light.Tint, (float)System.Math.Max(1.0, light.Watts / 80.0)))
+            .ToArray();
+        return SceneCompiler.Compile(new Scene(meshes, lights));
     }
 
     static CameraSnapshot LitCamera(IReadOnlyList<CadTourSolid> solids, float aspect)
@@ -207,22 +248,6 @@ internal static class CadStudioCapture
         var eye = center + new Vector3(size * 0.18f, size * 0.42f, size * 1.55f);
         var fill = size < 1f ? 1.0 : System.Math.Max(1.0, size * 1.5);
         return new CadRenderView("still", eye, center, 35, fill);
-    }
-
-    static void FlipPngHorizontal(string path)
-    {
-        using var source = SKBitmap.Decode(path);
-        using var flipped = new SKBitmap(source.Width, source.Height);
-        using (var canvas = new SKCanvas(flipped))
-        {
-            canvas.Scale(-1, 1, source.Width / 2f, 0);
-            canvas.DrawBitmap(source, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
-        }
-
-        using var image = SKImage.FromBitmap(flipped);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
-        using var stream = File.Create(path);
-        data.SaveTo(stream);
     }
 
     static void CopyPng(string source, string dest)

@@ -286,6 +286,20 @@ internal sealed class CadStudioRender
         return file?.TryGetLocalPath();
     }
 
+    async Task<Novolis.Avalonia.Cad.Ui.CadDraft3DViewport> ReadyDraft3DViewportAsync()
+    {
+        var switched = _w._workspace != StudioWorkspace.Draft3D;
+        if (switched)
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+
+        var viewport = _w._cadEditor.Draft3DViewport;
+        for (var i = 0; i < 20 && (viewport.Bounds.Width < 2 || viewport.Bounds.Height < 2); i++)
+            await Task.Delay(50);
+        if (switched)
+            viewport.Fit();
+        return viewport;
+    }
+
     IDisposable ReleaseCaptureHosts()
     {
         _w._cadEditor.ModelHost.SetHostActive(false);
@@ -497,19 +511,16 @@ internal sealed class CadStudioRender
             "renders");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-        if (_w._workspace != StudioWorkspace.Draft3D)
-            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
-
-        var viewport = _w._cadEditor.Draft3DViewport;
+        var viewport = await ReadyDraft3DViewportAsync();
         var orbit = viewport.Orbit;
         var eye = orbit.BuildEyePosition();
         var target = orbit.Target;
         var fov = orbit.FieldOfViewDegrees;
         Settings.Normalize();
-        var width = Settings.Width;
-        var height = Settings.Height;
+        var aspect = viewport.Bounds.Width / Math.Max(1.0, viewport.Bounds.Height);
+        var (width, height) = Settings.CurrentViewSize(aspect);
         var engine = Settings.Engine;
-        _w._feedback.SetStatus($"Rendering {engine} current view…");
+        _w._feedback.SetStatus($"Rendering {engine} current view from {eye.X:0.##},{eye.Y:0.##},{eye.Z:0.##}…");
         try
         {
             using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
@@ -519,7 +530,12 @@ internal sealed class CadStudioRender
                 var camera = CadStudioCapture.CurrentViewCamera(eye, target, fov, width / (float)height, solids);
                 if (engine is "cycles")
                 {
-                    CadStudioCapture.WriteCyclesStill(_w._doc.Document, path, camera, Settings.ToCyclesOptions());
+                    CadStudioCapture.WriteCyclesStill(
+                        _w._doc.Document,
+                        path,
+                        camera,
+                        Settings.ToCyclesOptions(width, height),
+                        environment: CadStillRig.DefaultLights(solids));
                     return;
                 }
 

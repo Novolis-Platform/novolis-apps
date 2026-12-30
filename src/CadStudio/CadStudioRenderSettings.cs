@@ -88,10 +88,19 @@ internal sealed class CadStudioRenderSettings
         NoiseThreshold = Math.Clamp(NoiseThreshold, 0, 1);
     }
 
-    public RenderOptions ToCyclesOptions()
+    public (int Width, int Height) CurrentViewSize(double viewportAspect)
     {
         Normalize();
-        return new RenderOptions(Width, Height, Samples)
+        var aspect = double.IsFinite(viewportAspect) && viewportAspect > 0.1 ? viewportAspect : Width / (double)Height;
+        var height = Height;
+        var width = Math.Max(64, (int)Math.Round(height * aspect));
+        return (width, height);
+    }
+
+    public RenderOptions ToCyclesOptions(int? width = null, int? height = null)
+    {
+        Normalize();
+        return new RenderOptions(width ?? Width, height ?? Height, Samples)
         {
             Device = ParseDevice(Device),
             Bounces = Bounces,
