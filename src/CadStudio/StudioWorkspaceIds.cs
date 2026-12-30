@@ -8,6 +8,7 @@ internal static class StudioWorkspaceIds
     public const string Stage = "stage";
     public const string Rendering = "rendering";
     public const string Simulation = "simulation";
+    public const string Walkabout = "walkabout";
     public const string Ship = "ship";
 
     public static StudioWorkspace Parse(string? raw) =>
@@ -18,6 +19,7 @@ internal static class StudioWorkspaceIds
             Stage or "stage/render" => StudioWorkspace.Stage,
             Rendering or "render" => StudioWorkspace.Rendering,
             Simulation or "simulate" or "validate" => StudioWorkspace.Simulation,
+            Walkabout or "walk" => StudioWorkspace.Walkabout,
             Ship or "shipdesign" or "ship-designer" => StudioWorkspace.Ship,
             _ => StudioWorkspace.Draft2D,
         };
@@ -29,6 +31,7 @@ internal static class StudioWorkspaceIds
         StudioWorkspace.Stage => Stage,
         StudioWorkspace.Rendering => Rendering,
         StudioWorkspace.Simulation => Simulation,
+        StudioWorkspace.Walkabout => Walkabout,
         StudioWorkspace.Ship => Ship,
         _ => Draft2D,
     };
@@ -40,6 +43,7 @@ internal static class StudioWorkspaceIds
         StudioWorkspace.Stage => "Stage",
         StudioWorkspace.Rendering => "Rendering",
         StudioWorkspace.Simulation => "Simulation",
+        StudioWorkspace.Walkabout => "Walkabout",
         StudioWorkspace.Ship => "Ship",
         _ => "Plan",
     };

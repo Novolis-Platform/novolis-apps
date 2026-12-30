@@ -23,6 +23,7 @@ using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.SceneBridge;
 using Novolis.Modeling;
+using System.Numerics;
 
 namespace CadStudio;
 
@@ -176,7 +177,8 @@ internal sealed class CadStudioRender
                 command.Path!,
                 RenderSolidIds(command),
                 Settings.Width,
-                Settings.Height);
+                Settings.Height,
+                scale: Settings.RaylibScale);
             return RenderStillOk(command.Path!);
         }
         catch (Exception ex)
@@ -284,6 +286,71 @@ internal sealed class CadStudioRender
             FileTypeChoices = [new FilePickerFileType("MP4 video") { Patterns = ["*.mp4"] }],
         });
         return file?.TryGetLocalPath();
+    }
+
+    async Task<(Vector3 Eye, Vector3 Target, float Fov, double Aspect)> ReadyCurrentViewCameraAsync()
+    {
+        if (_w._workspace == StudioWorkspace.Walkabout)
+        {
+            var host = _w._cadEditor.ModelHost;
+            for (var i = 0; i < 20 && (host.Bounds.Width < 2 || host.Bounds.Height < 2); i++)
+                await Task.Delay(50);
+            var walk = _w._cadEditor.ModelRenderer.Walk;
+            var walkAspect = host.Bounds.Width / Math.Max(1.0, host.Bounds.Height);
+            return (walk.Eye, walk.Target, walk.FieldOfViewDegrees, walkAspect);
+        }
+
+        var viewport = await ReadyDraft3DViewportAsync();
+        var orbit = viewport.Orbit;
+        var aspect = viewport.Bounds.Width / Math.Max(1.0, viewport.Bounds.Height);
+        return (orbit.BuildEyePosition(), orbit.Target, orbit.FieldOfViewDegrees, aspect);
+    }
+
+    void RenderCurrentViewStill(
+        string path,
+        string engine,
+        Vector3 eye,
+        Vector3 target,
+        float fov,
+        int width,
+        int height)
+    {
+        var solids = CadTourSolids.Remaining(_w._doc.Document);
+        var camera = CadStudioCapture.CurrentViewCamera(eye, target, fov, width / (float)height, solids);
+        if (engine is "cycles")
+        {
+            CadStudioCapture.WriteCyclesStill(
+                _w._doc.Document,
+                path,
+                camera,
+                Settings.ToCyclesOptions(width, height),
+                environment: CadStudioCapture.AmbientLights(solids));
+            return;
+        }
+
+        if (CadStudioRenderSettings.IsPathTrace(engine))
+        {
+            CadStudioCapture.WritePathTraceStill(
+                _w._doc.Document,
+                path,
+                vulkan: engine == "vulkan",
+                width: width,
+                height: height,
+                samples: Settings.PathTraceSamples,
+                eye: eye,
+                target: target,
+                fieldOfViewDegrees: fov,
+                backend: engine);
+            return;
+        }
+
+        CadStudioCapture.WriteRaylibStill(
+            _w._doc.Document,
+            path,
+            width: width,
+            height: height,
+            camera: camera,
+            scale: width <= 1920 ? 2 : 1);
     }
 
     async Task<Novolis.Avalonia.Cad.Ui.CadDraft3DViewport> ReadyDraft3DViewportAsync()
@@ -511,59 +578,33 @@ internal sealed class CadStudioRender
             "renders");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-        var viewport = await ReadyDraft3DViewportAsync();
-        var orbit = viewport.Orbit;
-        var eye = orbit.BuildEyePosition();
-        var target = orbit.Target;
-        var fov = orbit.FieldOfViewDegrees;
+        var walkabout = _w._workspace == StudioWorkspace.Walkabout;
+        var (eye, target, fov, aspect) = await ReadyCurrentViewCameraAsync();
+        if (walkabout)
+        {
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+            await Task.Delay(200);
+        }
+
         Settings.Normalize();
-        var aspect = viewport.Bounds.Width / Math.Max(1.0, viewport.Bounds.Height);
         var (width, height) = Settings.CurrentViewSize(aspect);
         var engine = Settings.Engine;
         _w._feedback.SetStatus($"Rendering {engine} current view from {eye.X:0.##},{eye.Y:0.##},{eye.Z:0.##}…");
         try
         {
             using var hosts = engine is "raylib" ? ReleaseCaptureHosts() : null;
-            await Task.Run(() =>
-            {
-                var solids = CadTourSolids.Remaining(_w._doc.Document);
-                var camera = CadStudioCapture.CurrentViewCamera(eye, target, fov, width / (float)height, solids);
-                if (engine is "cycles")
-                {
-                    CadStudioCapture.WriteCyclesStill(
-                        _w._doc.Document,
-                        path,
-                        camera,
-                        Settings.ToCyclesOptions(width, height),
-                        environment: CadStillRig.DefaultLights(solids));
-                    return;
-                }
-
-                if (CadStudioRenderSettings.IsPathTrace(engine))
-                {
-                    CadStudioCapture.WritePathTraceStill(
-                        _w._doc.Document,
-                        path,
-                        vulkan: engine == "vulkan",
-                        width: width,
-                        height: height,
-                        samples: Settings.PathTraceSamples,
-                        eye: eye,
-                        target: target,
-                        fieldOfViewDegrees: fov,
-                        backend: engine);
-                    return;
-                }
-
-                CadStudioCapture.WriteRaylibStill(_w._doc.Document, path, width: width, height: height, camera: camera);
-            });
+            await Task.Run(() => RenderCurrentViewStill(path, engine, eye, target, fov, width, height));
         }
         catch (Exception ex)
         {
+            if (walkabout)
+                _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
             _w._feedback.FlashError(ex.Message);
             return;
         }
 
+        if (walkabout)
+            _w.SetStudioWorkspace(StudioWorkspace.Walkabout);
         ShowRenderPreview(path);
         _w._feedback.SetStatus($"Rendered {path}");
     }
@@ -682,7 +723,7 @@ internal sealed class CadStudioRender
 
         public void Dispose()
         {
-            var preview = _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship;
+            var preview = _window._workspace is StudioWorkspace.Model or StudioWorkspace.Ship or StudioWorkspace.Walkabout;
             if (_window._workspace == StudioWorkspace.Ship)
                 _window._shipEditor.ModelHost.SetHostActive(true);
             else if (preview)

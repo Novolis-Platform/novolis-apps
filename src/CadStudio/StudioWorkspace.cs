@@ -8,5 +8,6 @@ internal enum StudioWorkspace
     Stage,
     Rendering,
     Simulation,
+    Walkabout,
     Ship,
 }

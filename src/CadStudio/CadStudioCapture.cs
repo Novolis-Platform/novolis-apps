@@ -28,15 +28,17 @@ internal static class CadStudioCapture
         IReadOnlyCollection<Guid>? solidIds = null,
         int width = 1280,
         int height = 720,
-        CadRenderView? camera = null)
+        CadRenderView? camera = null,
+        int scale = 0)
     {
-        var (resources, lights, view, folder) = PrepareRaylib(document, solidIds);
+        var (resources, lights, view, folder, volumes) = PrepareRaylib(document, solidIds);
         if (camera is not null)
             view = camera;
         CadStills.Release();
         try
         {
-            CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, scale: width <= 1920 ? 2 : 1);
+            var captureScale = scale is 1 or 2 ? scale : width <= 1920 ? 2 : 1;
+            CadStills.Render(folder, resources, lights, [view with { Name = "still" }], width, height, volumes, captureScale);
             CopyPng(Path.Combine(folder, "still.png"), path);
         }
         finally
@@ -100,11 +102,11 @@ internal static class CadStudioCapture
         int height = 720,
         int fps = 24)
     {
-        var (resources, lights, _, folder) = PrepareRaylib(document, solidIds);
+        var (resources, lights, _, folder, volumes) = PrepareRaylib(document, solidIds);
         var cameras = CadStudioMoves.For(move, resources.Solids);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         CadStills.Release();
-        using var renderer = new CadGpuRenderer(resources, lights, folder, width, height, scale: 1);
+        using var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale: 1);
         CadVideo.Encode(renderer, path, fps, cameras.Length, i => cameras[i]);
     }
 
@@ -160,7 +162,7 @@ internal static class CadStudioCapture
             disposable.Dispose();
     }
 
-    static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder) PrepareRaylib(
+    static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylib(
         CadDocument document,
         IReadOnlyCollection<Guid>? solidIds)
     {
@@ -171,10 +173,35 @@ internal static class CadStudioCapture
         var lights = resources.Lights.Where(light => light.Watts > 0).ToArray();
         if (lights.Length == 0)
             lights = CadStillRig.DefaultLights(resources.Solids);
+        lights = [..lights, ..AmbientLights(resources.Solids).Skip(2)];
         var view = LitView(resources.Solids);
         var folder = Path.Combine(Path.GetTempPath(), "cadstudio-raylib-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        return (resources, lights, view, folder);
+        return (resources, lights, view, folder, StudioVolumes(document, resources.Solids));
+    }
+
+    public static AmbientVolume[] StudioVolumes(CadDocument document, IReadOnlyList<CadTourSolid> solids)
+    {
+        var volumes = CadRaylib.DefaultVolumes(document, solids);
+        if (volumes.Length > 0)
+            return volumes.Select(volume => volume with { Irradiance = Vector3.Max(volume.Irradiance * 3.2f, new Vector3(0.38f, 0.38f, 0.36f)) }).ToArray();
+        var (min, max, center, _) = CadStillRig.Bounds(solids);
+        var half = (max - min) * 0.5f + new Vector3(0.2f);
+        return [new AmbientVolume(center, half, new Vector3(0.28f, 0.28f, 0.26f))];
+    }
+
+    public static CadAreaLight[] AmbientLights(IReadOnlyList<CadTourSolid> solids)
+    {
+        var fill = CadStillRig.DefaultLights(solids);
+        var (_, _, center, size) = CadStillRig.Bounds(solids);
+        var span = MathF.Max(size, 0.05f);
+        var watts = System.Math.Clamp(span * span * 36.0, 2.0, 3600.0);
+        return
+        [
+            ..fill,
+            new(center + new Vector3(0f, span * 1.7f, 0f), center, watts, span * 2.2f, span * 2.2f, new Vector3(0.82f, 0.88f, 1f)),
+            new(center + new Vector3(0f, -span * 0.15f, 0f), center + Vector3.UnitY, watts * 0.4, span * 2.4f, span * 2.4f, new Vector3(0.62f, 0.58f, 0.52f)),
+        ];
     }
 
     static CompiledScene CompileTourScene(IReadOnlyList<CadTourSolid> solids)
@@ -193,9 +220,19 @@ internal static class CadStudioCapture
                 Matrix4x4.Identity));
         }
 
-        var lights = CadStillRig.DefaultLights(solids)
+        var lights = AmbientLights(solids)
             .Select(light => new LightDefinition(Novolis.Rendering.Scene.LightKind.Point, light.Eye, light.Tint, (float)System.Math.Max(1.0, light.Watts / 80.0)))
-            .ToArray();
+            .ToList();
+        lights.Add(new LightDefinition(
+            Novolis.Rendering.Scene.LightKind.Directional,
+            Vector3.Normalize(new Vector3(-0.35f, -1f, -0.28f)),
+            new Vector3(1f, 0.97f, 0.92f),
+            2.2f));
+        lights.Add(new LightDefinition(
+            Novolis.Rendering.Scene.LightKind.Directional,
+            Vector3.Normalize(new Vector3(0.45f, -0.25f, 0.55f)),
+            new Vector3(0.55f, 0.62f, 0.78f),
+            0.7f));
         return SceneCompiler.Compile(new Scene(meshes, lights));
     }
 

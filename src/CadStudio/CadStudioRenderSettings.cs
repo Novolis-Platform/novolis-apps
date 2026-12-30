@@ -24,6 +24,7 @@ internal sealed class CadStudioRenderSettings
     public string Device { get; set; } = "auto";
     public bool GpuDenoise { get; set; } = true;
     public int PathTraceSamples { get; set; } = 48;
+    public int RaylibScale { get; set; } = 1;
 
     public static string DefaultPath =>
         Path.Combine(CadStudioDataMigration.DefaultRoot, "render-settings.json");
@@ -71,7 +72,18 @@ internal sealed class CadStudioRenderSettings
         Bounces = options.Bounces;
         NoiseThreshold = options.NoiseThreshold;
         GpuDenoise = options.GpuDenoise;
+        PathTraceSamples = PathTraceSamplesFor(ParsePreset(Preset));
+        RaylibScale = Width <= 1920 ? 2 : 1;
     }
+
+    public static int PathTraceSamplesFor(RenderPreset preset) => preset switch
+    {
+        RenderPreset.Preview => 8,
+        RenderPreset.Interactive => 16,
+        RenderPreset.Standard => 32,
+        RenderPreset.Cinematic => 48,
+        _ => 64,
+    };
 
     public void Normalize()
     {
@@ -83,6 +95,7 @@ internal sealed class CadStudioRenderSettings
         Samples = Math.Clamp(Samples, 1, 4096);
         Bounces = Math.Clamp(Bounces, 1, 32);
         PathTraceSamples = Math.Clamp(PathTraceSamples, 1, 1024);
+        RaylibScale = Width <= 1920 ? 2 : 1;
         if (!double.IsFinite(NoiseThreshold))
             NoiseThreshold = 0.04;
         NoiseThreshold = Math.Clamp(NoiseThreshold, 0, 1);

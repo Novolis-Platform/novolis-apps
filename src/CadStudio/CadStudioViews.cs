@@ -130,6 +130,7 @@ internal sealed class CadStudioViews
         {
             StudioWorkspace.Draft2D => "Plan",
             StudioWorkspace.Draft3D => "Draft 3D",
+            StudioWorkspace.Walkabout => "Walkabout",
             StudioWorkspace.Model => "Model",
             StudioWorkspace.Stage => "Stage",
             StudioWorkspace.Rendering => "Rendering",
@@ -142,12 +143,21 @@ internal sealed class CadStudioViews
         _w.StopScenePresenting();
         var cadWs = workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation
             ? CadWorkspace.Modeling
-            : CadWorkspace.Cad;
+            : workspace == StudioWorkspace.Walkabout
+                ? CadWorkspace.Preview
+                : CadWorkspace.Cad;
+        _w._cadEditor.ModelRenderer.Walkabout = workspace == StudioWorkspace.Walkabout;
         _w._cad.Execute(new CadCommandDto
         {
             ActionId = CadSessionActionIds.SetWorkspace,
             Workspace = CadWorkspaceMapping.ToStorage(cadWs),
         });
+        if (workspace == StudioWorkspace.Walkabout)
+        {
+            PlaceWalkabout();
+            return;
+        }
+
         if (workspace is not (StudioWorkspace.Draft3D or StudioWorkspace.Simulation))
             return;
         if (!_w._viewReady)
@@ -157,6 +167,27 @@ internal sealed class CadStudioViews
         }
 
         _w.SyncDraftOptionsUi();
+    }
+
+    void PlaceWalkabout()
+    {
+        var renderer = _w._cadEditor.ModelRenderer;
+        renderer.Walkabout = true;
+        if (_w._viewReady)
+        {
+            var orbit = new OrbitCameraRig
+            {
+                Yaw = _w._viewYaw,
+                Pitch = _w._viewPitch,
+                Distance = _w._viewDistance,
+                Target = _w._viewTarget,
+            };
+            renderer.PlaceWalkFrom(orbit.BuildEyePosition(), orbit.Target);
+        }
+        else
+            renderer.PlaceWalk();
+        _w._cadEditor.ModelHost.Focus();
+        _w._feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
     }
 
     public void EnterSceneWorkspace(StudioWorkspace workspace)
@@ -340,6 +371,7 @@ internal sealed class CadStudioViews
         ShowTools(_w._draft3dTools, _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation);
         MainWindow.StyleMode(_w._modePlan, _w._workspace == StudioWorkspace.Draft2D);
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
+        MainWindow.StyleMode(_w._modeWalkabout, _w._workspace == StudioWorkspace.Walkabout);
         MainWindow.StyleMode(_w._modeSimulation, _w._workspace == StudioWorkspace.Simulation);
         _w.StyleActiveTool();
         _w.SyncWorkingSetUi();

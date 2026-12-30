@@ -205,9 +205,11 @@ internal sealed class CadStudioChrome
 
         _w._modePlan = _w.ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
         _w._modeDraft3D = _w.ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
+        _w._modeWalkabout = _w.ModeBtn("Walkabout", StudioWorkspace.Walkabout, "cad.studio.ws.walkabout", "Raylib walkabout");
         _w._modeSimulation = _w.ModeBtn("Simulation", StudioWorkspace.Simulation, "cad.studio.ws.simulation", "Simulation");
         toolbar.Children.Add(_w._modePlan);
         toolbar.Children.Add(_w._modeDraft3D);
+        toolbar.Children.Add(_w._modeWalkabout);
         toolbar.Children.Add(_w._modeSimulation);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));

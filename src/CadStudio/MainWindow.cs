@@ -98,6 +98,7 @@ internal sealed class MainWindow : Window
     internal Control _bridgeBtn = null!;
     internal Button _modePlan = null!;
     internal Button _modeDraft3D = null!;
+    internal Button _modeWalkabout = null!;
     internal Button _modeModel = null!;
     internal Button _modeStage = null!;
     internal Button _modeRendering = null!;

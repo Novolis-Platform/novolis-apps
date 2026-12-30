@@ -165,6 +165,7 @@ internal sealed class CadStudioMenus
         var views = new MenuItem { Header = "Views" };
         views.Items.Add(CadStudioUi.MenuCmd("Plan", () => _host.SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
         views.Items.Add(CadStudioUi.MenuCmd("Draft 3D", () => _host.SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
+        views.Items.Add(CadStudioUi.MenuCmd("Walkabout", () => _host.SetStudioWorkspace(StudioWorkspace.Walkabout), "cad.studio.menu.walkabout"));
         views.Items.Add(CadStudioUi.MenuCmd("Simulation", () => _host.SetStudioWorkspace(StudioWorkspace.Simulation), "cad.studio.menu.simulation"));
         return views;
     }

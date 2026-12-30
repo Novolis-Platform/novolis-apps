@@ -45,8 +45,6 @@ internal sealed class CadStudioRenderSettingsForm : StackPanel
         _pathSamples = Field("cad.studio.render.pathSamples", settings.PathTraceSamples.ToString());
 
         _cyclesBlock = Block(
-            Label("Cycles preset"),
-            _preset,
             Label("Samples"),
             _samples,
             Label("Bounces"),
@@ -62,6 +60,8 @@ internal sealed class CadStudioRenderSettingsForm : StackPanel
 
         Children.Add(Label("Engine"));
         Children.Add(_engine);
+        Children.Add(Label("Quality preset"));
+        Children.Add(_preset);
         Children.Add(Label("Width"));
         Children.Add(_width);
         Children.Add(Label("Height"));
@@ -113,6 +113,7 @@ internal sealed class CadStudioRenderSettingsForm : StackPanel
         _bounces.Text = mapped.Bounces.ToString();
         _noise.Text = mapped.NoiseThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _denoise.IsChecked = mapped.GpuDenoise;
+        _pathSamples.Text = CadStudioRenderSettings.PathTraceSamplesFor(options).ToString();
         _applying = false;
     }
 
