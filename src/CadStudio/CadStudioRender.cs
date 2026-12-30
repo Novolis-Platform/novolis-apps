@@ -436,8 +436,8 @@ internal sealed class CadStudioRender
         var eye = orbit.BuildEyePosition();
         var target = orbit.Target;
         var fov = orbit.FieldOfViewDegrees;
-        var width = System.Math.Max(640, (int)System.Math.Round(viewport.Bounds.Width));
-        var height = System.Math.Max(360, (int)System.Math.Round(viewport.Bounds.Height));
+        const int width = 3840;
+        const int height = 2160;
         _w._feedback.SetStatus("Rendering current view…");
         try
         {
@@ -461,11 +461,7 @@ internal sealed class CadStudioRender
 
     public void ShowRenderPreview(string path)
     {
-        var image = new Image
-        {
-            Source = new Avalonia.Media.Imaging.Bitmap(path),
-            Stretch = Avalonia.Media.Stretch.Uniform,
-        };
+        var viewer = new CadStudioRenderViewer(path);
         var save = new Button
         {
             Content = "Save As…",
@@ -485,26 +481,29 @@ internal sealed class CadStudioRender
             Text = path,
             Margin = new Thickness(8, 8, 8, 0),
             TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
         };
         var bar = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(save, Dock.Right);
         DockPanel.SetDock(close, Dock.Right);
         bar.Children.Add(save);
         bar.Children.Add(close);
+        bar.Children.Add(viewer.Toolbar);
         bar.Children.Add(status);
         var layout = new DockPanel();
         DockPanel.SetDock(bar, Dock.Bottom);
         layout.Children.Add(bar);
-        layout.Children.Add(image);
+        layout.Children.Add(viewer);
         var window = new Window
         {
             Title = "Current view",
-            Width = 960,
-            Height = 680,
+            Width = 1280,
+            Height = 800,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = layout,
             Background = GraphicalProfile.BackgroundBrush,
         };
+        AgentProperties.SetId(window, "cad.studio.render.viewer");
         save.Click += async (_, _) =>
         {
             var saved = await SaveRenderCopyAsync(path);
@@ -512,6 +511,7 @@ internal sealed class CadStudioRender
                 status.Text = saved;
         };
         close.Click += (_, _) => window.Close();
+        window.Closed += (_, _) => viewer.Dispose();
         window.Show(_w);
     }
 
