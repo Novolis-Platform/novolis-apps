@@ -219,6 +219,9 @@ internal sealed class MainWindow : Window
                 _views.RefreshLiveSceneFromCad();
                 ApplyCadSelectionToScene();
             }
+
+            if (!_doc.LastChangeWasSelection)
+                CadStudioCapture.PrefetchRaylib(_doc.Document, _doc.SliceTopY);
         };
         _bus.Changed += RefreshTitle;
         _scene.DocumentChanged += () =>
@@ -303,6 +306,8 @@ internal sealed class MainWindow : Window
             SetWalkabout(false);
 
         _views.SetStudioWorkspace(workspace);
+        if (workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation)
+            CadStudioCapture.PrefetchRaylib(_doc.Document, _doc.SliceTopY);
     }
 
     internal void ToggleWalkabout() => SetWalkabout(!_walkabout);
@@ -341,6 +346,8 @@ internal sealed class MainWindow : Window
         _walkabout = false;
         var window = _walkaboutWindow;
         _walkaboutWindow = null;
+        if (window is not null)
+            _cadEditor.Draft3DViewport.ApplyWalkCamera(window.Walk);
         window?.Close();
         RefreshModeChrome();
         _feedback.SetStatus(DraftStatusLine());
@@ -350,6 +357,8 @@ internal sealed class MainWindow : Window
     {
         if (_walkaboutWindow != sender)
             return;
+        if (sender is CadStudioWalkaboutWindow walkabout)
+            _cadEditor.Draft3DViewport.ApplyWalkCamera(walkabout.Walk);
         _walkaboutWindow = null;
         _walkabout = false;
         RefreshModeChrome();

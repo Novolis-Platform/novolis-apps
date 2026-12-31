@@ -163,10 +163,52 @@ internal static class CadStudioCapture
             disposable.Dispose();
     }
 
+    static readonly object RaylibPrepGate = new();
+    static RaylibPrepCache? _raylibPrep;
+
+    sealed record RaylibPrepCache(
+        CadDocument Document,
+        int Stamp,
+        float? Clip,
+        Task<(CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes)> Task);
+
+    internal static void PrefetchRaylib(CadDocument document, float? clipY = null) =>
+        _ = StartRaylibPrep(document, clipY);
+
     internal static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylib(
         CadDocument document,
         IReadOnlyCollection<Guid>? solidIds,
         float? clipY = null)
+    {
+        if (solidIds is { Count: > 0 })
+            return PrepareRaylibCore(document, solidIds, clipY);
+        return StartRaylibPrep(document, clipY).GetAwaiter().GetResult();
+    }
+
+    static Task<(CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes)> StartRaylibPrep(
+        CadDocument document,
+        float? clipY)
+    {
+        var stamp = CadDocumentStamp.Compute(document);
+        lock (RaylibPrepGate)
+        {
+            if (_raylibPrep is { } hit
+                && hit.Task is { IsFaulted: false, IsCanceled: false }
+                && ReferenceEquals(hit.Document, document)
+                && hit.Stamp == stamp
+                && hit.Clip == clipY)
+                return hit.Task;
+
+            var task = Task.Run(() => PrepareRaylibCore(document, solidIds: null, clipY));
+            _raylibPrep = new RaylibPrepCache(document, stamp, clipY, task);
+            return task;
+        }
+    }
+
+    static (CadCyclesResources Resources, CadAreaLight[] Lights, CadRenderView View, string Folder, AmbientVolume[] Volumes) PrepareRaylibCore(
+        CadDocument document,
+        IReadOnlyCollection<Guid>? solidIds,
+        float? clipY)
     {
         var solids = CadTourSolids.Remaining(document, solidIds: solidIds, clipY: clipY);
         if (solids.Count == 0)

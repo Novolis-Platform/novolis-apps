@@ -39,8 +39,13 @@ internal sealed class CadStudioWalkaboutWindow : Window
     Thread? _thread;
     volatile bool _running;
     volatile bool _reload = true;
+    volatile bool _sceneDirty = true;
     bool _placed;
     CadGpuRenderer? _renderer;
+    CadCyclesResources? _resources;
+    CadAreaLight[]? _lights;
+    AmbientVolume[]? _volumes;
+    string? _folder;
     IReadOnlyList<CadTourSolid> _solids = [];
     WriteableBitmap? _bitmap;
     byte[]? _pixels;
@@ -51,6 +56,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
     volatile int _width = 1280;
     volatile int _height = 720;
     DateTime _lastTick = DateTime.UtcNow;
+    DateTime _lastPreviewSync = DateTime.MinValue;
     Vector3 _postedEye;
     Vector3 _postedTarget;
 
@@ -146,6 +152,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         PlaceBesideOwner();
         RequestSize();
         Dispatcher.UIThread.Post(RequestSize, DispatcherPriority.Loaded);
+        _hud.Text = "Walkabout · preparing renderer";
         StartLoop();
         Activate();
         _image.Focus();
@@ -165,7 +172,10 @@ internal sealed class CadStudioWalkaboutWindow : Window
     void OnDocumentChanged()
     {
         if (!_session.LastChangeWasSelection)
+        {
+            _sceneDirty = true;
             _reload = true;
+        }
     }
 
     void RequestSize()
@@ -252,29 +262,38 @@ internal sealed class CadStudioWalkaboutWindow : Window
         var width = renderer.Width;
         var height = renderer.Height;
         var eye = Walk.Eye;
-        if (Interlocked.CompareExchange(ref _uiBusy, 1, 0) != 0)
-            return;
-        var rgba = _rgba;
-        (_rgba, _present, _spare) = (_present, _spare, _rgba);
-        Dispatcher.UIThread.Post(() =>
+        var lightingReady = renderer.LightingReady;
+        if (Interlocked.CompareExchange(ref _uiBusy, 1, 0) == 0)
         {
-            try
+            var rgba = _rgba;
+            (_rgba, _present, _spare) = (_present, _spare, _rgba);
+            Dispatcher.UIThread.Post(() =>
             {
-                Present(rgba, width, height);
-                if (Vector3.DistanceSquared(eye, _postedEye) > 1e-8f
-                    || Vector3.DistanceSquared(Walk.Target, _postedTarget) > 1e-8f)
+                try
                 {
-                    _postedEye = eye;
-                    _postedTarget = Walk.Target;
-                    _preview.ApplyWalkCamera(Walk);
+                    Present(rgba, width, height);
+                    if ((Vector3.DistanceSquared(eye, _postedEye) > 1e-8f
+                        || Vector3.DistanceSquared(Walk.Target, _postedTarget) > 1e-8f)
+                        && (DateTime.UtcNow - _lastPreviewSync).TotalMilliseconds >= 200)
+                    {
+                        _postedEye = eye;
+                        _postedTarget = Walk.Target;
+                        _lastPreviewSync = DateTime.UtcNow;
+                        _preview.ApplyWalkCamera(Walk);
+                    }
+                    _hud.Text = lightingReady
+                        ? $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · click select · drag look · WASD walk"
+                        : $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · lighting";
                 }
-                _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · click select · drag look · WASD walk";
-            }
-            finally
-            {
-                Volatile.Write(ref _uiBusy, 0);
-            }
-        }, DispatcherPriority.Render);
+                finally
+                {
+                    Volatile.Write(ref _uiBusy, 0);
+                }
+            }, DispatcherPriority.Render);
+        }
+
+        if (!lightingReady)
+            renderer.CompleteLighting();
     }
 
     void EnsureRenderer()
@@ -287,13 +306,25 @@ internal sealed class CadStudioWalkaboutWindow : Window
         if (!_running)
             return;
         DisposeRenderer();
-        var (resources, lights, _, folder, volumes) = CadStudioCapture.PrepareRaylib(_session.Document, solidIds: null, clipY: _session.SliceTopY);
-        if (!_running)
+        if (_sceneDirty || _resources is null || _lights is null || _folder is null || _volumes is null)
+        {
+            Dispatcher.UIThread.Post(() => _hud.Text = "Walkabout · preparing renderer");
+            var prepared = CadStudioCapture.PrepareRaylib(_session.Document, solidIds: null, clipY: _session.SliceTopY);
+            if (!_running)
+                return;
+            _resources = prepared.Resources;
+            _lights = prepared.Lights;
+            _folder = prepared.Folder;
+            _volumes = prepared.Volumes;
+            _solids = prepared.Resources.Solids;
+            _sceneDirty = false;
+        }
+
+        if (!_running || _resources is null || _lights is null || _folder is null || _volumes is null)
             return;
-        _solids = resources.Solids;
         if (!_placed)
             _placed = true;
-        var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale: 1);
+        var renderer = new CadGpuRenderer(_resources, _lights, _folder, width, height, _volumes, scale: 1, interactive: true);
         if (!_running)
         {
             renderer.Dispose();
