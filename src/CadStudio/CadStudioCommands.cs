@@ -182,14 +182,14 @@ internal sealed class CadStudioCommands
 
     public void OnUndo()
     {
-        if (_w._workspace != StudioWorkspace.Draft2D && _w._workspace != StudioWorkspace.Draft3D)
+        if (_w._workspace == StudioWorkspace.Ship)
             return;
         _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Undo });
     }
 
     public void OnRedo()
     {
-        if (_w._workspace != StudioWorkspace.Draft2D && _w._workspace != StudioWorkspace.Draft3D)
+        if (_w._workspace == StudioWorkspace.Ship)
             return;
         _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Redo });
     }
@@ -364,7 +364,8 @@ internal sealed class CadStudioCommands
     {
         var open = _w._objectsVisible || _w._attributesVisible;
         _w._managersHost.IsVisible = open;
-        _w._cadLayout.ColumnDefinitions[2].Width = new GridLength(open ? 312 : 0);
+        _w._cadLayout.ColumnDefinitions[4].Width = new GridLength(open ? _w._managersWidth : 0);
+        _w._cadLayout.ColumnDefinitions[3].Width = new GridLength(open ? 6 : 0);
         if (_w._objectsVisible && _w._attributesVisible)
             _w._managersHost.RowDefinitions = new RowDefinitions("*,*");
         else if (_w._objectsVisible)

@@ -9,6 +9,8 @@ using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.Cad.Core;
 using Novolis.Avalonia.Cad.Services;
+using Novolis.Avalonia.Cad.Session;
+using Novolis.Avalonia.Cad.Ui;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Rendering;
 using Novolis.Cad.Query;
@@ -23,11 +25,16 @@ internal sealed class CadStudioWalkaboutWindow : Window
     public const string AgentPipe = "novolis-avalonia-agent-cad-walkabout";
 
     readonly CadDocumentSession _session;
+    readonly CadSessionService _cad;
+    readonly CadDraft3DViewport _preview;
+    readonly CadStudioRenderSettings _render;
     readonly Image _image;
     readonly TextBlock _hud;
     readonly object _gate = new();
     AgentHost? _agent;
     Point? _pointer;
+    Point? _press;
+    bool _dragged;
     Thread? _thread;
     volatile bool _running;
     volatile bool _reload = true;
@@ -42,13 +49,27 @@ internal sealed class CadStudioWalkaboutWindow : Window
     volatile int _width = 1280;
     volatile int _height = 720;
     DateTime _lastTick = DateTime.UtcNow;
+    Vector3 _postedEye;
+    Vector3 _postedTarget;
 
-    public CadStudioWalkaboutWindow(CadDocumentSession session, CadEditorSettings settings)
+    public CadStudioWalkaboutWindow(
+        CadDocumentSession session,
+        CadEditorSettings settings,
+        CadSessionService cad,
+        CadDraft3DViewport preview,
+        CadStudioRenderSettings render)
     {
         _ = settings;
         _session = session;
-        Walk = new CadWalkCamera();
-        Walk.PlaceAtOrigin();
+        _cad = cad;
+        _preview = preview;
+        _render = render;
+        Walk = new CadWalkCamera
+        {
+            FieldOfViewDegrees = render.CameraFov,
+            EyeHeight = render.EyeHeight,
+        };
+        CadPreviewCamera.SeedWalk(Walk, preview.Orbit, render.CameraFov);
         Title = "Walkabout";
         Width = 1280;
         Height = 800;
@@ -69,7 +90,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         {
             Margin = new Thickness(10, 8),
             Foreground = GraphicalProfile.TextBrush,
-            Text = "Walkabout · WASD walk · mouse look · Space/C up/down · Shift faster · wheel speed",
+            Text = "Walkabout · click to select · drag to look · WASD walk · Space/C up/down · Shift faster · wheel speed",
         };
         AgentProperties.SetId(_hud, "cad.studio.walkabout.hud");
         Content = new DockPanel
@@ -231,7 +252,14 @@ internal sealed class CadStudioWalkaboutWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             Present(rgba, width, height);
-            _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · WASD walk · mouse look · Space/C up/down · Shift faster · wheel speed";
+            if (Vector3.DistanceSquared(eye, _postedEye) > 1e-8f
+                || Vector3.DistanceSquared(Walk.Target, _postedTarget) > 1e-8f)
+            {
+                _postedEye = eye;
+                _postedTarget = Walk.Target;
+                _preview.ApplyWalkCamera(Walk);
+            }
+            _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · click select · drag look · WASD walk";
         }, DispatcherPriority.Render);
     }
 
@@ -250,10 +278,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
             return;
         _solids = resources.Solids;
         if (!_placed)
-        {
-            Walk.PlaceClear(_solids);
             _placed = true;
-        }
         var scale = width <= 1920 ? 2 : 1;
         var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale);
         if (!_running)
@@ -342,6 +367,8 @@ internal sealed class CadStudioWalkaboutWindow : Window
     void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _pointer = e.GetPosition(this);
+        _press = _pointer;
+        _dragged = false;
         Activate();
         _image.Focus();
         e.Pointer.Capture(this);
@@ -352,14 +379,46 @@ internal sealed class CadStudioWalkaboutWindow : Window
         if (_pointer is null)
             return;
         var point = e.GetPosition(this);
-        Walk.Look((float)(point.X - _pointer.Value.X), (float)(point.Y - _pointer.Value.Y));
+        if (_press is { } press && (Math.Abs(point.X - press.X) > 3 || Math.Abs(point.Y - press.Y) > 3))
+            _dragged = true;
+        if (_dragged)
+            Walk.Look((float)(point.X - _pointer.Value.X), (float)(point.Y - _pointer.Value.Y));
         _pointer = point;
     }
 
     void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        var point = e.GetPosition(_image);
+        var dragged = _dragged;
         _pointer = null;
+        _press = null;
+        _dragged = false;
         e.Pointer.Capture(null);
+        if (!dragged)
+            PickAt(point);
+    }
+
+    void PickAt(Point screen)
+    {
+        var size = ViewportSize;
+        if (size.Width < 2 || size.Height < 2)
+            return;
+        var hit = CadPreviewPick.Hit(
+            _session.Document,
+            Walk.Eye,
+            Walk.Target,
+            Walk.FieldOfViewDegrees,
+            size,
+            screen,
+            _session.SliceTopY);
+        if (hit is null)
+            return;
+        _cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Select,
+            EntityId = hit.Id,
+        });
+        _hud.Text = $"Walkabout · selected {hit.Name ?? hit.Kind} · manipulate in Draft 3D";
     }
 
     void OnWheel(object? sender, PointerWheelEventArgs e)

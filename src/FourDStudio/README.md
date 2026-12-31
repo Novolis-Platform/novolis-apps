@@ -7,7 +7,9 @@ CAD Studio owns `.cadjson`. Asset Studio owns `.novmaterial.json`. Graph
 surgery opens Asset Studio; this host binds recipe ids and exposed overrides.
 
 The window docks a File menu and a compact scene chrome: Edit, Display, Render,
-Transform, Fit, primitives, generators, mesh tools, lights, and cameras. Link CAD,
+Transform, Fit, primitives, generators, mesh tools, lights, and cameras. Object
+and property panels resize with splitters. Play updates transforms without
+retessellating meshes or rebuilding the shaded preview buffers. Link CAD,
 Refresh CAD, Play, the look catalog, and Open Asset Studio sit in the Scene
 cluster. The host opens an empty scene unless a launch path is given. `--open` loads a
 `.nov3djson`; `--link` or a `.cadjson` path links CAD. File covers New, Open,

@@ -426,6 +426,7 @@ internal sealed class CadStudioFiles
             return;
         }
 
+        _w._documentWatch?.IgnoreOwnWrite();
         var cad = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Save });
         if (cad.Ok)
             _w._feedback.Flash(cad.Message);

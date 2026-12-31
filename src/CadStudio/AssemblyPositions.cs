@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Novolis.Avalonia.Cad.Core;
+using Novolis.Avalonia.Cad.Session;
 using Novolis.Cad.Primitives;
 
 namespace CadStudio;
 
 internal sealed class AssemblyPositions : Window
 {
-    public AssemblyPositions(CadDocumentSession session)
+    public AssemblyPositions(CadSessionService session)
     {
         Title = "Assembly positions";
         Width = 490;
@@ -17,7 +17,7 @@ internal sealed class AssemblyPositions : Window
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
         Content = new ScrollViewer { Content = panel };
         var targets = new Dictionary<Guid, float>();
-        var doc = session.Document;
+        var doc = session.Document.Document;
         foreach (var part in CadAssembly.Movable(doc))
         {
             var value = part.Position ?? 0;
@@ -52,9 +52,30 @@ internal sealed class AssemblyPositions : Window
         {
             try
             {
-                CadAssembly.SetPositions(doc, CadAssembly.Interpolate(start, targets, (float)timeline.Value / 100));
-                session.MarkDirty();
-                status.Text = string.Join("   ", CadAssembly.Movable(doc).Select(i => $"{i.Name} {i.Position:0.##}%"));
+                var next = CadAssembly.Interpolate(start, targets, (float)timeline.Value / 100);
+                foreach (var (id, value) in next)
+                {
+                    var channel = CadStates.Discover(session.Document.Document)
+                        .FirstOrDefault(item => item.Kind == CadStateKind.Position && item.EntityId == id);
+                    if (channel is null)
+                        continue;
+                    var result = session.Execute(new CadCommandDto
+                    {
+                        ActionId = CadSessionActionIds.SetState,
+                        Prompt = channel.Id,
+                        Properties = new Dictionary<string, string>
+                        {
+                            ["value"] = value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+                        },
+                    });
+                    if (!result.Ok)
+                    {
+                        status.Text = result.Message;
+                        return;
+                    }
+                }
+
+                status.Text = string.Join("   ", CadAssembly.Movable(session.Document.Document).Select(i => $"{i.Name} {i.Position:0.##}%"));
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
             {

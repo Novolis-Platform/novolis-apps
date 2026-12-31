@@ -121,6 +121,9 @@ internal sealed class MainWindow : Window
     internal Control _simulationHost = null!;
     internal Grid _managersHost = null!;
     internal Grid _cadLayout = null!;
+    internal double _toolsWidth = 68;
+    internal double _managersWidth = 312;
+    internal CadStudioDocumentWatch? _documentWatch;
     internal Panel _viewportHost = null!;
     internal Control _modelManagers = null!;
     internal bool _viewReady;
@@ -231,7 +234,11 @@ internal sealed class MainWindow : Window
 
         Opened += OnOpened;
         Closing += OnClosing;
+        Closed += (_, _) => _documentWatch?.Dispose();
         KeyDown += OnKeyDown;
+        _documentWatch = new CadStudioDocumentWatch(this);
+        _documentWatch.Start();
+        ApplyPreviewCameraSettings();
     }
 
     internal async Task OnSaveAsAsync()
@@ -309,7 +316,7 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        _walkaboutWindow = new CadStudioWalkaboutWindow(_doc, _settings);
+        _walkaboutWindow = new CadStudioWalkaboutWindow(_doc, _settings, _cad, _cadEditor.Draft3DViewport, _render.Settings);
         _walkaboutWindow.Closed += OnWalkaboutClosed;
         _walkaboutWindow.Show(this);
         _feedback.SetStatus("Walkabout · WASD move · mouse look · Space/C up/down");
@@ -839,6 +846,31 @@ internal sealed class MainWindow : Window
     internal void OnUndo()
     {
         _commands.OnUndo();
+    }
+
+    internal void OnReload()
+    {
+        var result = _cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Reload });
+        if (!result.Ok)
+            _feedback.FlashError(result.Message);
+        else
+        {
+            _bridgeDirty = true;
+            _feedback.Flash(result.Message);
+            InvalidateDraftViews();
+        }
+    }
+
+    internal void ApplyPreviewCameraSettings()
+    {
+        if (_cadEditor is null)
+            return;
+        _cadEditor.Draft3DViewport.SetFieldOfView(_render.Settings.CameraFov);
+        if (_walkaboutWindow is { } walk)
+        {
+            walk.Walk.FieldOfViewDegrees = _render.Settings.CameraFov;
+            walk.Walk.EyeHeight = _render.Settings.EyeHeight;
+        }
     }
 
     internal void OnRedo()

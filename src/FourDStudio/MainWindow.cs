@@ -77,20 +77,38 @@ internal sealed class MainWindow : Window
         GraphicalProfileBinding.Bind(chrome, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
         GraphicalProfileBinding.Bind(chrome, Border.BackgroundProperty, GraphicalProfile.SurfaceResourceKey);
 
+        _surface.ObjectManager.Width = double.NaN;
+        _surface.ObjectManager.MinWidth = 180;
         var right = new ScrollViewer
         {
-            Width = 340,
+            MinWidth = 220,
             Content = new StackPanel
             {
                 Children = { _surface.Properties, _surface.MeshAttributes, _surface.ModifierStack },
             },
         };
-        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("320,*,340") };
+        var leftSplit = new GridSplitter
+        {
+            Width = 6,
+            ResizeDirection = GridResizeDirection.Columns,
+        };
+        var rightSplit = new GridSplitter
+        {
+            Width = 6,
+            ResizeDirection = GridResizeDirection.Columns,
+        };
+        AgentProperties.SetId(leftSplit, "fourd.layout.leftSplit");
+        AgentProperties.SetId(rightSplit, "fourd.layout.rightSplit");
+        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("320,6,*,6,340") };
         Grid.SetColumn(_surface.ObjectManager, 0);
-        Grid.SetColumn(_surface.Viewport, 1);
-        Grid.SetColumn(right, 2);
+        Grid.SetColumn(leftSplit, 1);
+        Grid.SetColumn(_surface.Viewport, 2);
+        Grid.SetColumn(rightSplit, 3);
+        Grid.SetColumn(right, 4);
         center.Children.Add(_surface.ObjectManager);
+        center.Children.Add(leftSplit);
         center.Children.Add(_surface.Viewport);
+        center.Children.Add(rightSplit);
         center.Children.Add(right);
 
         var timeline = new Border

@@ -47,6 +47,7 @@ internal sealed class CadStudioMenus
         file.Items.Add(CadStudioUi.MenuCmd("Open Ship…", () => _ = _host.OnOpenShipAsync(), "cad.studio.tool.openShip"));
         file.Items.Add(CadStudioUi.MenuCmd("Save", _host.OnSave, "cad.studio.tool.save", new KeyGesture(Key.S, KeyModifiers.Control)));
         file.Items.Add(CadStudioUi.MenuCmd("Save As…", () => _ = _host.OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
+        file.Items.Add(CadStudioUi.MenuCmd("Reload", _host.OnReload, "cad.studio.tool.reload", new KeyGesture(Key.F5)));
         file.Items.Add(new Separator());
         file.Items.Add(CadStudioUi.MenuCmd("Insert unit…", () => _ = _host.OnInsertUnitAsync(), "cad.studio.tool.insert"));
         file.Items.Add(CadStudioUi.MenuCmd("References…", () => _ = CadReferenceBrowser.BrowseAsync(_host, _host.Document, _host.SetStudioWorkspace, _host.Feedback), "cad.studio.tool.references"));
@@ -79,7 +80,7 @@ internal sealed class CadStudioMenus
         edit.Items.Add(RedoBtn);
         edit.Items.Add(DeleteBtn);
         edit.Items.Add(CadStudioUi.MenuCmd("Assembly positions…",
-            () => _ = new AssemblyPositions(_host.Document).ShowDialog(_host), "cad.studio.assembly.positions"));
+            () => _ = new AssemblyPositions(_host._cad).ShowDialog(_host), "cad.studio.assembly.positions"));
         edit.Items.Add(new Separator());
         edit.Items.Add(CadStudioUi.MenuCmd("Hide", _host.OnHide, "cad.studio.hide", new KeyGesture(Key.H)));
         edit.Items.Add(CadStudioUi.MenuCmd("Show", _host.OnShow, "cad.studio.show", new KeyGesture(Key.H, KeyModifiers.Shift)));
@@ -180,6 +181,7 @@ internal sealed class CadStudioMenus
         render.Items.Add(CadStudioUi.MenuCmd("Current view", _host.OnRenderCurrentView, "cad.studio.render.current"));
         render.Items.Add(CadStudioUi.MenuCmd("Picture Viewer", _host.OnOpenPictureViewer, "cad.studio.render.viewer.menu"));
         render.Items.Add(CadStudioUi.MenuCmd("Settings…", () => _ = _host.OnRenderSettingsAsync(), "cad.studio.render.settings.menu"));
+        render.Items.Add(CadStudioUi.MenuCmd("Preview camera…", () => _ = CadStudioPreviewCameraDialog.ShowAsync(_host), "cad.studio.render.camera"));
         render.Items.Add(CadStudioUi.MenuCmd("Engine stills…", () => _ = _host.OnRenderEngineStillsAsync(), "cad.studio.render.engineStills"));
         render.Items.Add(CadStudioUi.MenuCmd("Cycles stills…", () => _ = _host.OnExportCyclesAsync(), "cad.studio.render.cycles"));
         render.Items.Add(CadStudioUi.MenuCmd("Save current preview…", () => _ = _host.OnSaveCurrentPreviewAsync(), "cad.studio.render.save"));

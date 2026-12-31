@@ -6,6 +6,10 @@ namespace CadStudio;
 /// <summary>CAD Studio render settings backed by the shared studio renderer.</summary>
 internal sealed class CadStudioRenderSettings : StudioRenderSettings
 {
+    public float CameraFov { get; set; } = 50f;
+
+    public float EyeHeight { get; set; } = 1.8f;
+
     public static string DefaultPath =>
         Path.Combine(CadStudioDataMigration.DefaultRoot, "render-settings.json");
 
@@ -26,6 +30,10 @@ internal sealed class CadStudioRenderSettings : StudioRenderSettings
                 if (loaded is not null)
                 {
                     loaded.Normalize();
+                    if (loaded.CameraFov < 1f)
+                        loaded.CameraFov = 50f;
+                    if (loaded.EyeHeight < 0.1f)
+                        loaded.EyeHeight = 1.8f;
                     return loaded;
                 }
             }
@@ -40,7 +48,20 @@ internal sealed class CadStudioRenderSettings : StudioRenderSettings
         return settings;
     }
 
-    public new void Save(string? path = null) => base.Save(path ?? DefaultPath);
+    public new void Save(string? path = null)
+    {
+        path ??= DefaultPath;
+        Normalize();
+        CameraFov = Math.Clamp(CameraFov, 20f, 100f);
+        EyeHeight = Math.Clamp(EyeHeight, 0.8f, 3f);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(this, new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        }));
+    }
 
     public RenderOptions ToCyclesOptions(int? width = null, int? height = null)
     {

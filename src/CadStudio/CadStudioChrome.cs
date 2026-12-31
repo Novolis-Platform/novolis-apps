@@ -294,7 +294,7 @@ internal sealed class CadStudioChrome
 
     public DockPanel BuildToolsColumn()
     {
-        var tools = new DockPanel { Margin = new Thickness(2, 2, 2, 2), Width = 68 };
+        var tools = new DockPanel { Margin = new Thickness(2, 2, 2, 2), MinWidth = 56 };
         _w._toolPaletteHost = tools;
         var toolsTitle = ManagerTitle("Tools");
         DockPanel.SetDock(toolsTitle, Dock.Top);
@@ -331,7 +331,7 @@ internal sealed class CadStudioChrome
         _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
         _w._stagePage.IsVisible = false;
         _w._renderingPage.IsVisible = false;
-        var managers = new Grid { RowDefinitions = new RowDefinitions("*,*"), Width = 312 };
+        var managers = new Grid { RowDefinitions = new RowDefinitions("*,*"), MinWidth = 220 };
         _w._managersHost = managers;
         Grid.SetRow(objects, 0);
         Grid.SetRow(attributes, 1);
@@ -443,14 +443,32 @@ internal sealed class CadStudioChrome
 
     public Grid ComposeCadLayout(Control tools, Control center, Control managers)
     {
-        _w._cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("68,*,300") };
+        _w._cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("68,6,*,6,312") };
+        var leftSplit = new GridSplitter { Width = 6, ResizeDirection = GridResizeDirection.Columns };
+        var rightSplit = new GridSplitter { Width = 6, ResizeDirection = GridResizeDirection.Columns };
+        AgentProperties.SetId(leftSplit, "cad.studio.layout.leftSplit");
+        AgentProperties.SetId(rightSplit, "cad.studio.layout.rightSplit");
+        leftSplit.DragCompleted += (_, _) => RememberPanelWidths();
+        rightSplit.DragCompleted += (_, _) => RememberPanelWidths();
         Grid.SetColumn(tools, 0);
-        Grid.SetColumn(center, 1);
-        Grid.SetColumn(managers, 2);
+        Grid.SetColumn(leftSplit, 1);
+        Grid.SetColumn(center, 2);
+        Grid.SetColumn(rightSplit, 3);
+        Grid.SetColumn(managers, 4);
         _w._cadLayout.Children.Add(tools);
+        _w._cadLayout.Children.Add(leftSplit);
         _w._cadLayout.Children.Add(center);
+        _w._cadLayout.Children.Add(rightSplit);
         _w._cadLayout.Children.Add(managers);
         return _w._cadLayout;
+    }
+
+    void RememberPanelWidths()
+    {
+        if (_w._cadLayout.ColumnDefinitions[0].ActualWidth > 40)
+            _w._toolsWidth = _w._cadLayout.ColumnDefinitions[0].ActualWidth;
+        if (_w._cadLayout.ColumnDefinitions[4].ActualWidth > 80)
+            _w._managersWidth = _w._cadLayout.ColumnDefinitions[4].ActualWidth;
     }
 
     public Control BuildDraftOptionsBar()

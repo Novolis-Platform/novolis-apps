@@ -145,7 +145,7 @@ internal sealed class CadStudioKeys
 
     public bool TryHandleDraftEditKeys(KeyEventArgs e)
     {
-        if (!MainWindow.IsDraftWorkspace(_w._workspace))
+        if (_w._workspace == StudioWorkspace.Ship)
             return false;
         if (e.Key == Key.Delete)
         {
@@ -250,6 +250,13 @@ internal sealed class CadStudioKeys
         if (e.Key == Key.O && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             _ = _w.OnOpenAsync();
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key == Key.F5)
+        {
+            _w.OnReload();
             e.Handled = true;
             return true;
         }
