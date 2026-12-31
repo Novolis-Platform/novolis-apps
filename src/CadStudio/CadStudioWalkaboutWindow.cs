@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -46,6 +47,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
     Rgba32[]? _rgba;
     Rgba32[]? _present;
     Rgba32[]? _spare;
+    int _uiBusy;
     volatile int _width = 1280;
     volatile int _height = 720;
     DateTime _lastTick = DateTime.UtcNow;
@@ -207,6 +209,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         {
             while (_running)
             {
+                var now = DateTime.UtcNow;
                 try
                 {
                     DrawFrame();
@@ -217,7 +220,9 @@ internal sealed class CadStudioWalkaboutWindow : Window
                     Thread.Sleep(250);
                 }
 
-                Thread.Sleep(16);
+                var remain = 16 - (int)(DateTime.UtcNow - now).TotalMilliseconds;
+                if (remain > 0)
+                    Thread.Sleep(remain);
             }
         }
         finally
@@ -246,20 +251,29 @@ internal sealed class CadStudioWalkaboutWindow : Window
         CopyBottomUp(_pixels, _rgba, renderer.Width, renderer.Height);
         var width = renderer.Width;
         var height = renderer.Height;
+        var eye = Walk.Eye;
+        if (Interlocked.CompareExchange(ref _uiBusy, 1, 0) != 0)
+            return;
         var rgba = _rgba;
         (_rgba, _present, _spare) = (_present, _spare, _rgba);
-        var eye = Walk.Eye;
         Dispatcher.UIThread.Post(() =>
         {
-            Present(rgba, width, height);
-            if (Vector3.DistanceSquared(eye, _postedEye) > 1e-8f
-                || Vector3.DistanceSquared(Walk.Target, _postedTarget) > 1e-8f)
+            try
             {
-                _postedEye = eye;
-                _postedTarget = Walk.Target;
-                _preview.ApplyWalkCamera(Walk);
+                Present(rgba, width, height);
+                if (Vector3.DistanceSquared(eye, _postedEye) > 1e-8f
+                    || Vector3.DistanceSquared(Walk.Target, _postedTarget) > 1e-8f)
+                {
+                    _postedEye = eye;
+                    _postedTarget = Walk.Target;
+                    _preview.ApplyWalkCamera(Walk);
+                }
+                _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · click select · drag look · WASD walk";
             }
-            _hud.Text = $"Walkabout · {width}×{height} · {eye.X:0.00}, {eye.Y:0.00}, {eye.Z:0.00} · click select · drag look · WASD walk";
+            finally
+            {
+                Volatile.Write(ref _uiBusy, 0);
+            }
         }, DispatcherPriority.Render);
     }
 
@@ -279,8 +293,7 @@ internal sealed class CadStudioWalkaboutWindow : Window
         _solids = resources.Solids;
         if (!_placed)
             _placed = true;
-        var scale = width <= 1920 ? 2 : 1;
-        var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale);
+        var renderer = new CadGpuRenderer(resources, lights, folder, width, height, volumes, scale: 1);
         if (!_running)
         {
             renderer.Dispose();
@@ -341,16 +354,10 @@ internal sealed class CadStudioWalkaboutWindow : Window
 
     static void CopyBottomUp(byte[] pixels, Rgba32[] rgba, int width, int height)
     {
+        var dst = MemoryMarshal.AsBytes(rgba.AsSpan(0, width * height));
+        var stride = width * 4;
         for (var y = 0; y < height; y++)
-        {
-            var src = (height - 1 - y) * width * 4;
-            var dst = y * width;
-            for (var x = 0; x < width; x++)
-            {
-                var i = src + x * 4;
-                rgba[dst + x] = new Rgba32(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
-            }
-        }
+            pixels.AsSpan((height - 1 - y) * stride, stride).CopyTo(dst.Slice(y * stride, stride));
     }
 
     void BindInput()
