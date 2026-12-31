@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Novolis.Avalonia.Ship.Design.Ui;
 
@@ -9,35 +8,12 @@ internal sealed class CadStudioShip
     private readonly MainWindow _w;
     public CadStudioShip(MainWindow window) => _w = window;
 
-    public async Task OnOpenShipAsync()
-    {
-        var files = await _w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Open Ship JSON",
-            AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("Ship JSON") { Patterns = ["*.shipjson"] },
-            ],
-        });
-        if (files.Count == 0)
-            return;
-
-        var path = files[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            _w._feedback.FlashError("Could not open ship file");
-            return;
-        }
-
-        _w.OpenShipPath(path);
-    }
-
     public void OpenShipPath(string path)
     {
         try
         {
             _w._shipDesign.OpenFromPath(path);
+            _w._settings.RememberRecentDocument(path);
             _w.SetStudioWorkspace(StudioWorkspace.Ship);
             _w._feedback.Flash($"Opened {Path.GetFileName(path)}");
             _w.RefreshTitle();
@@ -71,6 +47,7 @@ internal sealed class CadStudioShip
             path += ".shipjson";
 
         _w._shipDesign.SaveTo(path);
+        _w._settings.RememberRecentDocument(path);
         _w._feedback.Flash($"Saved {Path.GetFileName(path)}");
         _w.RefreshTitle();
     }

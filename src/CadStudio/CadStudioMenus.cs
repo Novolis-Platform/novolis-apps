@@ -12,6 +12,7 @@ namespace CadStudio;
 internal sealed class CadStudioMenus
 {
     private readonly MainWindow _host;
+    private MenuItem _recentMenu = null!;
 
     public CadStudioMenus(MainWindow host) => _host = host;
 
@@ -44,10 +45,14 @@ internal sealed class CadStudioMenus
         var file = new MenuItem { Header = "File" };
         file.Items.Add(CadStudioUi.MenuCmd("New", () => _ = _host.OnNewAsync(), "cad.studio.tool.new", new KeyGesture(Key.N, KeyModifiers.Control)));
         file.Items.Add(CadStudioUi.MenuCmd("Open…", () => _ = _host.OnOpenAsync(), "cad.studio.tool.open", new KeyGesture(Key.O, KeyModifiers.Control)));
-        file.Items.Add(CadStudioUi.MenuCmd("Open Ship…", () => _ = _host.OnOpenShipAsync(), "cad.studio.tool.openShip"));
+        _recentMenu = new MenuItem { Header = "Open Recent" };
+        AgentProperties.SetId(_recentMenu, "cad.studio.tool.openRecent");
+        file.Items.Add(_recentMenu);
         file.Items.Add(CadStudioUi.MenuCmd("Save", _host.OnSave, "cad.studio.tool.save", new KeyGesture(Key.S, KeyModifiers.Control)));
         file.Items.Add(CadStudioUi.MenuCmd("Save As…", () => _ = _host.OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
         file.Items.Add(CadStudioUi.MenuCmd("Reload", _host.OnReload, "cad.studio.tool.reload", new KeyGesture(Key.F5)));
+        file.SubmenuOpened += (_, _) => RefreshRecentMenu();
+        RefreshRecentMenu();
         file.Items.Add(new Separator());
         file.Items.Add(CadStudioUi.MenuCmd("Insert unit…", () => _ = _host.OnInsertUnitAsync(), "cad.studio.tool.insert"));
         file.Items.Add(CadStudioUi.MenuCmd("References…", () => _ = CadReferenceBrowser.BrowseAsync(_host, _host.Document, _host.SetStudioWorkspace, _host.Feedback), "cad.studio.tool.references"));
@@ -68,6 +73,33 @@ internal sealed class CadStudioMenus
         file.Items.Add(CadStudioUi.MenuCmd("Open in 4D Studio", _host.OnOpenInFourD, "cad.studio.openFourD"));
         file.Items.Add(CadStudioUi.MenuCmd("Open Asset Studio", _host.OnOpenAssetStudio, "cad.studio.openAssetStudio"));
         return file;
+    }
+
+    private void RefreshRecentMenu()
+    {
+        _recentMenu.Items.Clear();
+        var paths = _host._settings.RecentDocuments();
+        if (paths.Count == 0)
+        {
+            var empty = new MenuItem { Header = "No recent files", IsEnabled = false };
+            AgentProperties.SetId(empty, "cad.studio.recent.empty");
+            _recentMenu.Items.Add(empty);
+            return;
+        }
+
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var path = paths[i];
+            var item = CadStudioUi.MenuCmd(
+                CadStudioRecentFiles.MenuHeader(path, paths),
+                () => _ = _host.OnOpenRecentAsync(path),
+                $"cad.studio.recent.{i}");
+            ToolTip.SetTip(item, path);
+            _recentMenu.Items.Add(item);
+        }
+
+        _recentMenu.Items.Add(new Separator());
+        _recentMenu.Items.Add(CadStudioUi.MenuCmd("Clear Recent", _host.OnClearRecent, "cad.studio.tool.clearRecent"));
     }
 
     private MenuItem BuildEditMenu()

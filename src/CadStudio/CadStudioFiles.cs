@@ -412,10 +412,16 @@ internal sealed class CadStudioFiles
         if (_w._workspace == StudioWorkspace.Ship)
         {
             _w._shipDesign.Save();
-            _w._feedback.Flash(
-                _w._shipDesign.Path is { } shipPath
-                    ? $"Saved {Path.GetFileName(shipPath)}"
-                    : "Create a ship before saving.");
+            if (_w._shipDesign.Path is { } shipPath)
+            {
+                _w._settings.RememberRecentDocument(shipPath);
+                _w._feedback.Flash($"Saved {Path.GetFileName(shipPath)}");
+            }
+            else
+            {
+                _w._feedback.Flash("Create a ship before saving.");
+            }
+
             _w.RefreshTitle();
             return;
         }
@@ -457,12 +463,6 @@ internal sealed class CadStudioFiles
 
     public async Task OnOpenAsync()
     {
-        if (_w._workspace == StudioWorkspace.Ship)
-        {
-            await _w.OnOpenShipAsync();
-            return;
-        }
-
         var files = await _w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open CAD document",
@@ -483,7 +483,29 @@ internal sealed class CadStudioFiles
             return;
         }
 
-        if (path.EndsWith(".shipjson", StringComparison.OrdinalIgnoreCase))
+        await OpenDocumentPathAsync(path);
+    }
+
+    public async Task OnOpenRecentAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _w._feedback.FlashError("Recent file is missing");
+            return;
+        }
+
+        await OpenDocumentPathAsync(path);
+    }
+
+    public void OnClearRecent()
+    {
+        _w._settings.ClearRecentDocuments();
+        _w._feedback.Flash("Cleared recent files");
+    }
+
+    private async Task OpenDocumentPathAsync(string path)
+    {
+        if (CadStudioRecentFiles.IsShipPath(path))
         {
             _w.OpenShipPath(path);
             return;

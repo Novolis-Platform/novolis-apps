@@ -193,6 +193,7 @@ internal sealed class MainWindow : Window
         _dialogs = new CadStudioDialogs(this);
         _ship = new CadStudioShip(this);
         _commands = new CadStudioCommands(this);
+        _settings.Load();
         Content = BuildLayout();
         _cad.Editor = _cadEditor;
 
@@ -259,6 +260,16 @@ internal sealed class MainWindow : Window
     internal async Task OnOpenAsync()
     {
         await _files.OnOpenAsync();
+    }
+
+    internal async Task OnOpenRecentAsync(string path)
+    {
+        await _files.OnOpenRecentAsync(path);
+    }
+
+    internal void OnClearRecent()
+    {
+        _files.OnClearRecent();
     }
 
     internal async Task OnImportDxfAsync() => await _files.OnImportDxfAsync();
@@ -539,11 +550,6 @@ internal sealed class MainWindow : Window
     internal async Task<int> AskChoiceAsync(string title, string message, string primary, string secondary, string cancel)
     {
         return await _dialogs.AskChoiceAsync(title, message, primary, secondary, cancel);
-    }
-
-    internal async Task OnOpenShipAsync()
-    {
-        await _ship.OnOpenShipAsync();
     }
 
     internal void OnOpenInFourD()
