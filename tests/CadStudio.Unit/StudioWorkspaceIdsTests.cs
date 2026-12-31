@@ -13,6 +13,8 @@ public sealed class StudioWorkspaceIdsTests
         await Assert.That(StudioWorkspaceIds.Parse("render")).IsEqualTo(StudioWorkspace.Rendering);
         await Assert.That(StudioWorkspaceIds.Parse("simulation")).IsEqualTo(StudioWorkspace.Simulation);
         await Assert.That(StudioWorkspaceIds.Parse("walkabout")).IsEqualTo(StudioWorkspace.Walkabout);
+        await Assert.That(StudioWorkspaceIds.Parse("ship")).IsEqualTo(StudioWorkspace.Ship);
+        await Assert.That(StudioWorkspaceIds.ToDisplay(StudioWorkspace.Ship)).IsEqualTo("Ship");
         await Assert.That(StudioWorkspaceIds.ToDisplay(StudioWorkspace.Rendering)).IsEqualTo("Rendering");
         await Assert.That(StudioWorkspaceIds.ToDisplay(StudioWorkspace.Simulation)).IsEqualTo("Simulation");
         await Assert.That(StudioWorkspaceIds.ToDisplay(StudioWorkspace.Walkabout)).IsEqualTo("Walkabout");

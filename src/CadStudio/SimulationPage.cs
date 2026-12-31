@@ -32,6 +32,7 @@ internal sealed class SimulationPage : UserControl
     private readonly Button _showAll;
     private readonly Button _showSelected;
     private Action<IReadOnlyList<string>>? _marksChanged;
+    private Action<string?>? _findingActivated;
     private IReadOnlyList<CadStudioFinding> _current = [];
     private bool _showSelectedOnly;
 
@@ -83,6 +84,9 @@ internal sealed class SimulationPage : UserControl
     public void SetMarksChanged(Action<IReadOnlyList<string>> marksChanged) =>
         _marksChanged = marksChanged;
 
+    public void SetFindingActivated(Action<string?> findingActivated) =>
+        _findingActivated = findingActivated;
+
     public bool HasResults { get; private set; }
 
     public void ShowPending()
@@ -104,11 +108,7 @@ internal sealed class SimulationPage : UserControl
         _showAll.IsEnabled = true;
         _showSelected.IsEnabled = true;
         _current = findings;
-        var errors = _current.Count(f => f.Severity == "error");
-        var warns = _current.Count(f => f.Severity == "warn");
-        _summary.Text = errors == 0 && warns == 0
-            ? "Checks passed."
-            : $"{errors} error(s), {warns} warning(s). Ctrl-click or Shift-click to multi-select.";
+        _summary.Text = CadStudioSimulation.Summary(_current);
         _findings.ItemsSource = _current.Select((finding, index) => CreateFindingRow(finding, index)).ToList();
         StyleFindingRows();
         PublishMarks();
@@ -221,7 +221,11 @@ internal sealed class SimulationPage : UserControl
         DockPanel.SetDock(severity, Dock.Left);
         row.Tag = finding;
         AgentProperties.SetId(row, $"cad.studio.simulation.finding.{index}");
-        row.PointerPressed += (_, e) => SelectFindingRow(row, e.KeyModifiers);
+        row.PointerPressed += (_, e) =>
+        {
+            SelectFindingRow(row, e.KeyModifiers);
+            _findingActivated?.Invoke(finding.EntityName);
+        };
         return row;
     }
 

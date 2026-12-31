@@ -56,6 +56,7 @@ internal sealed class MainWindow : Window
         {
             _surface.SetShadedPreview(true);
             _surface.StartPresenting();
+            OpenLaunchRequest();
             _surface.Fit();
         };
         Closed += (_, _) =>
@@ -70,7 +71,7 @@ internal sealed class MainWindow : Window
         var chrome = new Border
         {
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = _surface.CreateChrome(hostTools: BuildFourDCluster()),
+            Child = _surface.CreateChrome(hostTools: BuildFourDCluster(), compactFile: true),
             [DockPanel.DockProperty] = Dock.Top,
         };
         GraphicalProfileBinding.Bind(chrome, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
@@ -122,10 +123,64 @@ internal sealed class MainWindow : Window
         render.Items.Add(MenuCmd("Picture Viewer", _render.ShowPictureViewer, "fourd.render.viewer.menu"));
         render.Items.Add(MenuCmd("Settings…", () => _ = _render.OpenSettingsAsync(), "fourd.render.settings.menu"));
         render.Items.Add(MenuCmd("Save current preview…", () => _ = _render.SavePreviewAsync(), "fourd.render.save"));
+        var file = new MenuItem { Header = "File" };
+        file.Items.Add(MenuCmd("New", NewScene, "fourd.file.new"));
+        file.Items.Add(MenuCmd("Open…", () => SceneFileActions.Open(_surface, _session, Notice), "fourd.file.open"));
+        file.Items.Add(MenuCmd("Save", () => SceneFileActions.Save(_surface, _session, Notice), "fourd.file.save"));
+        file.Items.Add(MenuCmd("Save As…", () => SceneFileActions.SaveAs(_surface, _session, Notice), "fourd.file.saveAs"));
+        file.Items.Add(MenuCmd("Import mesh…", () => SceneFileActions.ImportMesh(_surface, _session, Notice), "fourd.file.import"));
+        file.Items.Add(MenuCmd("Link CAD…", () => _ = LinkCadAsync(), "fourd.file.linkCad"));
+        file.Items.Add(MenuCmd("Refresh CAD", RefreshCad, "fourd.file.refreshCad"));
+        file.Items.Add(MenuCmd("Open Asset Studio", OpenSelectedLook, "fourd.file.openAssetStudio"));
+        file.Items.Add(MenuCmd("Dump…", () => SceneFileActions.Dump(_surface, _session, Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Dump, Notice), "fourd.file.dump"));
         var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
         AgentProperties.SetId(menu, "fourd.menu");
+        menu.Items.Add(file);
         menu.Items.Add(render);
         return menu;
+    }
+
+    private void Notice(string message) => _surface.StatusBar.SetNotice(message);
+
+    private void NewScene()
+    {
+        _session.ReplaceDocument(SceneDocument.CreateEmpty("Untitled"), path: null);
+        _surface.Fit();
+        Notice("New empty scene.");
+    }
+
+    private void OpenLaunchRequest()
+    {
+        var request = FourDStudioLaunch.Parse(Program.Args);
+        if (request.Kind == FourDStudioLaunchKind.None || string.IsNullOrWhiteSpace(request.Path))
+            return;
+        if (!File.Exists(request.Path))
+        {
+            Notice("Launch path was not found · " + request.Path);
+            return;
+        }
+
+        try
+        {
+            if (request.Kind == FourDStudioLaunchKind.LinkCad)
+            {
+                var linked = FourDStudioCommands.LinkCad(_session.Document, request.Path);
+                _session.ReplaceDocument(linked, _session.DocumentPath);
+                Notice("Linked " + Path.GetFileName(request.Path));
+                return;
+            }
+
+            var opened = _session.Execute(new Novolis.Agent.Core.AgentCommand
+            {
+                ActionId = Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Open,
+                Path = request.Path,
+            });
+            Notice(opened.Ok ? opened.Message : "Open failed: " + opened.Message);
+        }
+        catch (Exception exception)
+        {
+            Notice(exception.Message);
+        }
     }
 
     private static MenuItem MenuCmd(string header, Action action, string id)
@@ -343,6 +398,10 @@ internal sealed class MainWindow : Window
             Path.Combine(baseDir, "AssetStudio.exe"),
             Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "debug", "AssetStudio.exe")),
             Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "release", "AssetStudio.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "Debug", "AssetStudio.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AssetStudio", "Release", "AssetStudio.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "AssetStudio", "bin", "Debug", "net11.0", "AssetStudio.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "AssetStudio", "bin", "Release", "net11.0", "AssetStudio.exe")),
         };
         return candidates.FirstOrDefault(File.Exists);
     }

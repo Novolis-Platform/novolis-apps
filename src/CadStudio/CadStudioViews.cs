@@ -96,11 +96,20 @@ internal sealed class CadStudioViews
         _w.ShowSimulationManagers(false);
         _w._commandBar.IsVisible = false;
         _w._shipAttachment ??= ShipDesignChrome.Attach(_w._shipCad, _w._shipDesign);
-        _w._modeBanner.Text = "Ship — PLAN / MODEL / ANALYZE · .shipjson is authoritative";
+        _w._ship.SeedCreateFromCad();
+        Dispatcher.UIThread.Post(_w._ship.SeedCreateFromCad, DispatcherPriority.Loaded);
+        var cadName = string.IsNullOrWhiteSpace(_w._doc.DocumentPath)
+            ? _w._doc.Document.Name
+            : Path.GetFileName(_w._doc.DocumentPath);
+        _w._modeBanner.Text = string.IsNullOrWhiteSpace(cadName)
+            ? "Ship — PLAN / MODEL / ANALYZE · .shipjson is authoritative"
+            : $"Ship — PLAN / MODEL / ANALYZE · .shipjson is authoritative · CAD {cadName} stays in Plan and Draft 3D";
         _w.RefreshModeChrome();
         _w.RefreshTitle();
-        _w._feedback.SetStatus(
-            $"Ship · active={(_w._shipDesign.Path is null ? "new .shipjson" : Path.GetFileName(_w._shipDesign.Path))}");
+        var shipStatus = $"Ship · active={(_w._shipDesign.Path is null ? "new .shipjson" : Path.GetFileName(_w._shipDesign.Path))}";
+        if (!_w._shipDesign.HasShip && CadStudioShipSeed.TryFromDocument(_w._doc.Document, out var seed))
+            shipStatus += $" · envelope {seed.LengthM:0.##} × {seed.BeamM:0.##} × {seed.HeightM:0.##} m";
+        _w._feedback.SetStatus(shipStatus);
         CadStudioRaylibHosts.ReleaseHidden(_w._cadEditor, _w._shipEditor, cadVisible: false, shipVisible: true);
     }
 
@@ -346,6 +355,7 @@ internal sealed class CadStudioViews
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
         MainWindow.StyleMode(_w._modeWalkabout, _w._walkabout);
         MainWindow.StyleMode(_w._modeSimulation, _w._workspace == StudioWorkspace.Simulation);
+        MainWindow.StyleMode(_w._modeShip, _w._workspace == StudioWorkspace.Ship);
         _w.StyleActiveTool();
         _w.SyncWorkingSetUi();
     }
@@ -508,6 +518,18 @@ internal sealed class CadStudioViews
             .ToList();
         _w._cadEditor.Draft3DViewport.SetFindingMarks(ids);
         _w._cadEditor.Draft3DViewport.Refresh();
+    }
+
+    public void ActivateFinding(string? entityName)
+    {
+        if (string.IsNullOrWhiteSpace(entityName))
+            return;
+        var entity = _w._doc.Document.Entities.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.OrdinalIgnoreCase));
+        if (entity is null)
+            return;
+        _w._doc.SetSelection(entity.Id);
+        _w._cadEditor.FrameSelection();
     }
 
 }

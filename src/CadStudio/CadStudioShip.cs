@@ -1,31 +1,6 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Avalonia.Threading;
-using Novolis.Agent.Core;
-using Novolis.Avalonia.Modeling;
-using Novolis.Avalonia.Modeling.Services;
-using Novolis.Avalonia.Modeling.Session;
-using Novolis.Avalonia.Modeling.Ui;
-using Novolis.Avalonia.Agent;
-using Novolis.Avalonia.Agent.Protocol;
-using Novolis.Avalonia.Cad.Commands;
-using Novolis.Avalonia.Cad.Core;
-using Novolis.Avalonia.Cad.Services;
-using Novolis.Avalonia.Cad.Session;
-using Novolis.Avalonia.Cad.Ui;
-using Novolis.Avalonia.GraphicalProfile;
-using Novolis.Avalonia.Ship.Design;
-using Novolis.Avalonia.Ship.Design.Services;
-using Novolis.Avalonia.Ship.Design.Session;
-using Novolis.Ship.Design;
-using Novolis.Avalonia.Studio;
-using Novolis.Cad.Primitives;
-using Novolis.Cad.SceneBridge;
-using Novolis.Modeling;
+using Novolis.Avalonia.Ship.Design.Ui;
 
 namespace CadStudio;
 
@@ -98,6 +73,26 @@ internal sealed class CadStudioShip
         _w._shipDesign.SaveTo(path);
         _w._feedback.Flash($"Saved {Path.GetFileName(path)}");
         _w.RefreshTitle();
+    }
+
+    public void SeedCreateFromCad()
+    {
+        if (_w._shipDesign.HasShip || _w._shipHost is null)
+            return;
+        if (!CadStudioShipSeed.TryFromDocument(_w._doc.Document, out var seed))
+        {
+            _w._feedback.FlashError("Could not measure the CAD envelope for Create ship.");
+            return;
+        }
+
+        ShipCreatePanel.ApplySeed(
+            _w._shipHost,
+            seed.Name,
+            (decimal)seed.LengthM,
+            (decimal)seed.BeamM,
+            (decimal)seed.HeightM,
+            seed.DeckCount);
+        _w._feedback.Flash($"Create ship seeded from CAD · {seed.LengthM:0.##} × {seed.BeamM:0.##} × {seed.HeightM:0.##} m");
     }
 
 }

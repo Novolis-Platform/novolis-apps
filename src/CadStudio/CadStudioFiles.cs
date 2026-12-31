@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -354,6 +355,58 @@ internal sealed class CadStudioFiles
             _w._feedback.FlashError(result.Message);
     }
 
+    public void OnOpenInFourD()
+    {
+        if (_w._workspace == StudioWorkspace.Ship)
+        {
+            _w._feedback.FlashError("Export the ship scene, then open that publication in 4D Studio.");
+            return;
+        }
+
+        var path = _w._doc.DocumentPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _w._feedback.FlashError("Save the CAD document before opening it in 4D Studio.");
+            return;
+        }
+
+        var exe = CadStudioFourD.FindExecutable();
+        if (exe is null)
+        {
+            _w._feedback.FlashError("4D Studio executable was not found.");
+            return;
+        }
+
+        Process.Start(CadStudioFourD.CreateStart(exe, path));
+        _w._feedback.Flash("Opened 4D Studio on " + Path.GetFileName(path));
+    }
+
+    public void OnOpenAssetStudio()
+    {
+        var exe = CadStudioAsset.FindExecutable();
+        if (exe is null)
+        {
+            _w._feedback.FlashError("Asset Studio executable was not found.");
+            return;
+        }
+
+        var recipeId = SelectedLookId();
+        Process.Start(CadStudioAsset.CreateStart(exe, recipeId));
+        _w._feedback.Flash(string.IsNullOrWhiteSpace(recipeId)
+            ? "Opened Asset Studio."
+            : "Opened Asset Studio · " + recipeId);
+    }
+
+    private string? SelectedLookId()
+    {
+        var selected = _w._doc.Document.Entities.FirstOrDefault(entity => entity.Id == _w._doc.SelectedId);
+        if (selected is null)
+            return null;
+        if (!string.IsNullOrWhiteSpace(selected.Coating))
+            return selected.Coating;
+        return string.IsNullOrWhiteSpace(selected.Material) ? null : selected.Material;
+    }
+
     public void OnSave()
     {
         if (_w._workspace == StudioWorkspace.Ship)
@@ -416,6 +469,7 @@ internal sealed class CadStudioFiles
             FileTypeFilter =
             [
                 new FilePickerFileType("CadJSON") { Patterns = ["*.cadjson", "*.json"] },
+                new FilePickerFileType("Ship JSON") { Patterns = ["*.shipjson"] },
                 FilePickerFileTypes.All,
             ],
         });

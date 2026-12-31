@@ -12,10 +12,12 @@ internal static class Program
 {
     internal static IHost ApplicationHost { get; private set; } = null!;
     internal static AgentSurface? SceneSurface { get; private set; }
+    internal static string[] Args { get; private set; } = [];
 
     [STAThread]
     public static void Main(string[] args)
     {
+        Args = args;
         if (args.Any(a => string.Equals(a, "--smoke", StringComparison.OrdinalIgnoreCase)))
         {
             Environment.ExitCode = SmokeRunner.Run();

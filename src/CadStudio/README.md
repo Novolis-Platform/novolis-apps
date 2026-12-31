@@ -2,9 +2,9 @@
 
 Windows desktop app for professional **2D + 3D CAD drafting**, solid modelling, and explicit **Ship** authoring: shaded Draft 3D mesh preview, isolate, drawings, and CAD stills. Mesh DCC, scene staging, lookdev graphs, look assignment, and scene time belong in **4D Studio** and **Asset Studio**. Dual **Cad** and **Scene** agent surfaces share the same session `Execute` catalog the UI and LLM use — no parallel write paths. See [scene studio boundaries](../../../novolis-governance/docs/scene-studio-boundaries.md).
 
-Open any `.cadjson` document, or import DXF. Export STL, OBJ, STEP, DXF, Phys, and scene. The default CAD views work on generic geometry, layers, spaces, tags, and assemblies. Plan, Draft 3D, and Simulation are views. Walkabout is a Raylib rendering mode of Draft 3D, not a view. It opens in its own window beside the studio, standing 1.80 m above a clear floor near the origin, looking forward, and draws the lit Raylib scene at the same supersampled quality as Current view. Mesh DCC, staging, and scene render belong in 4D Studio. `exportscene` still writes a one-way `.nov3djson` publication. Simulation lists cadspec and geometry findings on the right, marks the affected solids in the viewport, and supports Show all, Show selected, and multi-select. Attributes show the assigned stock or coating name as read-only text. Draft 3D, Walkabout, and CAD stills honor CADJSON material, coating, and face decals. Shell plates, the inner mould, and visual finish stay in the tree and draw when isolated, or when they carry an authored look. Hull-hidden, isolate, and slice views stay on that same mesh preview. Mesh DCC lookdev graphs still belong in 4D Studio. Draft 3D offers wire, hidden-line, shaded, and shaded-with-edges display. The Render menu writes Plan PNG, Draft 3D mesh-preview stills, SVG, and a contact sheet. Plan, Draft 3D, and Simulation share one Tools / Viewport / Objects and Attributes shell. Selecting a consumed operand stills the remaining feature result. Isolate subgraph opens the selected assembly as a working set. Isolate space opens a named space. Include support adds the parent solids that working set stands on. Local space rebases that working set so the assembly or space sits near the origin. Uncheck Local space to edit in document coordinates. Commit writes the working set back by entity ID. Save while a working set is open commits into the parent file and does not replace the document with the subgraph.
+Open any `.cadjson` document, a `.shipjson` ship, or import DXF. Export STL, OBJ, STEP, DXF, Phys, and scene. File > Open in 4D Studio links the saved CAD document into 4D Studio. File > Open Asset Studio opens the selected stock or coating recipe. The default CAD views work on generic geometry, layers, spaces, tags, and assemblies. Plan, Draft 3D, Simulation, and Ship are views. Walkabout is a Raylib rendering mode of Draft 3D, not a view. It opens in its own window beside the studio, standing 1.80 m above a clear floor near the origin, looking forward, and draws the lit Raylib scene at the same supersampled quality as Current view. Mesh DCC, staging, and scene render belong in 4D Studio. `exportscene` still writes a one-way `.nov3djson` publication. Simulation lists cadspec, envelope, hidden-solid, plate-screen, and geometry findings on the right, marks the affected solids in the viewport, and supports Show all, Show selected, and multi-select. Clicking a finding selects and frames that solid. Large documents skip the pairwise overlap check and say the checks are incomplete; isolate a space or subgraph to validate. Named leaves, plates, bulkheads, and hatches get a 1 atm plate screen on smaller documents. Named leaf and seat pairs also report mesh gap from the same CadQuery screening the pressure-tube lab uses. Attributes show the assigned stock or coating name as read-only text. Draft 3D, Walkabout, and CAD stills honor CADJSON material, coating, and face decals. Shell plates, the inner mould, and visual finish stay in the tree and draw when isolated, or when they carry an authored look. Hull-hidden, isolate, and slice views stay on that same mesh preview. Mesh DCC lookdev graphs still belong in 4D Studio. Draft 3D offers wire, hidden-line, shaded, and shaded-with-edges display. The Render menu writes Plan PNG, Draft 3D mesh-preview stills, SVG, and a contact sheet. Plan, Draft 3D, and Simulation share one Tools / Viewport / Objects and Attributes shell. Selecting a consumed operand stills the remaining feature result. Isolate subgraph opens the selected assembly as a working set. Isolate space opens a named space. Include support adds the parent solids that working set stands on. Local space rebases that working set so the assembly or space sits near the origin. Uncheck Local space to edit in document coordinates. Commit writes the working set back by entity ID. Save while a working set is open commits into the parent file and does not replace the document with the subgraph.
 
-Ship mode is optional and stays on `.shipjson`.
+Ship mode is optional and stays on `.shipjson`. Open it from Views, the Ship mode button, or File > Open Ship. When a CAD document is open, Create ship seeds length, beam, height, and deck count from the measured envelope.
 
 UI work follows the [3D CAD UX rulebook](../../docs/cad-studio/ux-rulebook.md): viewport first, Object Manager on the left, Attributes on the right, and tools that change with the current view.
 
@@ -13,13 +13,13 @@ UI work follows the [3D CAD UX rulebook](../../docs/cad-studio/ux-rulebook.md): 
 ## Run
 
 ```powershell
-dotnet run --project d:\novolis-worktrees\scene-studio-split\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true -p:NovolisLibraryRoot=d:\novolis-worktrees\scene-studio-split
+dotnet run --project d:\novolis\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true
 ```
 
 Headless smoke (no UI):
 
 ```powershell
-dotnet run --project d:\novolis-worktrees\scene-studio-split\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true -p:NovolisLibraryRoot=d:\novolis-worktrees\scene-studio-split -- --smoke
+dotnet run --project d:\novolis\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true -- --smoke
 ```
 
 With agent attach (ports bind only when these are set):
@@ -27,7 +27,7 @@ With agent attach (ports bind only when these are set):
 ```powershell
 $env:NOVOLIS_CAD_SESSION = "1"
 $env:NOVOLIS_SCENE_SESSION = "1"
-dotnet run --project d:\novolis-worktrees\scene-studio-split\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true -p:NovolisLibraryRoot=d:\novolis-worktrees\scene-studio-split
+dotnet run --project d:\novolis\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true
 ```
 
 ## Local development (ProjectReference mode)
@@ -35,8 +35,8 @@ dotnet run --project d:\novolis-worktrees\scene-studio-split\novolis-apps\src\Ca
 Cross-repo iteration on Cad/3D packages: open **`Novolis.Platform.slnx`** or build with ProjectReference mode:
 
 ```powershell
-dotnet build d:\novolis-worktrees\scene-studio-split\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true -p:NovolisLibraryRoot=d:\novolis-worktrees\scene-studio-split
-dotnet test d:\novolis-worktrees\scene-studio-split\novolis-apps\tests\CadStudio.Unit\CadStudio.Unit.csproj -p:NovolisUseProjectReferences=true -p:NovolisLibraryRoot=d:\novolis-worktrees\scene-studio-split
+dotnet build d:\novolis\novolis-apps\src\CadStudio\CadStudio.csproj -p:NovolisUseProjectReferences=true
+dotnet test d:\novolis\novolis-apps\tests\CadStudio.Unit\CadStudio.Unit.csproj -p:NovolisUseProjectReferences=true
 ```
 
 Committed builds use **NuGet-only** (`Novolis.*` `2027.0.*` from GitHub Packages + nuget.org). No local folder feeds.

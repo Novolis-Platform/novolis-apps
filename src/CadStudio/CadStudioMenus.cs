@@ -44,6 +44,7 @@ internal sealed class CadStudioMenus
         var file = new MenuItem { Header = "File" };
         file.Items.Add(CadStudioUi.MenuCmd("New", () => _ = _host.OnNewAsync(), "cad.studio.tool.new", new KeyGesture(Key.N, KeyModifiers.Control)));
         file.Items.Add(CadStudioUi.MenuCmd("Open…", () => _ = _host.OnOpenAsync(), "cad.studio.tool.open", new KeyGesture(Key.O, KeyModifiers.Control)));
+        file.Items.Add(CadStudioUi.MenuCmd("Open Ship…", () => _ = _host.OnOpenShipAsync(), "cad.studio.tool.openShip"));
         file.Items.Add(CadStudioUi.MenuCmd("Save", _host.OnSave, "cad.studio.tool.save", new KeyGesture(Key.S, KeyModifiers.Control)));
         file.Items.Add(CadStudioUi.MenuCmd("Save As…", () => _ = _host.OnSaveAsAsync(), "cad.studio.tool.saveAs", new KeyGesture(Key.S, KeyModifiers.Control | KeyModifiers.Shift)));
         file.Items.Add(new Separator());
@@ -63,6 +64,8 @@ internal sealed class CadStudioMenus
         file.Items.Add(ExportPhysBtn);
         file.Items.Add(DumpBtn);
         file.Items.Add(CadStudioUi.MenuCmd("Export Scene…", () => _ = _host.OnExportSceneAsync(), "cad.studio.exportScene"));
+        file.Items.Add(CadStudioUi.MenuCmd("Open in 4D Studio", _host.OnOpenInFourD, "cad.studio.openFourD"));
+        file.Items.Add(CadStudioUi.MenuCmd("Open Asset Studio", _host.OnOpenAssetStudio, "cad.studio.openAssetStudio"));
         return file;
     }
 
@@ -166,6 +169,7 @@ internal sealed class CadStudioMenus
         views.Items.Add(CadStudioUi.MenuCmd("Plan", () => _host.SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
         views.Items.Add(CadStudioUi.MenuCmd("Draft 3D", () => _host.SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
         views.Items.Add(CadStudioUi.MenuCmd("Simulation", () => _host.SetStudioWorkspace(StudioWorkspace.Simulation), "cad.studio.menu.simulation"));
+        views.Items.Add(CadStudioUi.MenuCmd("Ship", () => _host.SetStudioWorkspace(StudioWorkspace.Ship), "cad.studio.menu.ship"));
         return views;
     }
 

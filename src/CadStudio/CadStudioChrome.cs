@@ -206,9 +206,11 @@ internal sealed class CadStudioChrome
         _w._modePlan = _w.ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
         _w._modeDraft3D = _w.ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
         _w._modeSimulation = _w.ModeBtn("Simulation", StudioWorkspace.Simulation, "cad.studio.ws.simulation", "Simulation");
+        _w._modeShip = _w.ModeBtn("Ship", StudioWorkspace.Ship, "cad.studio.ws.ship", "Ship");
         toolbar.Children.Add(_w._modePlan);
         toolbar.Children.Add(_w._modeDraft3D);
         toolbar.Children.Add(_w._modeSimulation);
+        toolbar.Children.Add(_w._modeShip);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));
         toolbar.Children.Add(IconBtn("redo", _w.OnRedo, "cad.studio.toolbar.redo", "Redo"));
@@ -320,6 +322,7 @@ internal sealed class CadStudioChrome
         _w._attributesHost = attributes;
         _w._simulationPage = new SimulationPage();
         _w._simulationPage.SetMarksChanged(_w.ApplyFindingMarks);
+        _w._simulationPage.SetFindingActivated(_w.ActivateFinding);
         _w._simulationPage.IsVisible = false;
         AgentProperties.SetId(_w._simulationPage, "cad.studio.simulation");
         _w._simulationHost = BuildManagerPane("Simulation", _w._simulationPage);

@@ -103,6 +103,7 @@ internal sealed class MainWindow : Window
     internal Button _modeStage = null!;
     internal Button _modeRendering = null!;
     internal Button _modeSimulation = null!;
+    internal Button _modeShip = null!;
     internal Border _workingSetBanner = null!;
     internal TextBlock _workingSetLabel = null!;
     internal readonly List<Control> _planTools = [];
@@ -413,6 +414,11 @@ internal sealed class MainWindow : Window
         _views.ApplyFindingMarks(names);
     }
 
+    internal void ActivateFinding(string? entityName)
+    {
+        _views.ActivateFinding(entityName);
+    }
+
     internal bool TryHandleTypedToolKey(KeyEventArgs e)
     {
         return _keys.TryHandleTypedToolKey(e);
@@ -531,6 +537,16 @@ internal sealed class MainWindow : Window
     internal async Task OnOpenShipAsync()
     {
         await _ship.OnOpenShipAsync();
+    }
+
+    internal void OnOpenInFourD()
+    {
+        _files.OnOpenInFourD();
+    }
+
+    internal void OnOpenAssetStudio()
+    {
+        _files.OnOpenAssetStudio();
     }
 
     internal void OpenShipPath(string path)
