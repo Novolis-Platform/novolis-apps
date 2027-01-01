@@ -39,7 +39,18 @@ internal sealed class CadStudioKeys
         if (!_w._tools.IsDrawingTool)
             return false;
         if (e.Key == Key.Enter)
+        {
+            if (_w._tools.TryCommitActive())
+            {
+                _w.SyncCommandHint();
+                _w._feedback.SetStatus(_w.DraftStatusLine());
+                _w.InvalidateDraftViews();
+                e.Handled = true;
+                return true;
+            }
+
             return TryApplyTypedTool(e);
+        }
         if (e.Key == Key.Back)
             return TryBackspaceTypedTool(e);
         return TryAppendTypedTool(e);
@@ -171,6 +182,13 @@ internal sealed class CadStudioKeys
             return true;
         }
 
+        if (e.Key == Key.D && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            _w.ExecCad(CadSessionActionIds.Copy);
+            e.Handled = true;
+            return true;
+        }
+
         return false;
     }
 
@@ -219,7 +237,10 @@ internal sealed class CadStudioKeys
             Key.E => "move",
             Key.L when _w._workspace == StudioWorkspace.Draft2D => "line",
             Key.C when _w._workspace == StudioWorkspace.Draft2D => "circle",
+            Key.A when _w._workspace == StudioWorkspace.Draft2D => "arc",
             Key.R when _w._workspace == StudioWorkspace.Draft2D => "rect",
+            Key.P when _w._workspace == StudioWorkspace.Draft2D => "polyline",
+            Key.S when _w._workspace == StudioWorkspace.Draft2D => "spline",
             Key.W when _w._workspace == StudioWorkspace.Draft2D => "wall",
             _ => null,
         };

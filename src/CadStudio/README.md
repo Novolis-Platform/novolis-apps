@@ -62,7 +62,7 @@ Cad and Scene transports attach only when `NOVOLIS_CAD_SESSION` / `NOVOLIS_SCENE
 | Cad | `:18775` | `:18776` | Draft 2D/3D, appearance, export/bridge |
 | Scene | `:18785` | `:18786` | Mesh, lights, cameras, render/save |
 
-Command bar accepts AutoCAD-ish scripts (`;`-separated), e.g. `Line(Point(0,1), Point(1,1)); Extrude(2.4);`.
+Command bar accepts AutoCAD-ish scripts (`;`-separated), e.g. `Line(Point(0,1), Point(1,1)); Extrude(2.4);`. Create covers Line, Circle, Arc, Rect, Polyline, Spline, Box, Cylinder, Sphere, Cone, Tube, and Wedge. Modify covers Copy, Rotate, Scale, Offset, Trim, Extend, Extrude, Revolve, Sweep, Loft, Hole, Fillet, Chamfer, Shell, Boolean, Mirror, Linear array, and Polar array.
 
 Agent smoke details: [AGENT-SMOKE.md](AGENT-SMOKE.md).
 

@@ -10,6 +10,7 @@ Cad Studio command bar / `runcommand` accepts AutoCAD-ish scripts (`;`-separated
 
 ```text
 Line(Point(0.0,1.0), Point(1.0,1.0)); Circle(Point(2.0,2.0), 0.5); Rect(Point(0,0), Point(4,3)); Extrude(2.4);
+Cylinder(0.5,1); Sphere(0.5); Cone(0.5,1); Tube(0.5,0.35,1); Wedge(1,1,1); Copy(1,0,0); Rotate(90); Scale(1.5);
 ```
 
 `Point(x,z)` is plan (current Level Y); `Point(x,y,z)` is world. Flat forms still work (`Line(0,1,1,1)`). Unknown verbs forward to the Cad session action catalog when possible (`ExportScene(path)`, `BridgeScene()`).
@@ -26,6 +27,7 @@ Cad transport attaches only when `NOVOLIS_CAD_SESSION` is set.
 
 ```text
 Cad: new → setstudioworkspace draft2d → addrect → extrudeprofile → setfeaturesize → hole → undo/redo → fillet → chamfer
+Cad: addcylinder → addsphere → addcone → addtube → addwedge → copy → rotate → scale → polararray
 Cad: setstudioworkspace draft3d → setdisplaymode shaded
 Cad: exportscene / bridgescene
 ```

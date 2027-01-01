@@ -73,8 +73,25 @@ internal sealed class CadStudioCommands
             _w.ExecCad(actionId, diameter: value);
         else if (property == "radius")
             _w.ExecCad(actionId, radius: value);
-        else
+        else if (property == "distance")
             _w.ExecCad(actionId, distance: value);
+        else
+            ExecProps(actionId, new Dictionary<string, string>
+            {
+                [property] = value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
+    }
+
+    public void ExecProps(string actionId, Dictionary<string, string> properties)
+    {
+        var result = _w._cad.Execute(new CadCommandDto { ActionId = actionId, Properties = properties });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+        {
+            _w._feedback.SetStatus($"OK — {actionId}");
+            _w.InvalidateDraftViews();
+        }
     }
 
     public void ExecBoolean(string operation)

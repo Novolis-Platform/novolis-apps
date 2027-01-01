@@ -831,6 +831,9 @@ internal sealed class MainWindow : Window
         await _commands.ExecFeatureAsync(actionId, title, fallback, property);
     }
 
+    internal void ExecProps(string actionId, Dictionary<string, string> properties) =>
+        _commands.ExecProps(actionId, properties);
+
     internal void ExecBoolean(string operation)
     {
         _commands.ExecBoolean(operation);

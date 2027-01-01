@@ -508,6 +508,9 @@ internal sealed class CadStudioChrome
     {
         row.Children.Add(_w.ToolIcon("select", "select", () => _w.ExecTool("select"), "cad.studio.tool.select", "Select"));
         row.Children.Add(_w.ToolIcon("move", "move", () => _w.ExecTool("move"), "cad.studio.tool.move", "Move"));
+        row.Children.Add(IconBtn("copy", () => _w.ExecCad(CadSessionActionIds.Copy), "cad.studio.tool.copy", "Copy"));
+        row.Children.Add(IconBtn("rotate", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Rotate, "Rotate degrees", 90f, "degrees"), "cad.studio.tool.rotate", "Rotate"));
+        row.Children.Add(IconBtn("scale", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Scale, "Scale factor", 2f, "factor"), "cad.studio.tool.scale", "Scale"));
         row.Children.Add(BuildDrawTools());
         row.Children.Add(GroupRule());
         row.Children.Add(BuildInspectTools());
@@ -557,10 +560,18 @@ internal sealed class CadStudioChrome
         var draw = ToolGroup();
         AddPlanTool(draw, _w.ToolIcon("line", "line", () => _w.ExecTool("line"), "cad.studio.tool.line", "Line"));
         AddPlanTool(draw, _w.ToolIcon("circle", "circle", () => _w.ExecTool("circle"), "cad.studio.tool.circle", "Circle"));
+        AddPlanTool(draw, _w.ToolIcon("arc", "arc", () => _w.ExecTool("arc"), "cad.studio.tool.arc", "Arc"));
         AddPlanTool(draw, _w.ToolIcon("rect", "rect", () => _w.ExecTool("rect"), "cad.studio.tool.rect", "Rectangle"));
+        AddPlanTool(draw, _w.ToolIcon("polyline", "polyline", () => _w.ExecTool("polyline"), "cad.studio.tool.polyline", "Polyline"));
+        AddPlanTool(draw, _w.ToolIcon("spline", "spline", () => _w.ExecTool("spline"), "cad.studio.tool.spline", "Spline"));
         AddPlanTool(draw, _w.ToolIcon("wall", "wall", () => _w.ExecTool("wall"), "cad.studio.tool.wall", "Wall"));
         AddPlanTool(draw, _w.ToolIcon("dimension", "dimension", () => _w.ExecTool("dimension"), "cad.studio.tool.dimension", "Dimension"));
         AddDraft3dTool(draw, IconBtn("box", () => _w.ExecPrompt("Box(1,1,1)"), "cad.studio.tool.box", "Box"));
+        AddDraft3dTool(draw, IconBtn("cylinder", () => _w.ExecPrompt("Cylinder(0.5,1)"), "cad.studio.tool.cylinder", "Cylinder"));
+        AddDraft3dTool(draw, IconBtn("sphere", () => _w.ExecPrompt("Sphere(0.5)"), "cad.studio.tool.sphere", "Sphere"));
+        AddDraft3dTool(draw, IconBtn("cone", () => _w.ExecPrompt("Cone(0.5,1)"), "cad.studio.tool.cone", "Cone"));
+        AddDraft3dTool(draw, IconBtn("tube", () => _w.ExecPrompt("Tube(0.5,0.35,1)"), "cad.studio.tool.tube", "Tube"));
+        AddDraft3dTool(draw, IconBtn("wedge", () => _w.ExecPrompt("Wedge(1,1,1)"), "cad.studio.tool.wedge", "Wedge"));
         AddDraft3dTool(draw, IconBtn("extrude", () => _w.ExecPrompt("Extrude(2.4)"), "cad.studio.tool.extrude", "Extrude"));
         AddDraft3dTool(draw, IconBtn("sketch", () => _w.ExecCad(CadSessionActionIds.AddSketch), "cad.studio.tool.sketch", "Sketch"));
         AddDraft3dTool(draw, IconBtn("cut", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.tool.cut", "Cut"));
@@ -1018,6 +1029,13 @@ internal sealed class CadStudioChrome
                 FlyoutCmd("Boolean intersect", () => _w.ExecBoolean("intersect")),
                 FlyoutCmd("Mirror", () => _w.ExecCad(CadSessionActionIds.Symmetry)),
                 FlyoutCmd("Linear array", () => _w.ExecCad(CadSessionActionIds.Clone)),
+                FlyoutCmd("Polar array", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.PolarArray, "Polar array count", 6f, "count")),
+                FlyoutCmd("Copy", () => _w.ExecCad(CadSessionActionIds.Copy)),
+                FlyoutCmd("Rotate", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Rotate, "Rotate degrees", 90f, "degrees")),
+                FlyoutCmd("Scale", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Scale, "Scale factor", 2f, "factor")),
+                FlyoutCmd("Offset", () => _ = _w.ExecFeatureAsync(CadSessionActionIds.Offset, "Offset distance (m)", 0.1f, "distance")),
+                FlyoutCmd("Instance", () => _w.ExecCad(CadSessionActionIds.Instance)),
+                FlyoutCmd("Connect", () => _w.ExecCad(CadSessionActionIds.Connect)),
                 FlyoutCmd("Mannequin", () => _w.ExecCad(CadSessionActionIds.AddMannequin)),
                 FlyoutCmd("Sit", () => _w.ExecCadPose("sit")),
                 FlyoutCmd("Stand", () => _w.ExecCadPose("stand")),

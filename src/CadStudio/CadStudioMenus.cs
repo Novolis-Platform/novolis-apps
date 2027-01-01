@@ -32,6 +32,7 @@ internal sealed class CadStudioMenus
         AgentProperties.SetId(menu, "cad.studio.menu");
         menu.Items.Add(BuildFileMenu());
         menu.Items.Add(BuildEditMenu());
+        menu.Items.Add(BuildCreateMenu());
         menu.Items.Add(BuildModifyMenu());
         menu.Items.Add(BuildIsolateMenu());
         menu.Items.Add(BuildViewMenu());
@@ -134,11 +135,41 @@ internal sealed class CadStudioMenus
         return isolate;
     }
 
+    private MenuItem BuildCreateMenu()
+    {
+        var create = new MenuItem { Header = "Create" };
+        create.Items.Add(CadStudioUi.MenuCmd("Line", () => _host.ExecTool("line"), "cad.studio.create.line"));
+        create.Items.Add(CadStudioUi.MenuCmd("Circle", () => _host.ExecTool("circle"), "cad.studio.create.circle"));
+        create.Items.Add(CadStudioUi.MenuCmd("Arc", () => _host.ExecTool("arc"), "cad.studio.create.arc"));
+        create.Items.Add(CadStudioUi.MenuCmd("Rectangle", () => _host.ExecTool("rect"), "cad.studio.create.rect"));
+        create.Items.Add(CadStudioUi.MenuCmd("Polyline", () => _host.ExecTool("polyline"), "cad.studio.create.polyline"));
+        create.Items.Add(CadStudioUi.MenuCmd("Spline", () => _host.ExecTool("spline"), "cad.studio.create.spline"));
+        create.Items.Add(CadStudioUi.MenuCmd("Wall", () => _host.ExecTool("wall"), "cad.studio.create.wall"));
+        create.Items.Add(new Separator());
+        create.Items.Add(CadStudioUi.MenuCmd("Box", () => _host.ExecPrompt("Box(1,1,1)"), "cad.studio.create.box"));
+        create.Items.Add(CadStudioUi.MenuCmd("Cylinder", () => _host.ExecPrompt("Cylinder(0.5,1)"), "cad.studio.create.cylinder"));
+        create.Items.Add(CadStudioUi.MenuCmd("Sphere", () => _host.ExecPrompt("Sphere(0.5)"), "cad.studio.create.sphere"));
+        create.Items.Add(CadStudioUi.MenuCmd("Cone", () => _host.ExecPrompt("Cone(0.5,1)"), "cad.studio.create.cone"));
+        create.Items.Add(CadStudioUi.MenuCmd("Tube", () => _host.ExecPrompt("Tube(0.5,0.35,1)"), "cad.studio.create.tube"));
+        create.Items.Add(CadStudioUi.MenuCmd("Wedge", () => _host.ExecPrompt("Wedge(1,1,1)"), "cad.studio.create.wedge"));
+        create.Items.Add(new Separator());
+        create.Items.Add(CadStudioUi.MenuCmd("Sketch", () => _host.ExecCad(CadSessionActionIds.AddSketch), "cad.studio.create.sketch"));
+        create.Items.Add(CadStudioUi.MenuCmd("Mannequin", () => _host.ExecCad(CadSessionActionIds.AddMannequin), "cad.studio.create.mannequin"));
+        return create;
+    }
+
     private MenuItem BuildModifyMenu()
     {
         var modify = new MenuItem { Header = "Modify" };
         modify.Items.Add(CadStudioUi.MenuCmd("Select", () => _host.ExecTool("select"), "cad.studio.modify.select", new KeyGesture(Key.V)));
         modify.Items.Add(CadStudioUi.MenuCmd("Move", () => _host.ExecTool("move"), "cad.studio.modify.move", new KeyGesture(Key.E)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Copy", () => _host.ExecCad(CadSessionActionIds.Copy), "cad.studio.modify.copy", new KeyGesture(Key.D, KeyModifiers.Control)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Rotate", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Rotate, "Rotate degrees", 90f, "degrees"), "cad.studio.modify.rotate"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Scale", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Scale, "Scale factor", 2f, "factor"), "cad.studio.modify.scale"));
+        modify.Items.Add(new Separator());
+        modify.Items.Add(CadStudioUi.MenuCmd("Offset", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Offset, "Offset distance (m)", 0.1f, "distance"), "cad.studio.modify.offset"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Trim", () => _host.ExecCad(CadSessionActionIds.Trim), "cad.studio.modify.trim"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Extend", () => _host.ExecCad(CadSessionActionIds.Extend), "cad.studio.modify.extend"));
         modify.Items.Add(new Separator());
         modify.Items.Add(CadStudioUi.MenuCmd("Extrude", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.ExtrudeProfile, "Extrude height (m)", 2.4f, "height"), "cad.studio.modify.extrude"));
         modify.Items.Add(CadStudioUi.MenuCmd("Cut", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.modify.cut"));
@@ -155,6 +186,11 @@ internal sealed class CadStudioMenus
         modify.Items.Add(CadStudioUi.MenuCmd("Boolean intersect", () => _host.ExecBoolean("intersect"), "cad.studio.modify.intersect"));
         modify.Items.Add(CadStudioUi.MenuCmd("Mirror", () => _host.ExecCad(CadSessionActionIds.Symmetry), "cad.studio.modify.mirror"));
         modify.Items.Add(CadStudioUi.MenuCmd("Linear array", () => _host.ExecCad(CadSessionActionIds.Clone), "cad.studio.modify.clone"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Polar array", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.PolarArray, "Polar array count", 6f, "count"), "cad.studio.modify.polar"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Instance", () => _host.ExecCad(CadSessionActionIds.Instance), "cad.studio.modify.instance"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Connect", () => _host.ExecCad(CadSessionActionIds.Connect), "cad.studio.modify.connect"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Split", () => _host.ExecCad(CadSessionActionIds.Split), "cad.studio.modify.split"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Bridge", () => _host.ExecCad(CadSessionActionIds.Bridge), "cad.studio.modify.bridge"));
         modify.Items.Add(CadStudioUi.MenuCmd("Measure", _host.OnMeasure, "cad.studio.modify.measure", new KeyGesture(Key.M)));
         modify.Items.Add(new Separator());
         modify.Items.Add(CadStudioUi.MenuCmd("Weld", () => _host.ExecCad(CadSessionActionIds.Weld), "cad.studio.modify.weld"));
