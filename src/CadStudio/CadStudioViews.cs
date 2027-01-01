@@ -351,6 +351,16 @@ internal sealed class CadStudioViews
         ShowTools(_w._planTools, _w._workspace == StudioWorkspace.Draft2D);
         ShowTools(_w._planOptions, _w._workspace == StudioWorkspace.Draft2D);
         ShowTools(_w._draft3dTools, _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation);
+        var components = _w._workspace is StudioWorkspace.Draft3D or StudioWorkspace.Simulation;
+        _w._selectModeSep.IsVisible = components;
+        _w._selectObject.IsVisible = components;
+        _w._selectPoint.IsVisible = components;
+        _w._selectEdge.IsVisible = components;
+        _w._selectFace.IsVisible = components;
+        MainWindow.StyleMode(_w._selectObject, _w._doc.SelectionMode == CadSelectionMode.Object);
+        MainWindow.StyleMode(_w._selectPoint, _w._doc.SelectionMode == CadSelectionMode.Vertex);
+        MainWindow.StyleMode(_w._selectEdge, _w._doc.SelectionMode == CadSelectionMode.Edge);
+        MainWindow.StyleMode(_w._selectFace, _w._doc.SelectionMode == CadSelectionMode.Face);
         MainWindow.StyleMode(_w._modePlan, _w._workspace == StudioWorkspace.Draft2D);
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
         MainWindow.StyleMode(_w._modeWalkabout, _w._walkabout);

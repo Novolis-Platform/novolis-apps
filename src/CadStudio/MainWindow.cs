@@ -98,6 +98,11 @@ internal sealed class MainWindow : Window
     internal Control _bridgeBtn = null!;
     internal Button _modePlan = null!;
     internal Button _modeDraft3D = null!;
+    internal Button _selectObject = null!;
+    internal Button _selectPoint = null!;
+    internal Button _selectEdge = null!;
+    internal Button _selectFace = null!;
+    internal Control _selectModeSep = null!;
     internal Button _modeWalkabout = null!;
     internal Button _modeModel = null!;
     internal Button _modeStage = null!;
@@ -286,6 +291,8 @@ internal sealed class MainWindow : Window
     {
         _views.SetSceneBackend(backend);
     }
+
+    internal void SetSelectionMode(CadSelectionMode mode) => _commands.SetSelectionMode(mode);
 
     internal void SetStudioWorkspace(StudioWorkspace workspace)
     {
@@ -848,6 +855,10 @@ internal sealed class MainWindow : Window
     }
 
     internal async Task OnMoveByDistanceAsync() => await _commands.OnMoveByDistanceAsync();
+
+    internal async Task OnPaintFaceAsync() => await _commands.OnPaintFaceAsync();
+
+    internal async Task OnDecalAsync() => await _commands.OnDecalAsync();
 
     internal async Task OnAlignAsync() => await _commands.OnAlignAsync();
 

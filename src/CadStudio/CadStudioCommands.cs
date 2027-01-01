@@ -110,6 +110,51 @@ internal sealed class CadStudioCommands
         }
     }
 
+    public async Task OnPaintFaceAsync()
+    {
+        if (_w._doc.SelectedComponent is not { Kind: CadComponentKind.Face })
+        {
+            _w._feedback.FlashError("Select a face first.");
+            return;
+        }
+
+        var coating = await _w.AskTextAsync("Paint face coating", "primer");
+        if (string.IsNullOrWhiteSpace(coating))
+            return;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Paint,
+            Kind = coating.Trim(),
+        });
+        Report(result, CadSessionActionIds.Paint);
+    }
+
+    public async Task OnDecalAsync()
+    {
+        if (_w._doc.SelectedComponent is not { Kind: CadComponentKind.Face })
+        {
+            _w._feedback.FlashError("Select a face first.");
+            return;
+        }
+
+        var artwork = await _w.AskTextAsync("Decal artwork", "mark");
+        if (string.IsNullOrWhiteSpace(artwork))
+            return;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Decal,
+            Kind = artwork.Trim(),
+            Properties = new Dictionary<string, string>
+            {
+                ["u"] = "0",
+                ["v"] = "0",
+                ["width"] = "0.1",
+                ["height"] = "0.1",
+            },
+        });
+        Report(result, CadSessionActionIds.Decal);
+    }
+
     public async Task OnMoveByDistanceAsync()
     {
         var text = await _w.AskTextAsync("Move by distance (dx, dy, dz meters)", "1, 0, 0");
@@ -506,13 +551,26 @@ internal sealed class CadStudioCommands
             _w._managersHost.RowDefinitions = new RowDefinitions("0,*");
     }
 
+    public void SetSelectionMode(CadSelectionMode mode)
+    {
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetSelectionMode,
+            SelectionMode = mode.ToString().ToLowerInvariant(),
+        });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus(_w.DraftStatusLine());
+        _w.RefreshModeChrome();
+        _w.InvalidateDraftViews();
+    }
+
     public string DraftStatusLine()
     {
         var selection = MainWindow.IsSceneWorkspace(_w._workspace)
             ? _w.SceneSelectionLabel()
-            : _w._doc.SelectedIds.Count > 1
-                ? $"{_w._doc.SelectedIds.Count} selected"
-                : _w._doc.SelectedEntity?.Name ?? (_w._doc.SelectedId is null ? "no selection" : "1 selected");
+            : SelectionLabel();
         var snap = _w._settings.Settings.SnapToGrid ? "snap on" : "snap off";
         var pick = _w._isolatePick == "space"
             ? "Pick a space to isolate"
@@ -521,6 +579,23 @@ internal sealed class CadStudioCommands
             ? $"  ·  level {_w._settings.Settings.DrawElevation:0.##}"
             : "";
         return $"{StudioWorkspaceIds.ToDisplay(_w._workspace)}  ·  {pick}  ·  {_w._settings.Settings.DisplayUnit}{level}  ·  {snap}";
+    }
+
+    private string SelectionLabel()
+    {
+        var mode = _w._doc.SelectionMode switch
+        {
+            CadSelectionMode.Vertex => "Point",
+            CadSelectionMode.Edge => "Edge",
+            CadSelectionMode.Face => "Face",
+            _ => "Object",
+        };
+        if (_w._doc.SelectedComponent is { } component)
+            return $"{mode}  ·  {component.Label}";
+        if (_w._doc.SelectedIds.Count > 1)
+            return $"{mode}  ·  {_w._doc.SelectedIds.Count} selected";
+        var name = _w._doc.SelectedEntity?.Name ?? (_w._doc.SelectedId is null ? "no selection" : "1 selected");
+        return $"{mode}  ·  {name}";
     }
 
     public string SceneSelectionLabel()

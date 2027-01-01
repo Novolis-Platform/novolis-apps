@@ -169,6 +169,10 @@ internal sealed class CadStudioMenus
     {
         var modify = new MenuItem { Header = "Modify" };
         modify.Items.Add(CadStudioUi.MenuCmd("Select", () => _host.ExecTool("select"), "cad.studio.modify.select", new KeyGesture(Key.V)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Object selection", () => _host.SetSelectionMode(CadSelectionMode.Object), "cad.studio.modify.select.object"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Point selection", () => _host.SetSelectionMode(CadSelectionMode.Vertex), "cad.studio.modify.select.point"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Edge selection", () => _host.SetSelectionMode(CadSelectionMode.Edge), "cad.studio.modify.select.edge"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Face selection", () => _host.SetSelectionMode(CadSelectionMode.Face), "cad.studio.modify.select.face"));
         modify.Items.Add(CadStudioUi.MenuCmd("Move", () => _host.ExecTool("move"), "cad.studio.modify.move", new KeyGesture(Key.E)));
         modify.Items.Add(CadStudioUi.MenuCmd("Move by distance…", () => _ = _host.OnMoveByDistanceAsync(), "cad.studio.modify.moveDistance"));
         modify.Items.Add(CadStudioUi.MenuCmd("Align…", () => _ = _host.OnAlignAsync(), "cad.studio.modify.align"));
@@ -184,6 +188,8 @@ internal sealed class CadStudioMenus
         modify.Items.Add(CadStudioUi.MenuCmd("Cut", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.ExtrudeCut, "Cut depth (m)", 0.1f, "height"), "cad.studio.modify.cut"));
         modify.Items.Add(CadStudioUi.MenuCmd("Revolve", () => _host.ExecCad(CadSessionActionIds.Revolve), "cad.studio.modify.revolve"));
         modify.Items.Add(CadStudioUi.MenuCmd("Hole", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Hole, "Hole diameter (m)", 0.02f, "diameter"), "cad.studio.modify.hole"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Paint face…", () => _ = _host.OnPaintFaceAsync(), "cad.studio.modify.paint"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Decal…", () => _ = _host.OnDecalAsync(), "cad.studio.modify.decal"));
         modify.Items.Add(CadStudioUi.MenuCmd("Fillet", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Fillet, "Fillet radius (m)", 0.01f, "radius"), "cad.studio.modify.fillet"));
         modify.Items.Add(CadStudioUi.MenuCmd("Chamfer", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Chamfer, "Chamfer distance (m)", 0.01f, "distance"), "cad.studio.modify.chamfer"));
         modify.Items.Add(CadStudioUi.MenuCmd("Sweep", () => _host.ExecCad(CadSessionActionIds.Sweep), "cad.studio.modify.sweep"));

@@ -119,6 +119,9 @@ Rules:
 - Selection is one session state shared by viewport, tree, Attributes, isolate, and agents.
 - Framing follows an explicit Frame/Fit command or a tree selection of a group. A single viewport click keeps the current camera.
 - In Plan, pick the visible footprint. In 3D, pick the visible solid or mesh.
+- Draft 3D has Object, Point, Edge, and Face selection, matching Cinema 4D. The mode sits on the view bar and in Modify.
+- Face selection names the CAD face so Hole, Paint, and Decal can use it. Edge and Point selection highlight the crease or corner under the cursor.
+- Attributes show the current face, edge, or point with the owning object.
 
 ## 7. Navigation
 

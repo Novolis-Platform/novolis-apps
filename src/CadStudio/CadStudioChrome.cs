@@ -212,6 +212,17 @@ internal sealed class CadStudioChrome
         toolbar.Children.Add(_w._modeDraft3D);
         toolbar.Children.Add(_w._modeSimulation);
         toolbar.Children.Add(Sep());
+        _w._selectModeSep = Sep();
+        toolbar.Children.Add(_w._selectModeSep);
+        _w._selectObject = CompactBtn("Object", () => _w.SetSelectionMode(CadSelectionMode.Object), "cad.studio.select.object", "Select whole objects");
+        _w._selectPoint = CompactBtn("Point", () => _w.SetSelectionMode(CadSelectionMode.Vertex), "cad.studio.select.point", "Select points");
+        _w._selectEdge = CompactBtn("Edge", () => _w.SetSelectionMode(CadSelectionMode.Edge), "cad.studio.select.edge", "Select edges");
+        _w._selectFace = CompactBtn("Face", () => _w.SetSelectionMode(CadSelectionMode.Face), "cad.studio.select.face", "Select faces");
+        toolbar.Children.Add(_w._selectObject);
+        toolbar.Children.Add(_w._selectPoint);
+        toolbar.Children.Add(_w._selectEdge);
+        toolbar.Children.Add(_w._selectFace);
+        toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));
         toolbar.Children.Add(IconBtn("redo", _w.OnRedo, "cad.studio.toolbar.redo", "Redo"));
         toolbar.Children.Add(IconBtn("fit", _w.FitActiveView, "cad.studio.toolbar.fit", "Fit"));
