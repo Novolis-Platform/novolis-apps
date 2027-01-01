@@ -69,6 +69,71 @@ internal static class FourDStudioCommands
         return scene;
     }
 
+    public static StageShot AddShot(SceneDocument scene, float time, IReadOnlyList<Guid> cameraIds)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(cameraIds);
+        SceneDocument.EnsureStage(scene);
+        var cameras = cameraIds
+            .Where(id => scene.Find(id) is CameraNode)
+            .Distinct()
+            .Take(4)
+            .ToList();
+        if (cameras.Count == 0)
+            throw new InvalidOperationException("Pick at least one stage camera.");
+
+        scene.Program ??= new StageProgram();
+        scene.Program.Shots.RemoveAll(shot => Math.Abs(shot.Time - time) < 0.001f);
+        var shot = new StageShot
+        {
+            Time = time,
+            CameraIds = cameras,
+            Layout = StageProgramResolver.LayoutFor(cameras.Count),
+        };
+        scene.Program.Shots.Add(shot);
+        scene.Program.Shots.Sort((a, b) => a.Time.CompareTo(b.Time));
+        if (scene.Duration < time)
+            scene.Duration = time;
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+        return shot;
+    }
+
+    public static void PutCameraOnRail(SceneDocument scene, Guid cameraId, Guid? splineId = null)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        SceneDocument.EnsureStage(scene);
+        if (scene.Find(cameraId) is not CameraNode camera)
+            throw new InvalidOperationException("Select a stage camera.");
+        var spline = splineId is { } id ? scene.Find(id) as SplineNode : null;
+        spline ??= scene.SelectionId is { } selected ? scene.Find(selected) as SplineNode : null;
+        spline ??= scene.Nodes.OfType<SplineNode>().FirstOrDefault()
+            ?? throw new InvalidOperationException("Add a path before putting a camera on a rail.");
+
+        camera.FollowSplineId = spline.Id;
+        camera.FollowAlign = true;
+        scene.Tracks ??= [];
+        var track = scene.Tracks.FirstOrDefault(candidate =>
+            candidate.NodeId == camera.Id
+            && string.Equals(candidate.Channel, "follow", StringComparison.OrdinalIgnoreCase));
+        if (track is null)
+        {
+            var duration = Math.Max(scene.Duration, 6f);
+            scene.Duration = duration;
+            scene.Tracks.Add(new SceneTrack
+            {
+                NodeId = camera.Id,
+                Channel = "follow",
+                Keys =
+                [
+                    new SceneKeyframe { Time = 0, Scalar = 0 },
+                    new SceneKeyframe { Time = duration, Scalar = 1 },
+                ],
+            });
+        }
+
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+    }
+
     public static bool ApplyAnimation(SceneDocument scene, float time)
     {
         ArgumentNullException.ThrowIfNull(scene);

@@ -5,7 +5,7 @@
     <AssemblyName>FourDStudio</AssemblyName>
     <ApplicationTitle>Novolis 4D Studio</ApplicationTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <Description>Novolis 4D Studio — stage host for linked CAD models, cameras, lights, environment, animation, and rendering.</Description>
+    <Description>Novolis 4D Studio — express a scene via a stage: linked models, cameras, lights, environment, animation, and render.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="FourDStudio.Unit" />

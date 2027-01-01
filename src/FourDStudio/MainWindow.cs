@@ -90,6 +90,7 @@ internal sealed class MainWindow : Window
                 {
                     _surface.Properties,
                     new FourDEnvironmentPanel(_host, Notice),
+                    new FourDScenePanel(_host, Notice),
                     new FourDModelStatePanel(_host, Notice),
                 },
             },
@@ -513,7 +514,7 @@ internal sealed class MainWindow : Window
         try
         {
             _surface.StatusBar.SetNotice("Exporting video…");
-            var written = await SceneVideoExport.ExportAsync(_surface, _session, path, fps);
+            var written = await FourDSceneExport.ExportAsync(_surface, _host, path, fps);
             _surface.StatusBar.SetNotice("Exported " + written);
         }
         catch (Exception exception)

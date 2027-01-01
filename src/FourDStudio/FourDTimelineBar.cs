@@ -38,6 +38,7 @@ internal sealed class FourDTimelineBar : UserControl
         var next = ToolButton(">", NextKey, "fourd.timeline.next");
         var end = ToolButton(">|", GoEnd, "fourd.timeline.end");
         var key = ToolButton("Key", KeySelection, "fourd.timeline.key");
+        var cut = ToolButton("Cut", AddCut, "fourd.timeline.cut");
         var export = ToolButton("Export Video", () => exportVideo?.Invoke(), "fourd.timeline.export");
 
         _time = Field("0.00", "fourd.timeline.time", 64);
@@ -91,6 +92,7 @@ internal sealed class FourDTimelineBar : UserControl
                 _scrub,
                 Label("Duration"), _duration,
                 key,
+                cut,
                 export,
                 _tracks,
             },
@@ -129,6 +131,27 @@ internal sealed class FourDTimelineBar : UserControl
             _duration.Text = duration.ToString("0.00", CultureInfo.InvariantCulture);
         _tracks.Text = TrackSummary();
         _syncing = false;
+    }
+
+    private void AddCut()
+    {
+        Guid? cameraId = _session.Document.SelectionId is Guid selected && _session.Document.Find(selected) is CameraNode
+            ? selected
+            : _session.Document.ActiveCameraId;
+        if (cameraId is not Guid id)
+        {
+            _notice("Select a camera to cut.");
+            return;
+        }
+
+        var result = _host.Execute(new AgentCommand
+        {
+            ActionId = FourDStudioSession.AddShotAction,
+            NodeId = id.ToString(),
+            Distance = _session.CurrentTime,
+        }.With("time", _session.CurrentTime).With("cameras", id.ToString()));
+        _notice(result.Ok ? result.Message ?? "Cut added." : result.Message ?? "Cut failed.");
+        Refresh();
     }
 
     private void KeySelection()
@@ -308,8 +331,9 @@ internal sealed class FourDTimelineBar : UserControl
     private string TrackSummary()
     {
         var tracks = _session.Document.Tracks;
+        var shots = _session.Document.Program?.Shots.Count ?? 0;
         if (tracks is not { Count: > 0 })
-            return "No keys";
+            return shots == 0 ? "No keys" : $"{shots} shots";
 
         if (_session.Document.SelectionId is Guid id && _session.Document.Find(id) is { } node)
         {

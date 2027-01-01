@@ -83,6 +83,46 @@ public static class SmokeRunner
             if (Math.Abs(beeGroup.Transform.Position[0] - 2) > 0.001f)
                 throw new InvalidOperationException("Animation did not evaluate.");
 
+            var cameras = stage.Nodes.OfType<CameraNode>().ToList();
+            var close = new CameraNode { Name = "Close", ParentId = cameras[0].ParentId };
+            var fill = new CameraNode { Name = "Fill", ParentId = cameras[0].ParentId };
+            var rail = new CameraNode { Name = "Rail", ParentId = cameras[0].ParentId };
+            var path = new SplineNode
+            {
+                Name = "RailPath",
+                Points = [[0, 2, 8], [8, 2, 8]],
+            };
+            stage.Nodes.Add(close);
+            stage.Nodes.Add(fill);
+            stage.Nodes.Add(rail);
+            stage.Nodes.Add(path);
+            StageFolders.Apply(stage);
+            FourDStudioCommands.PutCameraOnRail(stage, rail.Id, path.Id);
+            FourDStudioCommands.AddShot(stage, 0, [cameras[0].Id]);
+            FourDStudioCommands.AddShot(stage, 0.4f, [rail.Id]);
+            FourDStudioCommands.AddShot(stage, 0.8f, [cameras[0].Id, close.Id]);
+            FourDStudioCommands.AddShot(stage, 1.2f, [cameras[0].Id, close.Id, rail.Id]);
+            FourDStudioCommands.AddShot(stage, 1.6f, [cameras[0].Id, close.Id, rail.Id, fill.Id]);
+            if (StageProgramResolver.Resolve(stage, 0.5f).Cameras[0].Id != rail.Id)
+                throw new InvalidOperationException("Scene cut did not jump to the rail camera.");
+            if (StageProgramResolver.Resolve(stage, 0.9f).Layout != StageProgramResolver.Stack)
+                throw new InvalidOperationException("Two-camera multicam did not stack.");
+            if (StageProgramResolver.Resolve(stage, 1.3f).Cameras.Count != 3)
+                throw new InvalidOperationException("Three-camera multicam did not keep three views.");
+            if (StageProgramResolver.Resolve(stage, 1.7f).Layout != StageProgramResolver.Grid)
+                throw new InvalidOperationException("Four-camera multicam did not become 2x2.");
+
+            SceneTimeEvaluator.Evaluate(stage, 0.4f);
+            var evaluator = new SceneEvaluator();
+            evaluator.Bind(stage);
+            _ = evaluator.Cache;
+            var railAtCutIn = rail.Transform.Position[0];
+            SceneTimeEvaluator.Evaluate(stage, 1.2f);
+            evaluator.InvalidateAll();
+            _ = evaluator.Cache;
+            if (rail.Transform.Position[0] <= railAtCutIn)
+                throw new InvalidOperationException("Rail camera stopped while the scene cut away.");
+
             var stagePath = Path.Combine(root, "smoke.stagejson");
             SceneSerializer.Save(stage, stagePath);
             var loaded = SceneSerializer.Load(stagePath);
@@ -90,6 +130,8 @@ public static class SmokeRunner
                 throw new InvalidOperationException("Saved stage lost novolis.stage format.");
             if (loaded.Models is not { Count: 2 })
                 throw new InvalidOperationException("Saved stage lost the model list.");
+            if (loaded.Program?.Shots is not { Count: 5 })
+                throw new InvalidOperationException("Saved stage lost the scene program.");
 
             Console.WriteLine("SMOKE_OK");
             return 0;

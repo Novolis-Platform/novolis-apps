@@ -95,13 +95,20 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         Directory.CreateDirectory(RenderFolder);
         var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         ApplyNamedCamera();
+        var time = _session.CurrentTime;
+        var aspect = _surface.Viewport.Bounds.Width / Math.Max(1.0, _surface.Viewport.Bounds.Height);
+        var (width, height) = Settings.CurrentViewSize(aspect);
+        SetStatus($"Rendering {Settings.Engine} scene…");
+        if (_session.Document.Program?.Shots is { Count: > 0 })
+        {
+            await Task.Run(() => FourDStudioCapture.WriteSceneStill(_session.Document, path, time, Settings, width, height), cancellation);
+            return path;
+        }
+
         var orbit = _surface.Viewport.Camera.Orbit;
         var eye = orbit.BuildEyePosition();
         var target = orbit.Target;
         var fov = orbit.FieldOfViewDegrees;
-        var aspect = _surface.Viewport.Bounds.Width / Math.Max(1.0, _surface.Viewport.Bounds.Height);
-        var (width, height) = Settings.CurrentViewSize(aspect);
-        SetStatus($"Rendering {Settings.Engine} current view…");
         await Task.Run(() => FourDStudioCapture.WriteStill(_session.Document, path, eye, target, fov, Settings, width, height), cancellation);
         return path;
     }

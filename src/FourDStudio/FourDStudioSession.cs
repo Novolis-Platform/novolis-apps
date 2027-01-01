@@ -13,6 +13,8 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string NewAction = "new";
     public const string SetModelStateAction = "setmodelstate";
     public const string SetAnimationAction = "setanimation";
+    public const string AddShotAction = "addshot";
+    public const string AddRailAction = "addrail";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -57,6 +59,8 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(BindLookAction, "Bind a Visual recipe id to a mesh", "nodeId?; recipeId"),
             Action(SetModelStateAction, "Set a linked model state such as hatch open or lamp intensity", "nodeId?; stateId; value"),
             Action(SetAnimationAction, "Evaluate stage animation at time", "time"),
+            Action(AddShotAction, "Add a camera cut or multicam shot to the scene program", "time?; cameras"),
+            Action(AddRailAction, "Put a camera on a path rail that keeps moving", "nodeId?; targetId?"),
         ];
         return actions;
     }
@@ -78,6 +82,8 @@ internal sealed class FourDStudioSession : IAgentHost
                 NewAction => NewStage(),
                 SetModelStateAction => SetModelState(command),
                 SetAnimationAction or SceneSessionActionIds.SetTime => SetAnimation(command),
+                AddShotAction => AddShot(command),
+                AddRailAction => AddRail(command),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
                 _ => AfterStageMutation(_scene.Execute(command)),
@@ -198,9 +204,67 @@ internal sealed class FourDStudioSession : IAgentHost
             Distance = time,
         }.With("time", time));
         FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        ApplyShotCamera(time);
         return evaluated.Ok
             ? Ok(SetAnimationAction, $"animation = {time:0.###}s")
             : evaluated;
+    }
+
+    private AgentCommandResult AddShot(AgentCommand command)
+    {
+        if (!TryReadTime(command, out var time))
+            time = _scene.CurrentTime;
+        var cameras = ParseCameraIds(command);
+        var shot = FourDStudioCommands.AddShot(_scene.Document, time, cameras);
+        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        return Ok(AddShotAction, shot.CameraIds.Count == 1
+            ? $"Cut at {shot.Time:0.00}s"
+            : $"Multicam {shot.Layout} at {shot.Time:0.00}s");
+    }
+
+    private AgentCommandResult AddRail(AgentCommand command)
+    {
+        var cameraId = ParseCameraId(command);
+        Guid? splineId = Guid.TryParse(command.TargetId ?? command.Get("targetId"), out var parsed) ? parsed : null;
+        FourDStudioCommands.PutCameraOnRail(_scene.Document, cameraId, splineId);
+        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        return Ok(AddRailAction, "Camera is on the rail.");
+    }
+
+    private void ApplyShotCamera(float time)
+    {
+        var frame = StageProgramResolver.Resolve(_scene.Document, time);
+        if (frame.Cameras.Count == 0)
+            return;
+        if (_scene.Document.ActiveCameraId == frame.Cameras[0].Id)
+            return;
+        _scene.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetActiveCamera,
+            NodeId = frame.Cameras[0].Id.ToString(),
+        });
+    }
+
+    private List<Guid> ParseCameraIds(AgentCommand command)
+    {
+        var raw = command.Get("cameras") ?? command.Value ?? command.Name;
+        var ids = new List<Guid>();
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            foreach (var part in raw.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (Guid.TryParse(part, out var id))
+                    ids.Add(id);
+            }
+        }
+
+        if (ids.Count == 0 && Guid.TryParse(command.NodeId, out var nodeId) && _scene.Document.Find(nodeId) is CameraNode)
+            ids.Add(nodeId);
+        if (ids.Count == 0 && _scene.Document.SelectionId is Guid selected && _scene.Document.Find(selected) is CameraNode)
+            ids.Add(selected);
+        if (ids.Count == 0 && _scene.Document.ActiveCameraId is Guid active)
+            ids.Add(active);
+        return ids;
     }
 
     private AgentCommandResult AfterStageMutation(AgentCommandResult result)
@@ -234,6 +298,18 @@ internal sealed class FourDStudioSession : IAgentHost
         if (_scene.Document.SelectionId is Guid selected)
             return selected;
         throw new InvalidOperationException("Select a linked model.");
+    }
+
+    private Guid ParseCameraId(AgentCommand command)
+    {
+        var raw = command.NodeId ?? command.Get("nodeId");
+        if (Guid.TryParse(raw, out var id) && _scene.Document.Find(id) is CameraNode)
+            return id;
+        if (_scene.Document.SelectionId is Guid selected && _scene.Document.Find(selected) is CameraNode)
+            return selected;
+        if (_scene.Document.ActiveCameraId is Guid active && _scene.Document.Find(active) is CameraNode)
+            return active;
+        throw new InvalidOperationException("Select a stage camera.");
     }
 
     private static bool TryReadTime(AgentCommand command, out float time)

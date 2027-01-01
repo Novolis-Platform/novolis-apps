@@ -38,10 +38,66 @@ internal static class FourDStudioCapture
             lights.AddRange(AmbientLights(settings));
         var compiled = SceneCompiler.Compile(new Scene(scene.Meshes, lights));
         var camera = CameraSnapshot.LookAt(eye, target, Vector3.UnitY, fieldOfViewDegrees, width / (float)height);
-        Trace(compiled, camera, settings, width, height, path);
+        var pixels = Trace(compiled, camera, settings, width, height);
+        WritePng(path, pixels, width, height, settings.TransparentBackground || settings.Alpha);
     }
 
-    static void Trace(CompiledScene compiled, CameraSnapshot camera, StudioRenderSettings settings, int width, int height, string path)
+    public static void WriteSceneStill(
+        SceneDocument document,
+        string path,
+        float time,
+        StudioRenderSettings settings,
+        int? widthOverride = null,
+        int? heightOverride = null)
+    {
+        settings.Normalize();
+        var width = widthOverride ?? settings.Width;
+        var height = heightOverride ?? settings.Height;
+        var scene = SceneDocumentRenderingBridge.ToScene(document);
+        if (scene.Meshes.Count == 0)
+            throw new InvalidOperationException("Scene has no drawable mesh.");
+
+        var lights = scene.Lights.ToList();
+        if (lights.Count == 0 || settings.AmbientStrength > 0)
+            lights.AddRange(AmbientLights(settings));
+        var compiled = SceneCompiler.Compile(new Scene(scene.Meshes, lights));
+        var frame = StageProgramResolver.Resolve(document, time);
+        if (frame.Cameras.Count == 0)
+            throw new InvalidOperationException("The scene has no camera to render.");
+
+        if (frame.Cameras.Count == 1)
+        {
+            var camera = CameraFromNode(frame.Cameras[0], width, height);
+            var pixels = Trace(compiled, camera, settings, width, height);
+            WritePng(path, pixels, width, height, settings.TransparentBackground || settings.Alpha);
+            return;
+        }
+
+        var tiles = new List<byte[]>();
+        var sizes = new List<(int Width, int Height)>();
+        var rects = StageProgramResolver.Tiles(width, height, frame.Cameras.Count, frame.Layout);
+        for (var i = 0; i < frame.Cameras.Count; i++)
+        {
+            var tileW = Math.Max(2, rects[i].Width);
+            var tileH = Math.Max(2, rects[i].Height);
+            var camera = CameraFromNode(frame.Cameras[i], tileW, tileH);
+            var pixels = Trace(compiled, camera, settings, tileW, tileH);
+            tiles.Add(ToRgba(pixels));
+            sizes.Add((tileW, tileH));
+        }
+
+        var composed = StageProgramResolver.Composite(tiles, sizes, width, height, frame.Layout);
+        WritePngBytes(path, composed, width, height, settings.TransparentBackground || settings.Alpha);
+    }
+
+    static CameraSnapshot CameraFromNode(CameraNode node, int width, int height)
+    {
+        var eye = new Vector3(node.Transform.Position[0], node.Transform.Position[1], node.Transform.Position[2]);
+        var target = new Vector3(node.Target[0], node.Target[1], node.Target[2]);
+        return CameraSnapshot.LookAt(eye, target, Vector3.UnitY, node.FovDeg, width / (float)Math.Max(1, height));
+    }
+
+    static Rgba32[] Trace(CompiledScene compiled, CameraSnapshot camera, StudioRenderSettings settings, int width, int height)
     {
         var engine = StudioRenderSettings.NormalizeEngine(settings.Engine);
         IRayTracingBackend tracer = engine switch
@@ -54,11 +110,26 @@ internal static class FourDStudioCapture
         tracer.UploadSceneAsync(compiled).GetAwaiter().GetResult();
         for (var sample = 0; sample < settings.EffectivePathTraceSamples; sample++)
             tracer.RenderAsync(camera, sample).GetAwaiter().GetResult();
-        if (!tracer.Output.TryGetCpuPixels(out var pixels, out var w, out var h))
+        if (!tracer.Output.TryGetCpuPixels(out var pixels, out _, out _))
             throw new InvalidOperationException("Path tracer produced no pixels.");
-        WritePng(path, pixels, w, h, settings.TransparentBackground || settings.Alpha);
+        var copy = pixels.ToArray();
         if (tracer is IDisposable disposable)
             disposable.Dispose();
+        return copy;
+    }
+
+    static byte[] ToRgba(ReadOnlySpan<Rgba32> pixels)
+    {
+        var rgba = new byte[pixels.Length * 4];
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            rgba[i * 4] = pixels[i].R;
+            rgba[i * 4 + 1] = pixels[i].G;
+            rgba[i * 4 + 2] = pixels[i].B;
+            rgba[i * 4 + 3] = pixels[i].A;
+        }
+
+        return rgba;
     }
 
     static IEnumerable<LightDefinition> AmbientLights(StudioRenderSettings settings)
@@ -76,7 +147,10 @@ internal static class FourDStudioCapture
             0.7f * strength);
     }
 
-    static void WritePng(string path, ReadOnlySpan<Rgba32> pixels, int width, int height, bool keepAlpha)
+    static void WritePng(string path, ReadOnlySpan<Rgba32> pixels, int width, int height, bool keepAlpha) =>
+        WritePngBytes(path, ToRgba(pixels), width, height, keepAlpha);
+
+    static void WritePngBytes(string path, ReadOnlySpan<byte> rgba, int width, int height, bool keepAlpha)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrWhiteSpace(dir))
@@ -86,9 +160,9 @@ internal static class FourDStudioCapture
         {
             for (var x = 0; x < width; x++)
             {
-                var pixel = pixels[y * width + x];
-                var alpha = keepAlpha ? pixel.A : (pixel.A == 0 ? (byte)255 : pixel.A);
-                bitmap.SetPixel(x, y, new SKColor(pixel.R, pixel.G, pixel.B, alpha));
+                var i = (y * width + x) * 4;
+                var alpha = keepAlpha ? rgba[i + 3] : (rgba[i + 3] == 0 ? (byte)255 : rgba[i + 3]);
+                bitmap.SetPixel(x, y, new SKColor(rgba[i], rgba[i + 1], rgba[i + 2], alpha));
             }
         }
 
