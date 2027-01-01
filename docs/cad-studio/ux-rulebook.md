@@ -124,6 +124,7 @@ Navigation must feel the same on a small part and on a large assembly.
 - Plan: wheel zooms to cursor, middle-drag or space-drag pans, Fit frames the document or selection.
 - 3D: orbit, pan, zoom to cursor, Fit.
 - Standard views are one click or one key away.
+- Each Plan and Draft 3D viewport keeps a quiet axis triad and view caption in the corners. Named views show Top, Front, Right, Iso, and the rest; a free orbit shows User with yaw and pitch. All views draws that chrome on every pane.
 - Zoom and pan speed follow the distance to the model.
 - Fit runs on open and when the user asks. Camera stays put during ordinary selection clicks in the viewport.
 
