@@ -4,11 +4,13 @@ using Novolis.Cad.Primitives;
 
 namespace CadStudio.Unit;
 
+[NotInParallel]
 public sealed class RaylibHostIsolationTests
 {
     [Test]
     public async Task Dual_editor_surfaces_leave_preview_hosts_inactive()
     {
+        AvaloniaTestSetup.Ensure();
         var (cadSettings, cadSession, cadBus, cadDispatcher) = DraftTestHarness.Create();
         var (shipSettings, shipSession, shipBus, shipDispatcher) = DraftTestHarness.Create();
 
@@ -46,6 +48,7 @@ public sealed class RaylibHostIsolationTests
     [Test]
     public async Task Preview_workspace_does_not_leave_the_sibling_host_running()
     {
+        AvaloniaTestSetup.Ensure();
         var (cadSettings, cadSession, cadBus, cadDispatcher) = DraftTestHarness.Create();
         var (shipSettings, shipSession, shipBus, shipDispatcher) = DraftTestHarness.Create();
 

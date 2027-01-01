@@ -320,42 +320,30 @@ public static class SmokeRunner
         }
 
         var raylibPath = Path.Combine(root, "raylib.png");
-        try
+        CheckRaylibCapture(check, "cad raylib still", () =>
         {
             CadStudioCapture.WriteRaylibStill(document.Document, raylibPath, width: 320, height: 180);
             KeepCapture(raylibPath, "raylib.png");
-            check.Ok("cad raylib still", File.Exists(raylibPath) && new FileInfo(raylibPath).Length > 32, raylibPath);
-        }
-        catch (Exception ex)
-        {
-            check.Ok("cad raylib still", false, ex.Message);
-        }
+            return File.Exists(raylibPath) && new FileInfo(raylibPath).Length > 32 ? raylibPath : null;
+        });
 
         var moviePath = Path.Combine(root, "orbit.mp4");
-        try
+        CheckRaylibCapture(check, "cad orbit movie", () =>
         {
             CadStudioCapture.WriteRaylibMovie(document.Document, moviePath, "orbit", width: 320, height: 180, fps: 12);
             KeepCapture(moviePath, "orbit.mp4");
-            check.Ok("cad orbit movie", File.Exists(moviePath) && new FileInfo(moviePath).Length > 32, moviePath);
-        }
-        catch (Exception ex)
-        {
-            check.Ok("cad orbit movie", false, ex.Message);
-        }
+            return File.Exists(moviePath) && new FileInfo(moviePath).Length > 32 ? moviePath : null;
+        });
 
         var materials = MaterialsDocument();
         var materialsRaylib = Path.Combine(root, "materials-raylib.png");
         var materialsCpu = Path.Combine(root, "materials-cpu.png");
-        try
+        CheckRaylibCapture(check, "cad materials raylib still", () =>
         {
             CadStudioCapture.WriteRaylibStill(materials, materialsRaylib, width: 960, height: 360);
             KeepCapture(materialsRaylib, "materials-raylib.png");
-            check.Ok("cad materials raylib still", File.Exists(materialsRaylib) && new FileInfo(materialsRaylib).Length > 32, materialsRaylib);
-        }
-        catch (Exception ex)
-        {
-            check.Ok("cad materials raylib still", false, ex.Message);
-        }
+            return File.Exists(materialsRaylib) && new FileInfo(materialsRaylib).Length > 32 ? materialsRaylib : null;
+        });
 
         try
         {
@@ -366,6 +354,25 @@ public static class SmokeRunner
         catch (Exception ex)
         {
             check.Ok("cad materials cpu still", false, ex.Message);
+        }
+    }
+
+    private static void CheckRaylibCapture(SmokeCheck check, string name, Func<string?> capture)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            check.Skip(name, "Requires WGL");
+            return;
+        }
+
+        try
+        {
+            var path = capture();
+            check.Ok(name, path is not null, path ?? "capture missing");
+        }
+        catch (Exception ex)
+        {
+            check.Ok(name, false, ex.Message);
         }
     }
 
@@ -489,6 +496,11 @@ public static class SmokeRunner
 
             Failures++;
             Console.WriteLine($"  FAIL {name}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)}");
+        }
+
+        public void Skip(string name, string detail)
+        {
+            Console.WriteLine($"  SKIP {name}: {detail}");
         }
     }
 }

@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <PackageReference Include="Avalonia.Headless" />
     <LibraryReference Include="Novolis.Avalonia.Cad" />
     <LibraryReference Include="Novolis.Avalonia.Render" />
     <LibraryReference Include="Novolis.Avalonia.Modeling" />

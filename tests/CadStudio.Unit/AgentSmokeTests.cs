@@ -7,6 +7,7 @@ using Novolis.Modeling;
 
 namespace CadStudio.Unit;
 
+[NotInParallel]
 public sealed class AgentSmokeTests
 {
     [Test]
