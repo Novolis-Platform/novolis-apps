@@ -17,6 +17,7 @@ namespace FourDStudio;
 
 internal sealed class MainWindow : Window
 {
+    private readonly FourDStudioSession _host;
     private readonly SceneSessionService _session;
     private readonly SceneEditorSurface _surface;
     private readonly DispatcherTimer _play;
@@ -27,9 +28,10 @@ internal sealed class MainWindow : Window
     private float _time;
     private bool _playing;
 
-    public MainWindow(SceneSessionService session)
+    public MainWindow(FourDStudioSession host)
     {
-        _session = session;
+        _host = host;
+        _session = host.Scene;
         Title = FourDStudioProductInfo.ApplicationName;
         Width = 1600;
         Height = 960;
@@ -38,18 +40,18 @@ internal sealed class MainWindow : Window
         GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         GraphicalProfileBinding.Bind(this, ForegroundProperty, GraphicalProfile.TextResourceKey);
 
-        _surface = new SceneEditorSurface(session, composeDefaultLayout: false);
-        _render = new FourDStudioRender(this, session, _surface);
+        _surface = new SceneEditorSurface(_session, composeDefaultLayout: false, staging: true);
+        _render = new FourDStudioRender(this, _session, _surface, _host);
         _looks = BuildLookCatalog();
         WireLookHandlers();
         _play = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _play.Tick += (_, _) => Advance();
         _playButton = HostButton("Play", TogglePlay, "fourd.play");
-        _timeline = new FourDTimelineBar(session, TogglePlay, message => _surface.StatusBar.SetNotice(message), () => _ = ExportVideoAsync());
-        session.ExportVideoRequested += spec => Dispatcher.UIThread.Post(() => _ = ExportVideoAsync(spec));
+        _timeline = new FourDTimelineBar(_host, TogglePlay, message => _surface.StatusBar.SetNotice(message), () => _ = ExportVideoAsync());
+        _session.ExportVideoRequested += spec => Dispatcher.UIThread.Post(() => _ = ExportVideoAsync(spec));
 
         Content = BuildLayout();
-        session.DocumentChanged += RefreshTitle;
+        _session.DocumentChanged += RefreshTitle;
         RefreshTitle();
         KeyDown += OnFileHotkeys;
         Opened += (_, _) =>
@@ -71,7 +73,7 @@ internal sealed class MainWindow : Window
         var chrome = new Border
         {
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = _surface.CreateChrome(hostTools: BuildFourDCluster(), compactFile: true),
+            Child = _surface.CreateChrome(hostTools: BuildFourDCluster(), compactFile: true, staging: true),
             [DockPanel.DockProperty] = Dock.Top,
         };
         GraphicalProfileBinding.Bind(chrome, Border.BorderBrushProperty, GraphicalProfile.BorderResourceKey);
@@ -84,7 +86,12 @@ internal sealed class MainWindow : Window
             MinWidth = 220,
             Content = new StackPanel
             {
-                Children = { _surface.Properties, _surface.MeshAttributes, _surface.ModifierStack },
+                Children =
+                {
+                    _surface.Properties,
+                    new FourDEnvironmentPanel(_host, Notice),
+                    new FourDModelStatePanel(_host, Notice),
+                },
             },
         };
         var leftSplit = new GridSplitter
@@ -143,12 +150,11 @@ internal sealed class MainWindow : Window
         render.Items.Add(MenuCmd("Save current preview…", () => _ = _render.SavePreviewAsync(), "fourd.render.save"));
         var file = new MenuItem { Header = "File" };
         file.Items.Add(MenuCmd("New", NewScene, "fourd.file.new"));
-        file.Items.Add(MenuCmd("Open…", () => SceneFileActions.Open(_surface, _session, Notice), "fourd.file.open"));
-        file.Items.Add(MenuCmd("Save", () => SceneFileActions.Save(_surface, _session, Notice), "fourd.file.save"));
-        file.Items.Add(MenuCmd("Save As…", () => SceneFileActions.SaveAs(_surface, _session, Notice), "fourd.file.saveAs"));
-        file.Items.Add(MenuCmd("Import mesh…", () => SceneFileActions.ImportMesh(_surface, _session, Notice), "fourd.file.import"));
-        file.Items.Add(MenuCmd("Link CAD…", () => _ = LinkCadAsync(), "fourd.file.linkCad"));
-        file.Items.Add(MenuCmd("Refresh CAD", RefreshCad, "fourd.file.refreshCad"));
+        file.Items.Add(MenuCmd("Open…", () => _ = StageFileActions.OpenAsync(_surface, _host, Notice), "fourd.file.open"));
+        file.Items.Add(MenuCmd("Save", () => _ = StageFileActions.SaveAsync(_surface, _host, Notice), "fourd.file.save"));
+        file.Items.Add(MenuCmd("Save As…", () => _ = StageFileActions.SaveAsAsync(_surface, _host, Notice), "fourd.file.saveAs"));
+        file.Items.Add(MenuCmd("Link model…", () => _ = LinkCadAsync(), "fourd.file.linkCad"));
+        file.Items.Add(MenuCmd("Refresh models", RefreshCad, "fourd.file.refreshCad"));
         file.Items.Add(MenuCmd("Open Asset Studio", OpenSelectedLook, "fourd.file.openAssetStudio"));
         file.Items.Add(MenuCmd("Dump…", () => SceneFileActions.Dump(_surface, _session, Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Dump, Notice), "fourd.file.dump"));
         var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
@@ -162,9 +168,9 @@ internal sealed class MainWindow : Window
 
     private void NewScene()
     {
-        _session.ReplaceDocument(SceneDocument.CreateEmpty("Untitled"), path: null);
+        _host.Execute(new Novolis.Agent.Core.AgentCommand { ActionId = FourDStudioSession.NewAction });
         _surface.Fit();
-        Notice("New empty scene.");
+        Notice("New empty stage.");
     }
 
     private void OpenLaunchRequest()
@@ -182,13 +188,16 @@ internal sealed class MainWindow : Window
         {
             if (request.Kind == FourDStudioLaunchKind.LinkCad)
             {
-                var linked = FourDStudioCommands.LinkCad(_session.Document, request.Path);
-                _session.ReplaceDocument(linked, _session.DocumentPath);
-                Notice("Linked " + Path.GetFileName(request.Path));
+                var linked = _host.Execute(new Novolis.Agent.Core.AgentCommand
+                {
+                    ActionId = FourDStudioSession.LinkCadAction,
+                    Path = request.Path,
+                });
+                Notice(linked.Ok ? linked.Message : linked.Message ?? "Link failed.");
                 return;
             }
 
-            var opened = _session.Execute(new Novolis.Agent.Core.AgentCommand
+            var opened = _host.Execute(new Novolis.Agent.Core.AgentCommand
             {
                 ActionId = Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Open,
                 Path = request.Path,
@@ -211,8 +220,8 @@ internal sealed class MainWindow : Window
 
     private Control BuildFourDCluster()
     {
-        var link = HostButton("Link CAD", () => _ = LinkCadAsync(), "fourd.linkCad");
-        var refresh = HostButton("Refresh CAD", RefreshCad, "fourd.refreshCad");
+        var link = HostButton("Link model", () => _ = LinkCadAsync(), "fourd.linkCad");
+        var refresh = HostButton("Refresh models", RefreshCad, "fourd.refreshCad");
         var openLook = HostButton("Open Asset Studio", OpenSelectedLook, "fourd.openAssetStudio");
         var render = HostButton("Render", () => _ = _render.RenderToPictureViewerAsync(), "fourd.render.current.toolbar");
         AgentProperties.SetId(_looks, "fourd.looks");
@@ -278,22 +287,17 @@ internal sealed class MainWindow : Window
 
         if (e.Key == Key.O)
         {
-            SceneFileActions.Open(_surface, _session, Notice);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.I)
-        {
-            SceneFileActions.ImportMesh(_surface, _session, Notice);
+            _ = StageFileActions.OpenAsync(_surface, _host, Notice);
             e.Handled = true;
         }
         else if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
-            SceneFileActions.SaveAs(_surface, _session, Notice);
+            _ = StageFileActions.SaveAsAsync(_surface, _host, Notice);
             e.Handled = true;
         }
         else if (e.Key == Key.S)
         {
-            SceneFileActions.Save(_surface, _session, Notice);
+            _ = StageFileActions.SaveAsync(_surface, _host, Notice);
             e.Handled = true;
         }
     }
@@ -310,11 +314,14 @@ internal sealed class MainWindow : Window
             return;
         try
         {
-            var linked = FourDStudioCommands.LinkCad(_session.Document, file.Path.LocalPath);
-            _session.ReplaceDocument(linked, _session.DocumentPath);
+            var linked = _host.Execute(new Novolis.Agent.Core.AgentCommand
+            {
+                ActionId = FourDStudioSession.LinkCadAction,
+                Path = file.Path.LocalPath,
+            });
             _surface.SetShadedPreview(true);
             _surface.Fit();
-            _surface.StatusBar.SetNotice("Linked " + Path.GetFileName(file.Path.LocalPath));
+            _surface.StatusBar.SetNotice(linked.Ok ? linked.Message ?? "Linked" : linked.Message ?? "Link failed.");
         }
         catch (Exception exception)
         {
@@ -326,9 +333,11 @@ internal sealed class MainWindow : Window
     {
         try
         {
-            var refreshed = FourDStudioCommands.RefreshCad(_session.Document);
-            _session.ReplaceDocument(refreshed, _session.DocumentPath);
-            _surface.StatusBar.SetNotice("CAD link refreshed");
+            var refreshed = _host.Execute(new Novolis.Agent.Core.AgentCommand
+            {
+                ActionId = FourDStudioSession.RefreshCadAction,
+            });
+            _surface.StatusBar.SetNotice(refreshed.Ok ? "Models refreshed" : refreshed.Message ?? "Refresh failed.");
         }
         catch (Exception exception)
         {
@@ -465,13 +474,13 @@ internal sealed class MainWindow : Window
         _time += 0.033f;
         if (_time > duration)
             _time = 0;
-        _session.Execute(new Novolis.Agent.Core.AgentCommand
+        _host.Execute(new Novolis.Agent.Core.AgentCommand
         {
-            ActionId = SceneSessionActionIds.SetTime,
+            ActionId = FourDStudioSession.SetAnimationAction,
             Distance = _time,
         }.With("time", _time));
         _timeline.Refresh();
-        _surface.StatusBar.SetNotice($"t = {_time:0.00}s");
+        _surface.StatusBar.SetNotice($"animation = {_time:0.00}s");
     }
 
     private async Task ExportVideoAsync(string? spec = null)

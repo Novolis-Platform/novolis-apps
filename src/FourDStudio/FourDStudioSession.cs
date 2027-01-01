@@ -4,13 +4,34 @@ using Novolis.Modeling;
 
 namespace FourDStudio;
 
-/// <summary>Scene session plus CAD-link and look-bind commands for 4D Studio.</summary>
+/// <summary>Stage session plus CAD-link, look-bind, and model-state commands for 4D Studio.</summary>
 internal sealed class FourDStudioSession : IAgentHost
 {
     public const string LinkCadAction = "linkcad";
     public const string RefreshCadAction = "refreshcad";
     public const string BindLookAction = "bindlook";
     public const string NewAction = "new";
+    public const string SetModelStateAction = "setmodelstate";
+    public const string SetAnimationAction = "setanimation";
+
+    private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        SceneSessionActionIds.ImportMesh,
+        SceneSessionActionIds.ImportTriangles,
+        SceneSessionActionIds.AddMesh,
+        SceneSessionActionIds.AddGenerator,
+        SceneSessionActionIds.AddBoole,
+        SceneSessionActionIds.SetBoole,
+        SceneSessionActionIds.AddModifier,
+        SceneSessionActionIds.SetEditMode,
+        SceneSessionActionIds.MakeEditable,
+        SceneSessionActionIds.SelectComponents,
+        SceneSessionActionIds.MoveSelection,
+        SceneSessionActionIds.MeshEdit,
+        SceneSessionActionIds.AddEffector,
+        SceneSessionActionIds.SetEffector,
+        SceneSessionActionIds.AddMaterial,
+    };
 
     private readonly SceneSessionService _scene;
 
@@ -30,10 +51,12 @@ internal sealed class FourDStudioSession : IAgentHost
         var actions = _scene.Actions();
         actions.Actions =
         [
-            .. actions.Actions,
-            Action(LinkCadAction, "Link a .cadjson document", "path"),
-            Action(RefreshCadAction, "Refresh linked CAD tessellation"),
+            .. actions.Actions.Where(action => !ModelingActions.Contains(action.Id)),
+            Action(LinkCadAction, "Link a .cadjson model onto the stage", "path"),
+            Action(RefreshCadAction, "Refresh linked CAD models"),
             Action(BindLookAction, "Bind a Visual recipe id to a mesh", "nodeId?; recipeId"),
+            Action(SetModelStateAction, "Set a linked model state such as hatch open or lamp intensity", "nodeId?; stateId; value"),
+            Action(SetAnimationAction, "Evaluate stage animation at time", "time"),
         ];
         return actions;
     }
@@ -44,13 +67,20 @@ internal sealed class FourDStudioSession : IAgentHost
         var id = (command.ActionId ?? string.Empty).Trim().ToLowerInvariant();
         try
         {
+            if (ModelingActions.Contains(id))
+                return Fail(id, "4D Studio stages and renders models. Edit geometry in CAD Studio.");
+
             return id switch
             {
                 LinkCadAction => LinkCad(command),
                 RefreshCadAction => RefreshCad(),
                 BindLookAction => BindLook(command),
-                NewAction => NewScene(),
-                _ => _scene.Execute(command),
+                NewAction => NewStage(),
+                SetModelStateAction => SetModelState(command),
+                SetAnimationAction or SceneSessionActionIds.SetTime => SetAnimation(command),
+                SceneSessionActionIds.Open => Open(command),
+                SceneSessionActionIds.Save => Save(command),
+                _ => AfterStageMutation(_scene.Execute(command)),
             };
         }
         catch (Exception exception)
@@ -81,10 +111,35 @@ internal sealed class FourDStudioSession : IAgentHost
         remove => _scene.ActionResult -= value;
     }
 
-    private AgentCommandResult NewScene()
+    private AgentCommandResult NewStage()
     {
-        _scene.ReplaceDocument(SceneDocument.CreateEmpty(), path: null);
-        return Ok(NewAction, "New empty scene.");
+        _scene.ReplaceDocument(SceneDocument.CreateStage(), path: null);
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        return Ok(NewAction, "New empty stage.");
+    }
+
+    private AgentCommandResult Open(AgentCommand command)
+    {
+        if (string.IsNullOrWhiteSpace(command.Path))
+            return Fail(SceneSessionActionIds.Open, "path required.");
+        var doc = SceneSerializer.Load(command.Path);
+        SceneDocument.EnsureStage(doc);
+        _scene.ReplaceDocument(doc, command.Path);
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
+    }
+
+    private AgentCommandResult Save(AgentCommand command)
+    {
+        var path = command.Path ?? _scene.DocumentPath;
+        if (string.IsNullOrWhiteSpace(path))
+            return Fail(SceneSessionActionIds.Save, "path required.");
+        SceneDocument.EnsureStage(_scene.Document);
+        return _scene.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.Save,
+            Path = path,
+        });
     }
 
     private AgentCommandResult LinkCad(AgentCommand command)
@@ -94,6 +149,7 @@ internal sealed class FourDStudioSession : IAgentHost
             return Fail(LinkCadAction, "linkcad requires an existing .cadjson path.");
         var linked = FourDStudioCommands.LinkCad(_scene.Document, path);
         _scene.ReplaceDocument(linked, _scene.DocumentPath);
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
         return Ok(LinkCadAction, "Linked " + Path.GetFileName(path));
     }
 
@@ -101,7 +157,8 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         var refreshed = FourDStudioCommands.RefreshCad(_scene.Document);
         _scene.ReplaceDocument(refreshed, _scene.DocumentPath);
-        return Ok(RefreshCadAction, "CAD link refreshed");
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        return Ok(RefreshCadAction, "CAD models refreshed");
     }
 
     private AgentCommandResult BindLook(AgentCommand command)
@@ -115,6 +172,48 @@ internal sealed class FourDStudioSession : IAgentHost
         return Ok(BindLookAction, "Bound " + recipeId);
     }
 
+    private AgentCommandResult SetModelState(AgentCommand command)
+    {
+        var stateId = command.Get("stateId") ?? command.Name;
+        if (string.IsNullOrWhiteSpace(stateId))
+            return Fail(SetModelStateAction, "stateId required.");
+        if (!TryReadValue(command, out var value))
+            return Fail(SetModelStateAction, "value required.");
+        var nodeId = ParseNodeId(command);
+        var written = FourDStudioCommands.SetModelState(_scene.Document, nodeId, stateId, value);
+        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        return Ok(SetModelStateAction, $"{stateId} = {written:0.###}");
+    }
+
+    private AgentCommandResult SetAnimation(AgentCommand command)
+    {
+        if (!TryReadTime(command, out var time))
+            return Fail(SetAnimationAction, "time required.");
+        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time);
+        if (dirty)
+            _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        var evaluated = _scene.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetTime,
+            Distance = time,
+        }.With("time", time));
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        return evaluated.Ok
+            ? Ok(SetAnimationAction, $"animation = {time:0.###}s")
+            : evaluated;
+    }
+
+    private AgentCommandResult AfterStageMutation(AgentCommandResult result)
+    {
+        if (result.Ok)
+        {
+            SceneDocument.EnsureStage(_scene.Document);
+            StageFolders.Apply(_scene.Document);
+        }
+
+        return result;
+    }
+
     private Guid ParseMeshId(AgentCommand command)
     {
         var raw = command.NodeId ?? command.Get("nodeId");
@@ -125,6 +224,39 @@ internal sealed class FourDStudioSession : IAgentHost
         var mesh = _scene.Document.Nodes.OfType<MeshNode>().FirstOrDefault()
             ?? throw new InvalidOperationException("Select a mesh before binding a look.");
         return mesh.Id;
+    }
+
+    private Guid ParseNodeId(AgentCommand command)
+    {
+        var raw = command.NodeId ?? command.Get("nodeId");
+        if (Guid.TryParse(raw, out var id))
+            return id;
+        if (_scene.Document.SelectionId is Guid selected)
+            return selected;
+        throw new InvalidOperationException("Select a linked model.");
+    }
+
+    private static bool TryReadTime(AgentCommand command, out float time)
+    {
+        if (command.Distance is float distance)
+        {
+            time = distance;
+            return true;
+        }
+
+        return float.TryParse(command.Get("time"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out time);
+    }
+
+    private static bool TryReadValue(AgentCommand command, out float value)
+    {
+        if (command.Distance is float distance)
+        {
+            value = distance;
+            return true;
+        }
+
+        var raw = command.Value ?? command.Get("value");
+        return float.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     private AgentCommandResult Ok(string actionId, string message) => new()

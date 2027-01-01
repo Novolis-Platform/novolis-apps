@@ -7,98 +7,162 @@ namespace FourDStudio;
 
 internal static class FourDStudioCommands
 {
+    public static CadSceneBridgeOptions StageBridgeOptions(string cadPath) => new()
+    {
+        EnsureStudioLights = false,
+        IncludeCameras = false,
+        IncludeEnvironmentSun = false,
+        IncludeCadLights = true,
+        IncludeFixtureLights = true,
+        SourcePath = cadPath,
+    };
+
     public static SceneDocument LinkCad(SceneDocument scene, string cadPath)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
-        var cad = LoadCad(cadPath);
-        var bridged = CadSceneBridge.ToSceneDocument(
-            cad,
-            new CadSceneBridgeOptions { EnsureStudioLights = true, SourcePath = cadPath });
-        if (scene.CadLinks is { Count: > 0 })
-        {
-            if (scene.CadLinks.Any(link => PathsEqual(link.Path, cadPath)))
-                return RefreshCad(scene);
-            return MergeAdditionalCad(scene, bridged, cadPath);
-        }
+        SceneDocument.EnsureStage(scene);
+        if (scene.Models!.Any(model => PathsEqual(model.Path, cadPath)))
+            return RefreshCad(scene);
 
-        foreach (var node in scene.Nodes.Where(node => bridged.Find(node.Id) is null).ToList())
-            bridged.Nodes.Add(node);
-        bridged.Name = scene.Name;
-        return bridged;
+        var model = new StageModel
+        {
+            Name = Path.GetFileNameWithoutExtension(cadPath),
+            Path = Path.GetFullPath(cadPath),
+        };
+        scene.Models.Add(model);
+        MergeModel(scene, model);
+        SyncCadLinks(scene);
+        StageFolders.Apply(scene);
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+        return scene;
     }
 
     public static SceneDocument RefreshCad(SceneDocument scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        var links = scene.CadLinks;
-        if (links is not { Count: > 0 })
-            throw new InvalidOperationException("No linked CAD document is available to refresh.");
+        SceneDocument.EnsureStage(scene);
+        if (scene.Models is not { Count: > 0 })
+            throw new InvalidOperationException("No linked CAD model is available to refresh.");
 
-        if (links.Count == 1)
+        foreach (var model in scene.Models.ToList())
         {
-            var path = links[0].Path;
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                throw new InvalidOperationException("No linked CAD document is available to refresh.");
-            return CadSceneBridge.RefreshLinkedScene(
-                scene,
-                LoadCad(path),
-                new CadSceneBridgeOptions { EnsureStudioLights = true, SourcePath = path });
+            if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+                continue;
+            var placement = scene.Find(model.GroupId);
+            var transform = placement?.Transform;
+            var visible = placement?.Visible ?? true;
+            RemoveModelNodes(scene, model);
+            MergeModel(scene, model);
+            if (scene.Find(model.GroupId) is { } group)
+            {
+                if (transform is not null)
+                    group.Transform = transform;
+                group.Visible = visible;
+            }
         }
 
-        var placement = scene.Nodes.ToDictionary(node => node.Id, node => node);
-        var lookOverrides = scene.Nodes
-            .OfType<MaterialNode>()
-            .Where(material => material.Overrides is { Count: > 0 } || material.InstanceId is not null || material.RecipeId is not null)
-            .Select(material => material)
+        RestoreLooks(scene);
+        SyncCadLinks(scene);
+        StageFolders.Apply(scene);
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+        return scene;
+    }
+
+    public static bool ApplyAnimation(SceneDocument scene, float time)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        SceneTimeEvaluator.Evaluate(scene, time);
+        if (scene.Models is not { Count: > 0 } || scene.Tracks is not { Count: > 0 })
+            return false;
+
+        var dirty = false;
+        foreach (var track in scene.Tracks.Where(candidate =>
+                     string.Equals(candidate.Channel, "state", StringComparison.OrdinalIgnoreCase)))
+        {
+            var model = scene.FindModel(track.NodeId) ?? scene.FindModelForNode(track.NodeId);
+            if (model is null || string.IsNullOrWhiteSpace(track.StateId))
+                continue;
+            if (SceneTimeEvaluator.SampleScalar(track, time) is not float value)
+                continue;
+            model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+            if (model.States.TryGetValue(track.StateId, out var previous) && Math.Abs(previous - value) < 0.0001f)
+                continue;
+            model.States[track.StateId] = value;
+            dirty = true;
+        }
+
+        if (dirty)
+            RefreshCad(scene);
+        return dirty;
+    }
+
+    public static float SetModelState(SceneDocument scene, Guid modelOrNodeId, string stateId, float value)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentException.ThrowIfNullOrWhiteSpace(stateId);
+        var model = scene.FindModel(modelOrNodeId) ?? scene.FindModelForNode(modelOrNodeId)
+            ?? throw new InvalidOperationException("Select a linked model before setting state.");
+        if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+            throw new InvalidOperationException("The model CAD file is missing.");
+
+        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        var written = CadStates.Set(cad, stateId, value);
+        model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        model.States[stateId] = written;
+        RefreshCad(scene);
+        return written;
+    }
+
+    public static IReadOnlyList<CadStateChannel> DiscoverModelStates(StageModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+            return [];
+        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        if (model.States is { Count: > 0 })
+            CadStates.SetMany(cad, model.States);
+        return CadStates.Discover(cad)
+            .Where(channel => channel.Kind is CadStateKind.Open or CadStateKind.Slide or CadStateKind.Travel
+                or CadStateKind.Intensity or CadStateKind.Dim)
             .ToList();
-        var native = scene.Nodes
-            .Where(node => !CollectLinkedIds(scene).Contains(node.Id))
-            .ToList();
+    }
 
-        var rebuilt = new SceneDocument { Name = scene.Name };
-        rebuilt.Nodes.Add(new GroupNode { Name = "Scene" });
-        foreach (var link in links)
+    public static void ApplyEnvironment(SceneDocument scene, Novolis.Avalonia.Modeling.Services.SceneRenderSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(settings);
+        var environment = scene.Environment ?? new StageEnvironment();
+        scene.Environment = environment;
+        if (environment.SkyColor is { Length: >= 3 })
         {
-            if (string.IsNullOrWhiteSpace(link.Path) || !File.Exists(link.Path))
-                continue;
-            rebuilt = LinkCad(rebuilt, link.Path);
+            settings.ClearColor = new System.Numerics.Vector3(environment.SkyColor[0], environment.SkyColor[1], environment.SkyColor[2]);
         }
 
-        foreach (var node in rebuilt.Nodes)
+        if (environment.AmbientColor is { Length: >= 3 })
         {
-            if (!placement.TryGetValue(node.Id, out var previous))
-                continue;
-            node.Transform = previous.Transform;
-            node.Visible = previous.Visible;
-            node.Name = previous.Name;
+            settings.AmbientColor = new System.Numerics.Vector3(
+                environment.AmbientColor[0],
+                environment.AmbientColor[1],
+                environment.AmbientColor[2]);
         }
 
-        foreach (var material in rebuilt.Nodes.OfType<MaterialNode>())
+        settings.AmbientStrength = environment.AmbientIntensity;
+        var sun = scene.Nodes.OfType<LightNode>().FirstOrDefault(light =>
+            light.LightKind == LightKind.Infinite && string.Equals(light.Name, "Sun", StringComparison.OrdinalIgnoreCase)
+            && !StageFolders.IsUnderModel(scene, light));
+        if (sun is null)
+            return;
+        sun.Intensity = environment.SunIntensity;
+        if (environment.SunDirection is { Length: >= 3 })
         {
-            var previous = lookOverrides.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, material.Name, StringComparison.OrdinalIgnoreCase)
-                || candidate.Id == material.Id);
-            if (previous is null)
-                continue;
-            material.Overrides = previous.Overrides;
-            material.InstanceId = previous.InstanceId;
-            material.RecipeId = previous.RecipeId ?? material.RecipeId;
-            material.CoatingRecipeId = previous.CoatingRecipeId ?? material.CoatingRecipeId;
-            material.Color = previous.Color;
-            material.Roughness = previous.Roughness;
-            material.Metallic = previous.Metallic;
+            sun.Transform.Position =
+            [
+                environment.SunDirection[0] * 40f,
+                environment.SunDirection[1] * 40f,
+                environment.SunDirection[2] * 40f,
+            ];
         }
-
-        foreach (var node in native)
-        {
-            if (rebuilt.Find(node.Id) is null)
-                rebuilt.Nodes.Add(node);
-        }
-
-        rebuilt.Name = scene.Name;
-        rebuilt.ActiveCameraId = scene.ActiveCameraId;
-        return rebuilt;
     }
 
     public static void BindLook(SceneDocument scene, Guid meshId, string recipeId)
@@ -209,37 +273,77 @@ internal static class FourDStudioCommands
 
     public static CadDocument LoadCad(string path) => CadDocumentFile.Open(path);
 
-    private static SceneDocument MergeAdditionalCad(SceneDocument scene, SceneDocument bridged, string cadPath)
+    private static void MergeModel(SceneDocument scene, StageModel model)
     {
-        var sceneRoot = scene.Roots().OfType<GroupNode>().FirstOrDefault()
-            ?? throw new InvalidOperationException("Scene root is missing.");
-        var bridgedRoot = bridged.Roots().OfType<GroupNode>().First();
-        var ship = new GroupNode
-        {
-            Name = Path.GetFileNameWithoutExtension(cadPath),
-            ParentId = sceneRoot.Id,
-        };
-        scene.Nodes.Add(ship);
+        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        if (model.States is { Count: > 0 })
+            CadStates.SetMany(cad, model.States);
 
-        foreach (var node in bridged.Nodes)
+        var bridged = CadSceneBridge.ToSceneDocument(cad, StageBridgeOptions(model.Path));
+        var modelsFolder = StageFolders.EnsureFolder(
+            scene,
+            scene.Roots().OfType<GroupNode>().First().Id,
+            StageFolders.Models);
+        var group = scene.Find(model.GroupId) as GroupNode;
+        if (group is null)
         {
-            if (node.Id == bridgedRoot.Id)
-                continue;
-            if (node is LightNode && scene.Nodes.OfType<LightNode>().Any())
-                continue;
-            if (node.ParentId == bridgedRoot.Id)
-                node.ParentId = ship.Id;
-            if (scene.Find(node.Id) is null)
-                scene.Nodes.Add(node);
+            group = new GroupNode
+            {
+                Id = model.GroupId == Guid.Empty ? Guid.NewGuid() : model.GroupId,
+                Name = model.Name,
+                ParentId = modelsFolder.Id,
+            };
+            model.GroupId = group.Id;
+            scene.Nodes.Add(group);
         }
 
-        scene.CadLinks ??= [];
-        var link = bridged.CadLinks![0];
-        if (!link.EntityIds.Contains(ship.Id))
-            link.EntityIds.Add(ship.Id);
-        scene.CadLinks.Add(link);
-        scene.ModifiedAt = DateTimeOffset.UtcNow;
-        return scene;
+        var bridgedRoot = bridged.Roots().OfType<GroupNode>().First();
+        var linkedIds = new List<Guid> { group.Id };
+        foreach (var node in bridged.Nodes)
+        {
+            if (node.Id == bridgedRoot.Id || node is CameraNode)
+                continue;
+            if (node.ParentId == bridgedRoot.Id)
+                node.ParentId = group.Id;
+            if (scene.Find(node.Id) is null)
+                scene.Nodes.Add(node);
+            linkedIds.Add(node.Id);
+        }
+
+        model.Stamp = CadDocumentStamp.Compute(cad);
+        model.EntityIds = linkedIds;
+        if (string.IsNullOrWhiteSpace(model.Name))
+            model.Name = cad.Name;
+        group.Name = model.Name;
+    }
+
+    private static void RemoveModelNodes(SceneDocument scene, StageModel model)
+    {
+        var keep = model.GroupId;
+        foreach (var id in model.EntityIds.Where(id => id != keep).ToList())
+        {
+            var node = scene.Find(id);
+            if (node is not null)
+                scene.Nodes.Remove(node);
+        }
+    }
+
+    private static void RestoreLooks(SceneDocument scene)
+    {
+        foreach (var material in scene.Nodes.OfType<MaterialNode>())
+            ApplyOverrides(material);
+    }
+
+    private static void SyncCadLinks(SceneDocument scene)
+    {
+        scene.CadLinks = (scene.Models ?? [])
+            .Select(model => new SceneCadLink
+            {
+                Path = model.Path,
+                Stamp = model.Stamp,
+                EntityIds = [.. model.EntityIds],
+            })
+            .ToList();
     }
 
     private static IEnumerable<string> EnumerateUserRecipePaths()
@@ -257,20 +361,6 @@ internal static class FourDStudioCommands
             foreach (var path in Directory.EnumerateFiles(root, "*.novmaterial.json", SearchOption.AllDirectories))
                 yield return path;
         }
-    }
-
-    private static HashSet<Guid> CollectLinkedIds(SceneDocument document)
-    {
-        var ids = new HashSet<Guid>();
-        if (document.CadLinks is null)
-            return ids;
-        foreach (var link in document.CadLinks)
-        {
-            foreach (var id in link.EntityIds)
-                ids.Add(id);
-        }
-
-        return ids;
     }
 
     private static bool PathsEqual(string? left, string? right) =>

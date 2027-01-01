@@ -15,6 +15,7 @@ namespace FourDStudio;
 
 internal sealed class FourDTimelineBar : UserControl
 {
+    private readonly FourDStudioSession _host;
     private readonly SceneSessionService _session;
     private readonly Action<string> _notice;
     private readonly Button _play;
@@ -25,9 +26,10 @@ internal sealed class FourDTimelineBar : UserControl
     private bool _syncing;
     private bool _playing;
 
-    public FourDTimelineBar(SceneSessionService session, Action togglePlay, Action<string> notice, Action? exportVideo = null)
+    public FourDTimelineBar(FourDStudioSession host, Action togglePlay, Action<string> notice, Action? exportVideo = null)
     {
-        _session = session;
+        _host = host;
+        _session = host.Scene;
         _notice = notice;
 
         var start = ToolButton("|<", GoStart, "fourd.timeline.start");
@@ -85,7 +87,7 @@ internal sealed class FourDTimelineBar : UserControl
             Children =
             {
                 start, previous, _play, next, end,
-                Label("Time"), _time,
+                Label("Animation"), _time,
                 _scrub,
                 Label("Duration"), _duration,
                 key,
@@ -148,7 +150,7 @@ internal sealed class FourDTimelineBar : UserControl
 
         if (node.FollowSplineId is not null)
         {
-            var follow = _session.Execute(new AgentCommand
+            var follow = _host.Execute(new AgentCommand
             {
                 ActionId = SceneSessionActionIds.SetKeyframe,
                 NodeId = node.Id.ToString(),
@@ -157,6 +159,21 @@ internal sealed class FourDTimelineBar : UserControl
             if (!follow.Ok)
             {
                 _notice(follow.Message ?? "Follow key failed.");
+                return;
+            }
+        }
+
+        if (node is LightNode light)
+        {
+            var intensity = _host.Execute(new AgentCommand
+            {
+                ActionId = SceneSessionActionIds.SetKeyframe,
+                NodeId = node.Id.ToString(),
+                Distance = light.Intensity,
+            }.With("channel", "intensity").With("time", time).With("value", light.Intensity));
+            if (!intensity.Ok)
+            {
+                _notice(intensity.Message ?? "Intensity key failed.");
                 return;
             }
         }
@@ -188,20 +205,20 @@ internal sealed class FourDTimelineBar : UserControl
             command.Z = values[2];
         }
 
-        return _session.Execute(command);
+        return _host.Execute(command);
     }
 
     private void Seek(float time)
     {
         var duration = WorkingDuration();
         time = Math.Clamp(time, 0, duration);
-        var result = _session.Execute(new AgentCommand
+        var result = _host.Execute(new AgentCommand
         {
-            ActionId = SceneSessionActionIds.SetTime,
+            ActionId = FourDStudioSession.SetAnimationAction,
             Distance = time,
         }.With("time", time));
         if (!result.Ok)
-            _notice(result.Message ?? "Could not set time.");
+            _notice(result.Message ?? "Could not set animation.");
         Refresh();
     }
 

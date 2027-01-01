@@ -1,23 +1,25 @@
 # Novolis 4D Studio
 
-Product host for the scene. 4D Studio authors `.nov3djson`: CAD links, native
-meshes, Asset Studio look instances, lights, cameras, and scene time.
+Product host for the stage. 4D Studio authors `.stagejson`: linked CAD models,
+stage cameras, stage lights, environment, look instances, and animation.
 
-CAD Studio owns `.cadjson`. Asset Studio owns `.novmaterial.json`. Graph
-surgery opens Asset Studio; this host binds recipe ids and exposed overrides.
+CAD Studio owns `.cadjson` and is where each model is built. Asset Studio owns
+`.novmaterial.json`. Graph surgery opens Asset Studio; this host binds recipe
+ids and exposed overrides. 4D Studio has no mesh modelling tools.
 
-The window docks a File menu and a compact scene chrome: Edit, Display, Render,
-Transform, Fit, primitives, generators, mesh tools, lights, and cameras. Object
-and property panels resize with splitters. Play updates transforms without
-retessellating meshes or rebuilding the shaded preview buffers. Link CAD,
-Refresh CAD, Play, the look catalog, and Open Asset Studio sit in the Scene
-cluster. The host opens an empty scene unless a launch path is given. `--open` loads a
-`.nov3djson`; `--link` or a `.cadjson` path links CAD. File covers New, Open,
-Save, Import mesh, Link CAD, Refresh CAD, Open Asset Studio, and Dump. The viewport opens shaded. Link CAD can attach more than one
-`.cadjson`. Looks include catalog recipes and `.novmaterial.json` files under
-`NOVOLIS_LOOK_ROOT`. The timeline under the viewport sets time, duration, and
-keys for the selected node. Play runs those tracks. Agent commands `setkeyframe`
-and `settime` use the same tracks.
+A new stage opens with a preview camera, empty **Models**, **Cameras**,
+**Lights**, **Paths**, sun, and ambient. Link model attaches a `.cadjson`.
+CAD cameras stay in the CAD document. Ship and station lamps stay on the
+model; stage lights light the shot. Refresh models retessellates without
+throwing away placement, looks, or animation.
+
+The Animation bar keys placement, path follow, and light intensity. Model
+state (hatch open, lamp intensity) is stored on the linked model and can be
+keyed. Play evaluates those tracks.
+
+File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,
+and Dump. `--open` loads a `.stagejson` or a `.nov3djson` dump; `--link` or a
+`.cadjson` path links that model onto the stage.
 
 See [scene studio boundaries](../../../novolis-governance/docs/scene-studio-boundaries.md).
 

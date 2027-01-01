@@ -14,13 +14,15 @@ internal sealed class FourDStudioRender : IStudioRenderHost
 {
     readonly MainWindow _window;
     readonly SceneSessionService _session;
+    readonly FourDStudioSession? _host;
     readonly SceneEditorSurface _surface;
     readonly StudioRenderSession _render;
 
-    public FourDStudioRender(MainWindow window, SceneSessionService session, SceneEditorSurface surface)
+    public FourDStudioRender(MainWindow window, SceneSessionService session, SceneEditorSurface surface, FourDStudioSession? host = null)
     {
         _window = window;
         _session = session;
+        _host = host;
         _surface = surface;
         Settings = StudioRenderSettings.Load(SettingsPath);
         if (!File.Exists(SettingsPath))
@@ -75,11 +77,15 @@ internal sealed class FourDStudioRender : IStudioRenderHost
     public async Task PrepareFrameAsync(int frame, CancellationToken cancellation = default)
     {
         var time = frame / (float)Math.Max(1, Settings.Fps);
-        _session.Execute(new Novolis.Agent.Core.AgentCommand
+        var command = new Novolis.Agent.Core.AgentCommand
         {
-            ActionId = SceneSessionActionIds.SetTime,
+            ActionId = _host is null ? SceneSessionActionIds.SetTime : FourDStudioSession.SetAnimationAction,
             Distance = time,
-        }.With("time", time));
+        }.With("time", time);
+        if (_host is null)
+            _session.Execute(command);
+        else
+            _host.Execute(command);
         _surface.Viewport.RequestPresent();
         await Task.Delay(40, cancellation);
     }

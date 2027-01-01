@@ -8,7 +8,7 @@ public sealed class FourDStudioLaunchTests
     public async Task Parse_LinksCadAndOpensScenes()
     {
         var link = FourDStudioLaunch.Parse(["--link", @"D:\ships\hull.cadjson"]);
-        var open = FourDStudioLaunch.Parse(["--open", @"D:\ships\hull.nov3djson"]);
+        var open = FourDStudioLaunch.Parse(["--open", @"D:\ships\dock.stagejson"]);
         var bareCad = FourDStudioLaunch.Parse([@"D:\ships\hull.cadjson"]);
         await Assert.That(link.Kind).IsEqualTo(FourDStudioLaunchKind.LinkCad);
         await Assert.That(open.Kind).IsEqualTo(FourDStudioLaunchKind.OpenScene);

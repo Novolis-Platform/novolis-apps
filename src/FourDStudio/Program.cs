@@ -30,10 +30,12 @@ internal static class Program
                 services.AddSingleton(_ =>
                 {
                     var session = new SceneSessionService();
-                    session.ReplaceDocument(SceneDocument.CreateEmpty("Untitled"), path: null);
+                    session.ReplaceDocument(SceneDocument.CreateStage("Untitled"), path: null);
                     session.AppId = "fourd-studio";
+                    FourDStudioCommands.ApplyEnvironment(session.Document, session.RenderSettings);
                     return session;
                 });
+                services.AddSingleton(sp => new FourDStudioSession(sp.GetRequiredService<SceneSessionService>()));
                 services.AddTransient<MainWindow>();
             })
             .Build();
@@ -42,7 +44,7 @@ internal static class Program
         try
         {
             var session = ApplicationHost.Services.GetRequiredService<SceneSessionService>();
-            var host = new FourDStudioSession(session);
+            var host = ApplicationHost.Services.GetRequiredService<FourDStudioSession>();
             SceneSurface = AgentSurface.AttachAll(host, session.Definition)
                            ?? AgentSurface.TryAttachFromEnvironment(host, session.Definition);
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
