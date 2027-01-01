@@ -6,6 +6,7 @@
     <ApplicationTitle>Novolis CAD Studio</ApplicationTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <Description>Novolis CAD Studio — 2D/3D CAD drafting, isolate, drawings, and CAD stills. Look assignment and scene combination live in 4D Studio.</Description>
+    <!-- Rebuild against published Novolis.Avalonia.Cad studio APIs. -->
     <NovolisReadabilityComplexity>true</NovolisReadabilityComplexity>
   </PropertyGroup>
   <ItemGroup>
