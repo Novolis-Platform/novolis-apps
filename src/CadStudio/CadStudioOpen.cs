@@ -7,7 +7,7 @@ internal static class CadStudioOpen
     {
         if (current == StudioWorkspace.Simulation)
             return StudioWorkspace.Simulation;
-        if (walkabout || current == StudioWorkspace.Draft3D)
+        if (walkabout || current == StudioWorkspace.Draft3D || current == StudioWorkspace.Ship)
             return StudioWorkspace.Draft3D;
         return StudioWorkspace.Draft2D;
     }

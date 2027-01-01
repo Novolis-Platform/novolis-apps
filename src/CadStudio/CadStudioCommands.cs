@@ -118,6 +118,25 @@ internal sealed class CadStudioCommands
         _w.InvalidateDraftViews();
     }
 
+    public void ToggleDraft3DLayout()
+    {
+        if (_w._workspace != StudioWorkspace.Draft3D)
+            _w.SetStudioWorkspace(StudioWorkspace.Draft3D);
+        var next = _w._cadEditor.Draft3DViewport.CurrentLayout() == CadDraft3DLayout.Quad
+            ? CadDraft3DLayout.Single
+            : CadDraft3DLayout.Quad;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.SetDraft3DLayout,
+            Kind = CadDraft3DLayoutParser.ToStorage(next),
+        });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+            _w._feedback.SetStatus(_w.DraftStatusLine());
+        _w.InvalidateDraftViews();
+    }
+
     public void ExecCad(string actionId, float? height = null, float? diameter = null, float? radius = null, float? distance = null)
     {
         var props = new Dictionary<string, string>();

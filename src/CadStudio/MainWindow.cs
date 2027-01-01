@@ -103,7 +103,6 @@ internal sealed class MainWindow : Window
     internal Button _modeStage = null!;
     internal Button _modeRendering = null!;
     internal Button _modeSimulation = null!;
-    internal Button _modeShip = null!;
     internal Border _workingSetBanner = null!;
     internal TextBlock _workingSetLabel = null!;
     internal readonly List<Control> _planTools = [];
@@ -293,6 +292,12 @@ internal sealed class MainWindow : Window
         if (IsSceneWorkspace(workspace))
         {
             _feedback.SetStatus("Mesh DCC, staging, and scene render live in 4D Studio.");
+            workspace = StudioWorkspace.Draft3D;
+        }
+
+        if (workspace == StudioWorkspace.Ship)
+        {
+            _feedback.SetStatus("CAD Studio views are Plan, Draft 3D, and Simulation.");
             workspace = StudioWorkspace.Draft3D;
         }
 
@@ -839,6 +844,11 @@ internal sealed class MainWindow : Window
     internal void SetDisplayMode(CadDraftDisplayMode mode)
     {
         _commands.SetDisplayMode(mode);
+    }
+
+    internal void ToggleDraft3DLayout()
+    {
+        _commands.ToggleDraft3DLayout();
     }
 
     internal void ExecCad(string actionId, float? height = null, float? diameter = null, float? radius = null, float? distance = null)

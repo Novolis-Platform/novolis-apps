@@ -10,18 +10,7 @@ internal sealed class CadStudioShip
 
     public void OpenShipPath(string path)
     {
-        try
-        {
-            _w._shipDesign.OpenFromPath(path);
-            _w._settings.RememberRecentDocument(path);
-            _w.SetStudioWorkspace(StudioWorkspace.Ship);
-            _w._feedback.Flash($"Opened {Path.GetFileName(path)}");
-            _w.RefreshTitle();
-        }
-        catch (Exception ex)
-        {
-            _w._feedback.FlashError($"Open ship failed: {ex.Message}");
-        }
+        _w._feedback.FlashError($"CAD Studio has no Ship view. Open a .cadjson document instead of {Path.GetFileName(path)}.");
     }
 
     public async Task OnSaveShipAsAsync()

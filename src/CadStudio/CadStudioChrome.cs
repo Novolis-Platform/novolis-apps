@@ -206,11 +206,9 @@ internal sealed class CadStudioChrome
         _w._modePlan = _w.ModeBtn("Plan", StudioWorkspace.Draft2D, "cad.studio.ws.draft2d", "Plan");
         _w._modeDraft3D = _w.ModeBtn("Draft 3D", StudioWorkspace.Draft3D, "cad.studio.ws.draft3d", "Draft 3D");
         _w._modeSimulation = _w.ModeBtn("Simulation", StudioWorkspace.Simulation, "cad.studio.ws.simulation", "Simulation");
-        _w._modeShip = _w.ModeBtn("Ship", StudioWorkspace.Ship, "cad.studio.ws.ship", "Ship");
         toolbar.Children.Add(_w._modePlan);
         toolbar.Children.Add(_w._modeDraft3D);
         toolbar.Children.Add(_w._modeSimulation);
-        toolbar.Children.Add(_w._modeShip);
         toolbar.Children.Add(Sep());
         toolbar.Children.Add(IconBtn("undo", _w.OnUndo, "cad.studio.toolbar.undo", "Undo"));
         toolbar.Children.Add(IconBtn("redo", _w.OnRedo, "cad.studio.toolbar.redo", "Redo"));
@@ -604,6 +602,7 @@ internal sealed class CadStudioChrome
         AddDraft3dTool(views, IconBtn("front", () => _w.SetStandardView(CadStandardView.Front), "cad.studio.toolbar.front", "Front"));
         AddDraft3dTool(views, IconBtn("right", () => _w.SetStandardView(CadStandardView.Right), "cad.studio.toolbar.right", "Right"));
         AddDraft3dTool(views, IconBtn("iso", () => _w.SetStandardView(CadStandardView.Iso), "cad.studio.toolbar.iso", "Iso"));
+        AddDraft3dTool(views, IconBtn("quad", _w.ToggleDraft3DLayout, "cad.studio.toolbar.quad", "All views"));
         return views;
     }
 

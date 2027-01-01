@@ -68,6 +68,7 @@ internal static class StudioIcons
         "front" => "M6,5 H18 V19 H6 Z M6,12 H18",
         "right" => "M8,5 H16 V19 H8 Z M16,5 L20,8 V16 L16,19",
         "iso" => "M4,9 L12,5 L20,9 L12,13 Z M4,9 V15 L12,19 V13 M20,9 V15 L12,19",
+        "quad" => "M4,4 H11 V11 H4 Z M13,4 H20 V11 H13 Z M4,13 H11 V20 H4 Z M13,13 H20 V20 H13 Z",
         "plan" => "M4,6 H20 V18 H4 Z M4,12 H20 M12,6 V18",
         "draft3d" => "M4,8 L12,4 L20,8 L20,16 L12,20 L4,16 Z M4,8 L12,12 L20,8 M12,12 V20",
         "model" => "M5,7 L12,4 L19,7 L19,17 L12,20 L5,17 Z M8,9 L12,11 L16,9 M8,14 L12,16 L16,14",

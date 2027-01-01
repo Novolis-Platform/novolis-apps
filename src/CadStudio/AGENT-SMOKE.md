@@ -47,4 +47,4 @@ dotnet run --project d:\novolis-worktrees\scene-studio-split\novolis-apps\src\Ca
 
 CAD is the source of truth (`.cadjson`). The host opens an empty untitled document. Export Scene writes a one-way `.nov3djson` for 4D Studio. Draft 3D is a simple stock-albedo mesh preview. Attributes show stock and coating names as read-only text. Plan keeps Level; Draft 3D hides it.
 
-Ship mode stays on `.shipjson`. Opening a ship document uses Ship design chrome. Generic CAD modes do not attach ship chrome.
+CAD Studio views are Plan, Draft 3D, and Simulation. Draft 3D layout is `single` or `quad` (`setdraft3dlayout`).

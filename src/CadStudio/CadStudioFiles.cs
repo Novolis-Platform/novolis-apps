@@ -470,7 +470,6 @@ internal sealed class CadStudioFiles
             FileTypeFilter =
             [
                 new FilePickerFileType("CadJSON") { Patterns = ["*.cadjson", "*.json"] },
-                new FilePickerFileType("Ship JSON") { Patterns = ["*.shipjson"] },
                 FilePickerFileTypes.All,
             ],
         });

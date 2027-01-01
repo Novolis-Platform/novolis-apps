@@ -122,7 +122,7 @@ public sealed class CadStudioRecentFilesTests
         await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Simulation, walkabout: false))
             .IsEqualTo(CadStudio.StudioWorkspace.Simulation);
         await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Ship, walkabout: false))
-            .IsEqualTo(CadStudio.StudioWorkspace.Draft2D);
+            .IsEqualTo(CadStudio.StudioWorkspace.Draft3D);
     }
 
     [Test]

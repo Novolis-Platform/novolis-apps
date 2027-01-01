@@ -355,7 +355,6 @@ internal sealed class CadStudioViews
         MainWindow.StyleMode(_w._modeDraft3D, _w._workspace == StudioWorkspace.Draft3D);
         MainWindow.StyleMode(_w._modeWalkabout, _w._walkabout);
         MainWindow.StyleMode(_w._modeSimulation, _w._workspace == StudioWorkspace.Simulation);
-        MainWindow.StyleMode(_w._modeShip, _w._workspace == StudioWorkspace.Ship);
         _w.StyleActiveTool();
         _w.SyncWorkingSetUi();
     }

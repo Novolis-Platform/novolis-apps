@@ -29,7 +29,7 @@ Default CAD layout, left to right, matching Cinema 4D:
 
 ```text
 ┌ Menu / document commands ─────────────────────────────────────┐
-│ Views: Plan | Draft 3D | Simulation | Ship │
+│ Views: Plan | Draft 3D | Simulation │
 │ View options: units, snap, grid                               │
 ├──────┬──────────────────────────────────────┬─────────────────┤
 │Tools │                                      │ Objects         │
@@ -57,9 +57,8 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | View | Viewport | Tools | Attributes focus |
 | --- | --- | --- | --- |
 | Plan | Fitted plan of the current level | Select, Line, Circle, Rect, Wall, Dim | 2D size, level, layer, space |
-| Draft 3D | Orbit shaded mesh preview | Select, Box, Extrude, Hole, Fillet | 3D size, placement, read-only stock and coating names |
+| Draft 3D | Orbit shaded mesh preview, or All views (Top, Iso, Front, Right) | Select, Box, Extrude, Hole, Fillet | 3D size, placement, read-only stock and coating names |
 | Simulation | Draft 3D with red finding marks | Cadspec, envelope, plate-screen, and geometry findings on the right; Show all, Show selected, multi-select; click a finding to frame it | Validation errors |
-| Ship | Ship plan / model / analyze | Ship tools | Ship definition and analysis |
 
 ## 3. Object Manager
 
@@ -185,7 +184,7 @@ The commercial pass added typed lengths and coordinates while a draw tool is act
 
 The market pass added shaded Draft 3D display modes, industry import/export (DXF, STL, OBJ, STEP), measure, boolean/mirror/array, prompted feature sizes, and a Render menu for Plan PNG, Draft 3D mesh-preview stills, SVG, and a contact sheet. Draft 3D shows the mesh preview as a simple stock-albedo mesh shade; Isolate level applies to Plan.
 
-CAD Studio views stay Plan, Draft 3D, Simulation, and Ship. Look authoring lives in Asset Studio. Look assignment, dressing, lights, cameras, and scene render live in 4D Studio. File > Open in 4D Studio and File > Open Asset Studio hand the current document or selected stock across.
+CAD Studio views stay Plan, Draft 3D, and Simulation. Look authoring lives in Asset Studio. Look assignment, dressing, lights, cameras, and scene render live in 4D Studio. File > Open in 4D Studio and File > Open Asset Studio hand the current document or selected stock across.
 
 Attributes lead with size, placement, and classification. Material and Coating show the assigned stock or coating name as read-only text. Objects labels include kind, and consumed operands stay visible as quieter rows. Draft 3D hides Plan-only level and isolate-level controls.
 

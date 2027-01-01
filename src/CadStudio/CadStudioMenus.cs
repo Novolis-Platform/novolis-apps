@@ -179,6 +179,7 @@ internal sealed class CadStudioMenus
         view.Items.Add(CadStudioUi.MenuCmd("Left", () => _host.SetStandardView(CadStandardView.Left), "cad.studio.view.left"));
         view.Items.Add(CadStudioUi.MenuCmd("Right", () => _host.SetStandardView(CadStandardView.Right), "cad.studio.view.right"));
         view.Items.Add(CadStudioUi.MenuCmd("Iso", () => _host.SetStandardView(CadStandardView.Iso), "cad.studio.view.iso"));
+        view.Items.Add(CadStudioUi.MenuCmd("All views", _host.ToggleDraft3DLayout, "cad.studio.view.quad"));
         view.Items.Add(new Separator());
         view.Items.Add(CadStudioUi.MenuCmd("Wireframe", () => _host.SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.view.wire"));
         view.Items.Add(CadStudioUi.MenuCmd("Hidden line", () => _host.SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.view.hidden"));
@@ -202,7 +203,6 @@ internal sealed class CadStudioMenus
         views.Items.Add(CadStudioUi.MenuCmd("Plan", () => _host.SetStudioWorkspace(StudioWorkspace.Draft2D), "cad.studio.menu.plan"));
         views.Items.Add(CadStudioUi.MenuCmd("Draft 3D", () => _host.SetStudioWorkspace(StudioWorkspace.Draft3D), "cad.studio.menu.draft3d"));
         views.Items.Add(CadStudioUi.MenuCmd("Simulation", () => _host.SetStudioWorkspace(StudioWorkspace.Simulation), "cad.studio.menu.simulation"));
-        views.Items.Add(CadStudioUi.MenuCmd("Ship", () => _host.SetStudioWorkspace(StudioWorkspace.Ship), "cad.studio.menu.ship"));
         return views;
     }
 
