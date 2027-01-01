@@ -348,18 +348,16 @@ internal sealed class MainWindow : Window
 
     private void BindLook(string recipeId, Guid? meshId = null)
     {
-        var mesh = meshId is Guid id
-            ? _session.Document.Find(id) as MeshNode
-            : _session.Document.SelectionId is Guid selected
-                ? _session.Document.Find(selected) as MeshNode
-                : _session.Document.Nodes.OfType<MeshNode>().FirstOrDefault();
-        if (mesh is null)
+        var target = meshId
+            ?? _session.Document.SelectionId
+            ?? _session.Document.Models?.FirstOrDefault()?.GroupId;
+        if (target is not Guid id)
         {
-            _surface.StatusBar.SetNotice("Select a mesh to bind a look.");
+            _surface.StatusBar.SetNotice("Select a model to bind a look.");
             return;
         }
 
-        FourDStudioCommands.BindLook(_session.Document, mesh.Id, recipeId);
+        FourDStudioCommands.BindLook(_session.Document, id, recipeId);
         _session.ReplaceDocument(_session.Document, _session.DocumentPath);
         _surface.StatusBar.SetNotice("Bound " + recipeId);
     }

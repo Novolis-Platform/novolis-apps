@@ -30,6 +30,7 @@ internal static class FourDStudioCommands
             Name = Path.GetFileNameWithoutExtension(cadPath),
             Path = Path.GetFullPath(cadPath),
         };
+        scene.Models ??= [];
         scene.Models.Add(model);
         MergeModel(scene, model);
         SyncCadLinks(scene);
@@ -172,6 +173,7 @@ internal static class FourDStudioCommands
             throw new InvalidOperationException("The model CAD file is missing.");
 
         var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        CadDoors.EnsureLeaves(cad);
         var written = CadStates.Set(cad, stateId, value);
         model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         model.States[stateId] = written;
@@ -185,6 +187,7 @@ internal static class FourDStudioCommands
         if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
             return [];
         var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        CadDoors.EnsureLeaves(cad);
         if (model.States is { Count: > 0 })
             CadStates.SetMany(cad, model.States);
         return CadStates.Discover(cad)
@@ -230,11 +233,31 @@ internal static class FourDStudioCommands
         }
     }
 
+    public static void UnlinkModel(SceneDocument scene, StageModel model)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(model);
+        RemoveModelNodes(scene, model);
+        if (scene.Find(model.GroupId) is { } group)
+            scene.Nodes.Remove(group);
+        scene.Models?.Remove(model);
+        SyncCadLinks(scene);
+        StageFolders.Apply(scene);
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+    }
+
     public static void BindLook(SceneDocument scene, Guid meshId, string recipeId)
     {
         ArgumentNullException.ThrowIfNull(scene);
+        if (scene.FindModel(meshId) is { } model)
+        {
+            foreach (var meshNode in scene.Nodes.OfType<MeshNode>().Where(node => StageFolders.IsUnderModel(scene, node) && scene.FindModelForNode(node.Id)?.GroupId == model.GroupId))
+                BindLook(scene, meshNode.Id, recipeId);
+            return;
+        }
+
         var mesh = scene.Find(meshId) as MeshNode
-            ?? throw new InvalidOperationException("Select a mesh before binding a look.");
+            ?? throw new InvalidOperationException("Select a model before binding a look.");
         var graph = FindRecipe(recipeId)
             ?? throw new InvalidOperationException($"Look recipe '{recipeId}' was not found.");
         var finish = graph.Layers.Select(layer => layer.Finish).FirstOrDefault(value => value is not null);
@@ -341,6 +364,7 @@ internal static class FourDStudioCommands
     private static void MergeModel(SceneDocument scene, StageModel model)
     {
         var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        CadDoors.EnsureLeaves(cad);
         if (model.States is { Count: > 0 })
             CadStates.SetMany(cad, model.States);
 

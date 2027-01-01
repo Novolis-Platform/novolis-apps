@@ -29,6 +29,16 @@ public static class SmokeRunner
                 Name = "CadCamera",
                 Center = [3, 2, 4],
             });
+            cad.Entities.Add(new CadEntity
+            {
+                Kind = "opening",
+                Name = "HATCH",
+                OpeningType = "hatch",
+                Height = 0.8f,
+                Thickness = 0.04f,
+                Tags = ["opening", "hatch", "closed"],
+                Footprint = [[-0.3f, 1f, -0.2f], [0.3f, 1f, -0.2f], [0.3f, 1f, 0.2f], [-0.3f, 1f, 0.2f]],
+            });
             File.WriteAllText(cadPath, JsonSerializer.Serialize(cad, CadJson.Options));
 
             var otherPath = Path.Combine(root, "bee.cadjson");
@@ -58,8 +68,15 @@ public static class SmokeRunner
                 && stage.Models.Count != 2)
                 throw new InvalidOperationException("Linked models are missing.");
 
+            var partModel = stage.Models.First(model => model.Name is "part" or "SmokePart");
+            var hatch = FourDStudioCommands.DiscoverModelStates(partModel)
+                .FirstOrDefault(channel => channel.Kind is CadStateKind.Open or CadStateKind.Slide)
+                ?? throw new InvalidOperationException("Linked hatch had no open state.");
+            FourDStudioCommands.SetModelState(stage, partModel.GroupId, hatch.Id, 100f);
+            if (stage.Models.Count != 2)
+                throw new InvalidOperationException("Opening a hatch split the linked model.");
+            FourDStudioCommands.BindLook(stage, partModel.GroupId, "cad.coating.cabin-white");
             var cadMesh = stage.Nodes.OfType<MeshNode>().First(mesh => mesh.Name == "Mass");
-            FourDStudioCommands.BindLook(stage, cadMesh.Id, "cad.coating.cabin-white");
             var material = stage.Nodes.OfType<MaterialNode>().First(node => node.Id == cadMesh.MaterialId);
             if (material.RecipeId != "cad.coating.cabin-white")
                 throw new InvalidOperationException("Look recipe was not bound.");

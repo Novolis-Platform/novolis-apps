@@ -51,11 +51,23 @@ internal sealed class FourDModelStatePanel : UserControl
         }
 
         _empty.IsVisible = false;
-        foreach (var channel in FourDStudioCommands.DiscoverModelStates(model).Take(24))
+        var selectedId = document.SelectionId;
+        var channels = FourDStudioCommands.DiscoverModelStates(model);
+        if (selectedId is Guid partId && partId != model.GroupId && document.Find(partId) is { } part)
+        {
+            channels = channels
+                .Where(channel => channel.EntityId == part.Id
+                    || channel.Id.StartsWith(part.Name + "/", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        foreach (var channel in channels)
             _rows.Children.Add(Row(model, channel));
         if (_rows.Children.Count == 0)
         {
-            _empty.Text = model.Name + " has no hatch or lamp channels.";
+            _empty.Text = selectedId is Guid id && id != model.GroupId
+                ? document.Find(id)?.Name + " has no hatch or lamp state."
+                : model.Name + " has no hatch or lamp channels.";
             _empty.IsVisible = true;
         }
     }

@@ -14,6 +14,8 @@
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
     <LibraryReference Include="Novolis.Visual.Materials" />
     <LibraryReference Include="Novolis.Avalonia.Render" />
+    <LibraryReference Include="Novolis.Avalonia.Modeling" />
+    <LibraryReference Include="Novolis.Agent.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\FourDStudio\FourDStudio.csproj" />

@@ -74,6 +74,7 @@ internal sealed class FourDStudioSession : IAgentHost
             if (ModelingActions.Contains(id))
                 return Fail(id, "4D Studio stages and renders models. Edit geometry in CAD Studio.");
 
+            RemapModelObject(command, id);
             return id switch
             {
                 LinkCadAction => LinkCad(command),
@@ -86,6 +87,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 AddRailAction => AddRail(command),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
+                SceneSessionActionIds.Delete => DeleteSelection(),
                 _ => AfterStageMutation(_scene.Execute(command)),
             };
         }
@@ -172,8 +174,8 @@ internal sealed class FourDStudioSession : IAgentHost
         var recipeId = command.Get("recipeId") ?? command.Value ?? command.Name;
         if (string.IsNullOrWhiteSpace(recipeId))
             return Fail(BindLookAction, "bindlook requires recipeId.");
-        var meshId = ParseMeshId(command);
-        FourDStudioCommands.BindLook(_scene.Document, meshId, recipeId);
+        var targetId = ParseMeshId(command);
+        FourDStudioCommands.BindLook(_scene.Document, targetId, recipeId);
         _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
         return Ok(BindLookAction, "Bound " + recipeId);
     }
@@ -265,6 +267,46 @@ internal sealed class FourDStudioSession : IAgentHost
         if (ids.Count == 0 && _scene.Document.ActiveCameraId is Guid active)
             ids.Add(active);
         return ids;
+    }
+
+    private void RemapModelObject(AgentCommand command, string actionId)
+    {
+        if (actionId is not (
+            SceneSessionActionIds.SetTransform
+            or SceneSessionActionIds.SetVisible
+            or SceneSessionActionIds.SetKeyframe
+            or SceneSessionActionIds.MoveSelection))
+            return;
+
+        Guid? id = Guid.TryParse(command.NodeId ?? command.Get("nodeId"), out var parsed) ? parsed : _scene.Document.SelectionId;
+        if (id is not Guid nodeId)
+            return;
+        var model = _scene.Document.FindModel(nodeId) ?? _scene.Document.FindModelForNode(nodeId);
+        if (model is null)
+            return;
+        command.NodeId = model.GroupId.ToString();
+    }
+
+    private AgentCommandResult DeleteSelection()
+    {
+        if (_scene.Document.SelectionId is not Guid id)
+            return Fail(SceneSessionActionIds.Delete, "Nothing selected.");
+        var model = _scene.Document.FindModel(id);
+        if (model is not null)
+        {
+            FourDStudioCommands.UnlinkModel(_scene.Document, model);
+            _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+            return Ok(SceneSessionActionIds.Delete, "Removed " + model.Name + ".");
+        }
+
+        if (_scene.Document.FindModelForNode(id) is not null)
+            return Fail(SceneSessionActionIds.Delete, "Linked model parts stay in the CAD file. Delete the model to unlink it.");
+
+        return AfterStageMutation(_scene.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.Delete,
+            NodeId = id.ToString(),
+        }));
     }
 
     private AgentCommandResult AfterStageMutation(AgentCommandResult result)

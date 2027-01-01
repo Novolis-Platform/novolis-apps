@@ -156,18 +156,26 @@ internal sealed class FourDTimelineBar : UserControl
 
     private void KeySelection()
     {
-        if (_session.Document.SelectionId is not Guid id || _session.Document.Find(id) is not { } node)
+        if (_session.Document.SelectionId is not Guid id || _session.Document.Find(id) is not { } selected)
         {
             _notice("Select a group or object to key.");
             return;
         }
 
+        var model = _session.Document.FindModel(selected.Id) ?? _session.Document.FindModelForNode(selected.Id);
+        var node = model is not null && _session.Document.Find(model.GroupId) is { } group ? group : selected;
         var time = _session.CurrentTime;
         var position = KeyChannel(node, "position", time, node.Transform.Position, rotation: false);
         var rotation = KeyChannel(node, "rotation", time, node.Transform.RotationDeg, rotation: true);
-        if (!position.Ok || !rotation.Ok)
+        var scale = _host.Execute(new AgentCommand
         {
-            _notice(position.Ok ? rotation.Message ?? "Key failed." : position.Message ?? "Key failed.");
+            ActionId = SceneSessionActionIds.SetKeyframe,
+            NodeId = node.Id.ToString(),
+            Distance = time,
+        }.With("channel", "scale").With("time", time).With("sx", node.Transform.Scale[0]).With("sy", node.Transform.Scale[1]).With("sz", node.Transform.Scale[2]));
+        if (!position.Ok || !rotation.Ok || !scale.Ok)
+        {
+            _notice(!position.Ok ? position.Message ?? "Key failed." : !rotation.Ok ? rotation.Message ?? "Key failed." : scale.Message ?? "Key failed.");
             return;
         }
 
@@ -201,9 +209,47 @@ internal sealed class FourDTimelineBar : UserControl
             }
         }
 
+        if (model is not null)
+        {
+            var states = FourDStudioCommands.DiscoverModelStates(model);
+            if (selected.Id != model.GroupId)
+            {
+                states = states
+                    .Where(channel => channel.EntityId == selected.Id
+                        || channel.Id.StartsWith(selected.Name + "/", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+            else if (model.States is { Count: > 0 })
+            {
+                states = states.Where(channel => model.States.ContainsKey(channel.Id)).ToList();
+            }
+            else
+            {
+                states = [];
+            }
+
+            foreach (var channel in states)
+            {
+                var value = model.States is not null && model.States.TryGetValue(channel.Id, out var stored)
+                    ? stored
+                    : channel.Value;
+                var keyed = _host.Execute(new AgentCommand
+                {
+                    ActionId = SceneSessionActionIds.SetKeyframe,
+                    NodeId = model.GroupId.ToString(),
+                    Distance = value,
+                }.With("channel", "state").With("stateId", channel.Id).With("time", time).With("value", value));
+                if (!keyed.Ok)
+                {
+                    _notice(keyed.Message ?? "State key failed.");
+                    return;
+                }
+            }
+        }
+
         if (_session.Document.Duration < WorkingDuration())
             _session.Document.Duration = WorkingDuration();
-        _notice($"Keyed {node.Name} at {time:0.00}s");
+        _notice($"Keyed {selected.Name} at {time:0.00}s");
         Refresh();
     }
 
