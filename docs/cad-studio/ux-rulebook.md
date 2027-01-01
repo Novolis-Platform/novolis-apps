@@ -77,6 +77,7 @@ The left panel is the model, named the way a designer thinks about it.
 - Double-click a name to rename when rename is supported. Until then, rename lives in Attributes.
 - Drag an object onto another to make it a child, matching Cinema 4D. Drag between rows to reorder. Drag onto the document root, or use Move out, to leave a parent.
 - Group, Ungroup, Move out, Up, Down, Select children, and Show this branch live on the Objects toolbar and the object context menu. Alt+G groups the selection.
+- Objects keeps most of the right column so the hierarchy stays readable. Layers, Spaces, and Tags stay in a compact manager under the tree.
 
 ## 4. Attribute Manager
 

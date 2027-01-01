@@ -333,7 +333,7 @@ internal sealed class CadStudioChrome
         _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
         _w._stagePage.IsVisible = false;
         _w._renderingPage.IsVisible = false;
-        var managers = new Grid { RowDefinitions = new RowDefinitions("*,*"), MinWidth = 220 };
+        var managers = new Grid { RowDefinitions = new RowDefinitions("2*,*"), MinWidth = 220 };
         _w._managersHost = managers;
         Grid.SetRow(objects, 0);
         Grid.SetRow(attributes, 1);

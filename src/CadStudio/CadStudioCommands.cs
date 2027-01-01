@@ -499,7 +499,7 @@ internal sealed class CadStudioCommands
         _w._cadLayout.ColumnDefinitions[4].Width = new GridLength(open ? _w._managersWidth : 0);
         _w._cadLayout.ColumnDefinitions[3].Width = new GridLength(open ? 6 : 0);
         if (_w._objectsVisible && _w._attributesVisible)
-            _w._managersHost.RowDefinitions = new RowDefinitions("*,*");
+            _w._managersHost.RowDefinitions = new RowDefinitions("2*,*");
         else if (_w._objectsVisible)
             _w._managersHost.RowDefinitions = new RowDefinitions("*,0");
         else
