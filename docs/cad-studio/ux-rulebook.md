@@ -75,6 +75,8 @@ The left panel is the model, named the way a designer thinks about it.
 - Provide a visibility toggle on groups and entities, matching Cinema 4D viewport dots. Hidden objects leave the viewport and stay in the tree.
 - Keep tags, layer, and space as attributes and filters. The tree itself stays a hierarchy.
 - Double-click a name to rename when rename is supported. Until then, rename lives in Attributes.
+- Drag an object onto another to make it a child, matching Cinema 4D. Drag between rows to reorder. Drag onto the document root, or use Move out, to leave a parent.
+- Group, Ungroup, Move out, Up, Down, Select children, and Show this branch live on the Objects toolbar and the object context menu. Alt+G groups the selection.
 
 ## 4. Attribute Manager
 

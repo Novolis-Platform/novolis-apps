@@ -205,7 +205,10 @@ internal sealed class CadStudioMenus
         modify.Items.Add(CadStudioUi.MenuCmd("Weld", () => _host.ExecCad(CadSessionActionIds.Weld), "cad.studio.modify.weld"));
         modify.Items.Add(CadStudioUi.MenuCmd("Optimize", () => _host.ExecCad(CadSessionActionIds.Optimize), "cad.studio.modify.optimize"));
         modify.Items.Add(CadStudioUi.MenuCmd("Mesh from solid", () => _host.ExecCad(CadSessionActionIds.MeshFromSolid), "cad.studio.modify.mesh"));
-        modify.Items.Add(CadStudioUi.MenuCmd("Group", () => _host.ExecCad(CadSessionActionIds.Group), "cad.studio.modify.group"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Group", () => _host.ExecCad(CadSessionActionIds.Group), "cad.studio.modify.group", new KeyGesture(Key.G, KeyModifiers.Alt)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Ungroup", () => _host.ExecCad(CadSessionActionIds.Ungroup), "cad.studio.modify.ungroup", new KeyGesture(Key.G, KeyModifiers.Alt | KeyModifiers.Shift)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Move out", () => _host.ExecCad(CadSessionActionIds.MoveOut), "cad.studio.modify.moveOut"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Select children", () => _host.ExecCad(CadSessionActionIds.SelectChildren), "cad.studio.modify.selectChildren"));
         modify.Items.Add(new Separator());
         modify.Items.Add(CadStudioUi.MenuCmd("Slope", () => _host.ExecCad(CadSessionActionIds.Slope), "cad.studio.modify.slope"));
         modify.Items.Add(CadStudioUi.MenuCmd("Column", () => _host.ExecCad(CadSessionActionIds.Column), "cad.studio.modify.column"));
