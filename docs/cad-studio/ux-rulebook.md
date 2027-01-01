@@ -121,6 +121,7 @@ Rules:
 - In Plan, pick the visible footprint. In 3D, pick the visible solid or mesh.
 - Draft 3D has Object, Point, Edge, and Face selection, matching Cinema 4D. The mode sits on the view bar and in Modify.
 - Face selection names the CAD face so Hole, Paint, and Decal can use it. Edge and Point selection highlight the crease or corner under the cursor.
+- In Point, Edge, or Face mode, Move, Rotate, and Scale act on the selected components. The move gizmo sits on that selection. The first component edit bakes a parametric solid to a mesh.
 - Attributes show the current face, edge, or point with the owning object.
 
 ## 7. Navigation
