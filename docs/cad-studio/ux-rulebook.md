@@ -57,7 +57,7 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 | View | Viewport | Tools | Attributes focus |
 | --- | --- | --- | --- |
 | Plan | Fitted plan of the current level | Select, Move, Copy, Rotate, Scale, Line, Circle, Arc, Rect, Polyline, Spline, Wall, Dim | 2D size, level, layer, space |
-| Draft 3D | Orbit mesh preview, or All views (Top, Iso, Front, Right). Directional views use simple shade with edges | Select, Move, Copy, Rotate, Scale, Box, Cylinder, Sphere, Cone, Tube, Wedge, Extrude, Hole, Fillet | 3D size, placement, read-only stock and coating names |
+| Draft 3D | Orbit mesh preview, or All views (Top, Iso, Front, Right). Directional views use simple shade with edges. Click the view rendering chip to change that view | Select, Move, Copy, Rotate, Scale, Box, Cylinder, Sphere, Cone, Tube, Wedge, Extrude, Hole, Fillet | 3D size, placement, read-only stock and coating names |
 | Simulation | Draft 3D with red finding marks | Cadspec, envelope, plate-screen, and geometry findings on the right; Show all, Show selected, multi-select; click a finding to frame it | Validation errors |
 
 ## 3. Object Manager

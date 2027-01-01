@@ -69,6 +69,7 @@ internal sealed class CadStudioChrome
         _w._cadEditor = new CadEditorSurface(_w._doc, _w._settings, _w._bus, _w._dispatcher, _w._tools, _w._modelRenderer);
         AgentProperties.SetId(_w._cadEditor.DraftViewport, "cad.studio.viewport.plan");
         AgentProperties.SetId(_w._cadEditor.Draft3DViewport, "cad.studio.viewport.draft3d");
+        _w._cadEditor.Draft3DViewport.SetDisplayChipIdPrefix("cad.draft3d.display");
         AgentProperties.SetId(_w._cadEditor.ModelHost, "cad.studio.viewport.preview");
         AgentProperties.SetId(_w._cadEditor.SceneTree, "cad.studio.sceneTree");
         AgentProperties.SetId(_w._cadEditor.PropertyPanel, "cad.studio.properties");
@@ -84,6 +85,7 @@ internal sealed class CadStudioChrome
             _w._shipTools,
             new CadModelRenderer(_w._shipCad.Document, _w._shipCad.Settings));
         AgentProperties.SetId(_w._shipEditor.ModelHost, "cad.studio.ship.viewport.model");
+        _w._shipEditor.Draft3DViewport.SetDisplayChipIdPrefix("cad.studio.ship.draft3d.display");
         _w._shipCad.Editor = _w._shipEditor;
         var shipStatus = new TextBlock
         {
