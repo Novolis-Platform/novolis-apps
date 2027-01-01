@@ -19,7 +19,7 @@ The model view is the work. Chrome exists to serve it.
 - Give the viewport the center of the window and the majority of the pixels. Side panels stay narrow and collapsible.
 - Keep persistent chrome to a menu/command strip, a compact view bar, the object tree, the attribute panel, and a status line.
 - Put document-wide settings (units, grid, snap) in a quiet options strip or the status bar. Keep them reachable and visually secondary.
-- Open a working-set banner only while a working set is active. Show Isolate, Local/Document space, and Commit there.
+- Open an isolation banner only while an isolation is active. Show Isolate, Local/Document space, and Apply to model there.
 - Prefer pictogram tools in tight groups. Keep labels in tooltips. Wrap extra tools into overflow, a flyout, or the menu.
 - Use short mouse paths. Place the tools used every minute next to the viewport.
 
@@ -136,16 +136,19 @@ Navigation must feel the same on a small part and on a large assembly.
 - Keep the command line for scripts, exact verbs, and agents. The default prompt is the active tool hint.
 - Snap, grid, axis lock, and continuous line are tool modifiers. Show them beside the tools, with the current state visible.
 
-## 9. Working sets and isolation
+## 9. Isolation
 
-Isolation is a temporary room, like entering a Cinema 4D group.
+Isolation is a temporary room, like Cinema 4D Viewport Solo or AutoCAD ISOLATEOBJECTS. Apply to model and Leave isolation are CAD edits. They are not git operations.
 
-- Isolate subgraph from the selected assembly or part. Isolate space from a named space.
-- Isolation can nest: isolate a space, then isolate a subgraph inside it. Commit returns one level.
-- While isolated, show a banner: working-set name, Local or Document space, Commit, Leave.
-- Local space rebases the working set to the origin and the plan elevation to the local floor.
-- Commit writes by entity id into the parent document. Leave without commit asks when the working set is dirty.
-- The object tree inside a working set shows that working set's hierarchy.
+- Isolate objects hides everything except the selection. End isolate restores the view.
+- Isolate subgraph from the selected assembly or part. Isolate space from a named space. These open an editable isolation.
+- Isolation can nest: isolate a space, then isolate a subgraph inside it. Apply to model returns one level.
+- While isolated, show a banner: isolation name, Local or Document space, Apply to model, Leave isolation.
+- Local space rebases the isolation to the origin and the plan elevation to the local floor.
+- Apply to model writes by entity id into the parent document. Leave isolation asks when the isolation is dirty.
+- Isolate as file writes the selection to a sibling `.cadjson` and leaves a live insert in the parent. Open reference edits that file. Reload references refreshes the parent.
+- The object tree inside an isolation shows that isolation's hierarchy.
+- Objects includes a Layers / Spaces / Tags manager: View, Solo, Lock, Select, and Assign, like the Cinema 4D Layer Manager.
 
 ## 10. Feedback, undo, and safety
 
@@ -157,7 +160,7 @@ Isolation is a temporary room, like entering a Cinema 4D group.
 
 ## 11. Language
 
-- Use designer words in the UI: Objects, Attributes, Plan, Isolate, Commit, Level, Space.
+- Use designer words in the UI: Objects, Attributes, Plan, Isolate, Apply to model, Level, Space.
 - Keep internal ids and GUIDs out of the primary labels.
 - Tooltips are one sentence that says what the command does.
 - Mode names stay stable: Plan, Draft 3D, Simulation, Ship.
@@ -170,7 +173,7 @@ Before calling a CAD UI change done:
 1. Open a CAD document. The plan is fitted and the object tree shows hierarchy.
 2. Select in the tree, then in the viewport. Attributes, tree, and viewport agree.
 3. Switch Plan / Draft 3D. Tools and Attributes follow the mode. Selection remains. Draft 3D opens as a shaded view.
-4. Isolate a named space in local space. The banner appears, a member is selectable, Commit returns to the document.
+4. Isolate a named space in local space. The banner appears, a member is selectable, Apply to model returns to the document.
 5. Unavailable commands are disabled with a reason.
 6. Esc cancels the active tool step.
 7. The viewport still owns most of the window at 1480×920 and at the minimum size.

@@ -241,7 +241,7 @@ internal sealed class CadStudioChrome
             Margin = new Thickness(4, 0, 8, 0),
             IsChecked = true,
         };
-        ToolTip.SetTip(_w._localSpaceCheck, "Local space rebases the working set. Uncheck for document coordinates.");
+        ToolTip.SetTip(_w._localSpaceCheck, "Local space rebases the isolation. Uncheck for document coordinates.");
         AgentProperties.SetId(_w._localSpaceCheck, "cad.studio.isolate.local", AgentRoleNames.CheckBox);
         _w._localSpaceCheck.IsCheckedChanged += (_, _) =>
         {
@@ -264,8 +264,8 @@ internal sealed class CadStudioChrome
         row.Children.Add(_w._workingSetLabel);
         row.Children.Add(_w._localSpaceCheck);
         row.Children.Add(BannerIcon("support", _w.OnIncludeSupport, "cad.studio.banner.support", "Include support"));
-        row.Children.Add(BannerIcon("commit", _w.OnCommitWorkingSet, "cad.studio.banner.commit", "Commit working set"));
-        row.Children.Add(BannerIcon("leave", _w.OnLeaveWorkingSet, "cad.studio.banner.leave", "Leave working set"));
+        row.Children.Add(BannerIcon("commit", _w.OnCommitWorkingSet, "cad.studio.banner.commit", "Apply isolation to the model"));
+        row.Children.Add(BannerIcon("leave", _w.OnLeaveWorkingSet, "cad.studio.banner.leave", "Leave isolation"));
 
         var banner = new Border
         {
@@ -275,7 +275,7 @@ internal sealed class CadStudioChrome
             Child = row,
             IsVisible = false,
         };
-        AgentProperties.SetId(banner, "cad.studio.workingSet");
+        AgentProperties.SetId(banner, "cad.studio.isolation");
         return banner;
     }
 
@@ -308,6 +308,8 @@ internal sealed class CadStudioChrome
         var objectsBody = new DockPanel();
         DockPanel.SetDock(editor.FeatureTimeline, Dock.Bottom);
         objectsBody.Children.Add(editor.FeatureTimeline);
+        DockPanel.SetDock(editor.ClassificationPanel, Dock.Bottom);
+        objectsBody.Children.Add(editor.ClassificationPanel);
         objectsBody.Children.Add(editor.SceneTree);
         var objects = BuildManagerPane("Objects", objectsBody);
         _w._objectsHost = objects;

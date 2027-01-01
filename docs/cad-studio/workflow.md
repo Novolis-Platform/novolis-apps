@@ -2,7 +2,7 @@
 
 This is the validation walkthrough for in-document editing. The window stays open. The document stays open. No command line is required. Work on a copy of the file. The original vessel document is left unchanged.
 
-The sequence is: open the full model, find the bridge space, isolate that space, render the space, select the command dais and the attached chair assembly, isolate that assembly, render it from more than one angle, slope the stepped dais so it stays circular, render again, turn the chair plinth into a column, render again, save, commit back to the space, render the space, commit back to the full model, slice the top, and view the interiors from a high forward angle.
+The sequence is: open the full model, find the bridge space, isolate that space, render the space, select the command dais and the attached chair assembly, isolate that assembly, render it from more than one angle, slope the stepped dais so it stays circular, render again, turn the chair plinth into a column, render again, save, apply the isolation back to the space, render the space, apply the isolation back to the full model, slice the top, and view the interiors from a high forward angle.
 
 ## 1. Open the full model
 
@@ -24,7 +24,7 @@ Spaces stay on the Space axis. They are not mixed into the ownership tree. In Ob
 
 ## 3. Isolate the space and render it
 
-Click Isolate space BRIDGE. Studio keeps the document open and enters a working set for the space volume and the objects inside it. The banner shows the working-set path. Fit the view.
+Click Isolate space BRIDGE. Studio keeps the document open and enters an isolation for the space volume and the objects inside it. The banner shows the isolation name. Fit the view.
 
 ![Isolated BRIDGE space in Draft 3D](workflow/03-isolate-bridge.png)
 
@@ -40,7 +40,7 @@ Type `command dais` in the find box. The tree opens to the dais under the suppor
 
 ## 5. Isolate that assembly and render it from several angles
 
-Isolate > Isolate subgraph, or the isolate pictogram on the toolbar. The working set nests. Only the dais, plinth, chair, and their children remain. Render iso, front, and right.
+Isolate > Isolate subgraph, or the isolate pictogram on the toolbar. The isolation nests. Only the dais, plinth, chair, and their children remain. Render iso, front, and right.
 
 ![Isolated dais and chair, iso](workflow/05-isolate-dais-iso.png)
 
@@ -76,13 +76,13 @@ Select the plinth and run Modify > Column. The plinth becomes a cylinder under t
 
 ## 8. Save
 
-File > Save writes the nested edits into the open document and stays in the current working set. The window stays open.
+File > Save writes the nested edits into the open document and stays in the current isolation. The window stays open.
 
 ![Saved while still isolated](workflow/11-saved.png)
 
 ## 9. Reintroduce the space and render it
 
-Commit on the working-set banner pops one nest. The space returns with the sloped dais and the column in place. Render the space, then find `command dais` and frame the edited assembly in the room.
+Apply to model on the isolation banner pops one nest. The space returns with the sloped dais and the column in place. Render the space, then find `command dais` and frame the edited assembly in the room.
 
 ![Space restored after commit](workflow/12-bridge-restored.png)
 
@@ -98,7 +98,7 @@ Restored space: 653 objects. The dais top was consumed by the slope.
 
 ## 10. Return to the full model, slice the top, and look from a high forward angle
 
-Commit again to leave the space. Clear the find box. View > Slice top cuts the model above the current level so the interiors on that level are visible. Orbit to a high forward angle and fit.
+Apply to model again to leave the space. Clear the find box. View > Slice top cuts the model above the current level so the interiors on that level are visible. Orbit to a high forward angle and fit.
 
 ![Full model with the top sliced, high forward view](workflow/14-full-sliced-jaunty.png)
 

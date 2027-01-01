@@ -110,6 +110,71 @@ internal sealed class CadStudioCommands
         }
     }
 
+    public async Task OnMoveByDistanceAsync()
+    {
+        var text = await _w.AskTextAsync("Move by distance (dx, dy, dz meters)", "1, 0, 0");
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Move,
+            Prompt = text,
+        });
+        Report(result, CadSessionActionIds.Move);
+    }
+
+    public async Task OnAlignAsync()
+    {
+        if (_w._doc.SelectedIds.Count >= 2)
+        {
+            var aligned = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Align });
+            Report(aligned, CadSessionActionIds.Align);
+            return;
+        }
+
+        var text = await _w.AskTextAsync("Align to point (x, y, z meters)", "0, 0, 0");
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.Align,
+            Prompt = text,
+        });
+        Report(result, CadSessionActionIds.Align);
+    }
+
+    public void OnIsolateObjects()
+    {
+        Report(_w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateObjects }), CadSessionActionIds.IsolateObjects);
+    }
+
+    public void OnEndIsolateObjects()
+    {
+        Report(_w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.EndIsolateObjects }), CadSessionActionIds.EndIsolateObjects);
+    }
+
+    public void OnIsolateAsFile()
+    {
+        Report(_w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.IsolateAsFile }), CadSessionActionIds.IsolateAsFile);
+    }
+
+    public void OnReloadReferences()
+    {
+        Report(_w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.ReloadReferences }), CadSessionActionIds.ReloadReferences);
+    }
+
+    public async Task OnOpenReferenceAsync()
+    {
+        var result = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.OpenReference });
+        if (!result.Ok || result.Paths is not { Length: > 0 })
+        {
+            _w._feedback.FlashError(result.Ok ? "Select a referenced CADJSON insert." : result.Message);
+            return;
+        }
+
+        await _w.OnOpenRecentAsync(result.Paths[0]);
+    }
+
     public void OnMeasure()
     {
         var result = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Measure });
@@ -117,6 +182,17 @@ internal sealed class CadStudioCommands
             _w._feedback.FlashError(result.Message);
         else
             _w._feedback.Flash(result.Message);
+    }
+
+    private void Report(CadCommandResultDto result, string actionId)
+    {
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+        {
+            _w._feedback.SetStatus($"OK — {result.Message}");
+            _w.InvalidateDraftViews();
+        }
     }
 
     public void SetDisplayMode(CadDraftDisplayMode mode)

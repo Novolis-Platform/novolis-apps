@@ -172,6 +172,35 @@ internal sealed class CadStudioFiles
         }
     }
 
+    public async Task OnInsertReferenceAsync()
+    {
+        var files = await _w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Insert CADJSON reference",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("CadJSON") { Patterns = ["*.cadjson", "*.json"] },
+            ],
+        });
+        var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return;
+        var result = _w._cad.Execute(new CadCommandDto
+        {
+            ActionId = CadSessionActionIds.InsertReference,
+            Path = path,
+            Prompt = Path.GetFileNameWithoutExtension(path),
+        });
+        if (!result.Ok)
+            _w._feedback.FlashError(result.Message);
+        else
+        {
+            _w._feedback.SetStatus(result.Message);
+            _w.InvalidateDraftViews();
+        }
+    }
+
     public async Task OnSaveAsAsync()
     {
         if (_w._workspace == StudioWorkspace.Ship)

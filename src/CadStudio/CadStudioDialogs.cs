@@ -151,6 +151,63 @@ internal sealed class CadStudioDialogs
         return result;
     }
 
+    public async Task<string?> AskTextAsync(string title, string fallback)
+    {
+        string? result = null;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 380,
+            Height = 160,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Background = GraphicalProfile.BackgroundBrush,
+        };
+        var box = new TextBox
+        {
+            Text = fallback,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        AgentProperties.SetId(box, "cad.studio.dialog.text");
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+        };
+        var ok = new Button { Content = "OK", Padding = new Thickness(12, 4) };
+        var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 4) };
+        AgentProperties.SetId(ok, "cad.studio.dialog.ok");
+        AgentProperties.SetId(cancel, "cad.studio.dialog.cancel");
+        ok.Click += (_, _) =>
+        {
+            result = box.Text;
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                buttons,
+                box,
+                new TextBlock
+                {
+                    Text = title,
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Foreground = GraphicalProfile.TextBrush,
+                },
+            },
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        DockPanel.SetDock(box, Dock.Bottom);
+        await dialog.ShowDialog(_w);
+        return result;
+    }
+
     public async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_w._forceClose)
@@ -177,10 +234,10 @@ internal sealed class CadStudioDialogs
         if (_w._doc.InWorkingSet)
         {
             var choice = await _w.AskChoiceAsync(
-                "Working set",
-                "A working set is open. Commit writes it back. Leave discards uncommitted edits.",
-                "Commit",
-                "Leave",
+                "Isolation",
+                "An isolation is open. Apply to model writes the isolated edits back. Leave isolation discards unapplied edits. These are CAD edits, not git operations.",
+                "Apply to model",
+                "Leave isolation",
                 "Cancel");
             if (choice == 2)
                 return false;

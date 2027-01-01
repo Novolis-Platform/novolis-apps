@@ -56,6 +56,9 @@ internal sealed class CadStudioMenus
         RefreshRecentMenu();
         file.Items.Add(new Separator());
         file.Items.Add(CadStudioUi.MenuCmd("Insert unit…", () => _ = _host.OnInsertUnitAsync(), "cad.studio.tool.insert"));
+        file.Items.Add(CadStudioUi.MenuCmd("Insert reference…", () => _ = _host.OnInsertReferenceAsync(), "cad.studio.tool.insertReference"));
+        file.Items.Add(CadStudioUi.MenuCmd("Open reference", _host.OnOpenReference, "cad.studio.tool.openReference"));
+        file.Items.Add(CadStudioUi.MenuCmd("Reload references", _host.OnReloadReferences, "cad.studio.tool.reloadReferences"));
         file.Items.Add(CadStudioUi.MenuCmd("References…", () => _ = CadReferenceBrowser.BrowseAsync(_host, _host.Document, _host.SetStudioWorkspace, _host.Feedback), "cad.studio.tool.references"));
         file.Items.Add(new Separator());
         file.Items.Add(CadStudioUi.MenuCmd("Import DXF…", () => _ = _host.OnImportDxfAsync(), "cad.studio.import.dxf"));
@@ -126,12 +129,16 @@ internal sealed class CadStudioMenus
         var isolate = new MenuItem { Header = "Isolate" };
         IsolateSubgraphBtn = CadStudioUi.MenuCmd("Isolate subgraph", _host.OnIsolateSubgraph, "cad.studio.isolate.subgraph");
         IsolateSpaceBtn = CadStudioUi.MenuCmd("Isolate space", _host.OnIsolateSpace, "cad.studio.isolate.space");
-        CommitWorkingSetBtn = CadStudioUi.MenuCmd("Commit working set", _host.OnCommitWorkingSet, "cad.studio.isolate.commit");
+        CommitWorkingSetBtn = CadStudioUi.MenuCmd("Apply to model", _host.OnCommitWorkingSet, "cad.studio.isolate.commit");
+        isolate.Items.Add(CadStudioUi.MenuCmd("Isolate objects", _host.OnIsolateObjects, "cad.studio.isolate.objects"));
+        isolate.Items.Add(CadStudioUi.MenuCmd("End isolate", _host.OnEndIsolateObjects, "cad.studio.isolate.endObjects"));
+        isolate.Items.Add(new Separator());
         isolate.Items.Add(IsolateSubgraphBtn);
         isolate.Items.Add(IsolateSpaceBtn);
+        isolate.Items.Add(CadStudioUi.MenuCmd("Isolate as file", _host.OnIsolateAsFile, "cad.studio.isolate.asFile"));
         isolate.Items.Add(CadStudioUi.MenuCmd("Include support", _host.OnIncludeSupport, "cad.studio.isolate.support"));
         isolate.Items.Add(CommitWorkingSetBtn);
-        isolate.Items.Add(CadStudioUi.MenuCmd("Leave working set", _host.OnLeaveWorkingSet, "cad.studio.isolate.leave"));
+        isolate.Items.Add(CadStudioUi.MenuCmd("Leave isolation", _host.OnLeaveWorkingSet, "cad.studio.isolate.leave"));
         return isolate;
     }
 
@@ -163,6 +170,8 @@ internal sealed class CadStudioMenus
         var modify = new MenuItem { Header = "Modify" };
         modify.Items.Add(CadStudioUi.MenuCmd("Select", () => _host.ExecTool("select"), "cad.studio.modify.select", new KeyGesture(Key.V)));
         modify.Items.Add(CadStudioUi.MenuCmd("Move", () => _host.ExecTool("move"), "cad.studio.modify.move", new KeyGesture(Key.E)));
+        modify.Items.Add(CadStudioUi.MenuCmd("Move by distance…", () => _ = _host.OnMoveByDistanceAsync(), "cad.studio.modify.moveDistance"));
+        modify.Items.Add(CadStudioUi.MenuCmd("Align…", () => _ = _host.OnAlignAsync(), "cad.studio.modify.align"));
         modify.Items.Add(CadStudioUi.MenuCmd("Copy", () => _host.ExecCad(CadSessionActionIds.Copy), "cad.studio.modify.copy", new KeyGesture(Key.D, KeyModifiers.Control)));
         modify.Items.Add(CadStudioUi.MenuCmd("Rotate", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Rotate, "Rotate degrees", 90f, "degrees"), "cad.studio.modify.rotate"));
         modify.Items.Add(CadStudioUi.MenuCmd("Scale", () => _ = _host.ExecFeatureAsync(CadSessionActionIds.Scale, "Scale factor", 2f, "factor"), "cad.studio.modify.scale"));

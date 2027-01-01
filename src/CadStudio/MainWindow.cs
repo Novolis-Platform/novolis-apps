@@ -551,6 +551,9 @@ internal sealed class MainWindow : Window
         return await _dialogs.AskNumberAsync(title, fallback);
     }
 
+    internal async Task<string?> AskTextAsync(string title, string fallback) =>
+        await _dialogs.AskTextAsync(title, fallback);
+
     internal async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         _dialogs.OnClosing(sender, e);
@@ -844,6 +847,20 @@ internal sealed class MainWindow : Window
         _commands.OnMeasure();
     }
 
+    internal async Task OnMoveByDistanceAsync() => await _commands.OnMoveByDistanceAsync();
+
+    internal async Task OnAlignAsync() => await _commands.OnAlignAsync();
+
+    internal void OnIsolateObjects() => _commands.OnIsolateObjects();
+
+    internal void OnEndIsolateObjects() => _commands.OnEndIsolateObjects();
+
+    internal void OnIsolateAsFile() => _commands.OnIsolateAsFile();
+
+    internal void OnReloadReferences() => _commands.OnReloadReferences();
+
+    internal async void OnOpenReference() => await _commands.OnOpenReferenceAsync();
+
     internal void SetDisplayMode(CadDraftDisplayMode mode)
     {
         _commands.SetDisplayMode(mode);
@@ -990,6 +1007,8 @@ internal sealed class MainWindow : Window
     }
 
     internal async Task OnInsertUnitAsync() => await _files.OnInsertUnitAsync();
+
+    internal async Task OnInsertReferenceAsync() => await _files.OnInsertReferenceAsync();
 
     internal async Task OnExportPhysAsync() => await _files.OnExportPhysAsync();
 

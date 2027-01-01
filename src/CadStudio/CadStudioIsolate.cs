@@ -46,15 +46,15 @@ internal sealed class CadStudioIsolate
             var mode = CadWorkFrame.IsLocal(_w._doc.Document) ? "Local space" : "Document space";
             var space = CadWorkFrame.SpaceOf(_w._doc.Document);
             var name = string.IsNullOrWhiteSpace(space) ? _w._doc.Document.Name : space;
-            _w._workingSetLabel.Text = $"Working set: {name}  ·  {mode}";
+            _w._workingSetLabel.Text = $"Isolation: {name}  ·  {mode}";
         }
 
         _w._localSpaceCheck.IsEnabled = inSet;
         _w._localSpaceCheck.IsChecked = !inSet || CadWorkFrame.IsLocal(_w._doc.Document);
         _w._commitWorkingSetBtn.IsEnabled = inSet;
         ToolTip.SetTip(_w._commitWorkingSetBtn, inSet
-            ? "Write the working set back into the parent document"
-            : "No working set is open");
+            ? "Write the isolated edits back into the model"
+            : "No isolation is open");
 
         var subgraphTip = hasSelection ? "Edit the selected assembly in local space" : "Pick an assembly or part to isolate";
         _w._isolateSubgraphBtn.IsEnabled = true;
@@ -64,7 +64,7 @@ internal sealed class CadStudioIsolate
 
         var canIsolateSpace = !inSet && !string.IsNullOrWhiteSpace(spaceName);
         var spaceTip = inSet
-            ? "Commit the current working set first"
+            ? "Apply the current isolation first"
             : canIsolateSpace ? $"Isolate space {spaceName}" : "Pick a space or a member of a named space";
         _w._isolateSpaceBtn.IsEnabled = !inSet;
         _w._toolbarIsolateSpaceBtn.IsEnabled = !inSet;
@@ -184,10 +184,10 @@ internal sealed class CadStudioIsolate
         if (confirm && _w._doc.IsDirty)
         {
             var choice = await _w.AskChoiceAsync(
-                "Leave working set",
-                "Uncommitted working-set edits will be discarded.",
-                "Leave",
-                "Commit",
+                "Leave isolation",
+                "Unapplied isolation edits will be discarded. This is not a git commit.",
+                "Leave isolation",
+                "Apply to model",
                 "Cancel");
             if (choice == 2)
                 return;
