@@ -7,9 +7,9 @@ namespace FourDStudio;
 
 internal static class StageFileActions
 {
-    private static readonly FilePickerFileType StageType = new("Stage (.stagejson)")
+    private static readonly FilePickerFileType StageType = new("Stage (.stage.json)")
     {
-        Patterns = ["*.stagejson"],
+        Patterns = ["*.stage.json", "*.stagejson"],
         MimeTypes = ["application/json"],
     };
 
@@ -46,8 +46,7 @@ internal static class StageFileActions
 
     public static async Task SaveAsync(Control host, FourDStudioSession session, Action<string>? notice = null)
     {
-        if (string.IsNullOrWhiteSpace(session.Scene.DocumentPath)
-            || session.Scene.DocumentPath.EndsWith(".nov3djson", StringComparison.OrdinalIgnoreCase))
+        if (!FourDStudioProductInfo.IsStageFile(session.Scene.DocumentPath))
         {
             await SaveAsAsync(host, session, notice).ConfigureAwait(true);
             return;
@@ -63,21 +62,18 @@ internal static class StageFileActions
 
     public static async Task SaveAsAsync(Control host, FourDStudioSession session, Action<string>? notice = null)
     {
-        var suggested = string.IsNullOrWhiteSpace(session.Scene.DocumentPath)
-            ? $"{Sanitize(session.Scene.Document.Name)}.stagejson"
-            : Path.ChangeExtension(Path.GetFileName(session.Scene.DocumentPath), ".stagejson");
+        var suggested = SuggestedStageFileName(session);
         var file = await Storage(host).SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save Stage As",
             SuggestedFileName = suggested,
-            DefaultExtension = "stagejson",
+            DefaultExtension = "stage.json",
             FileTypeChoices = [StageType],
         }).ConfigureAwait(true);
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
             return;
-        if (!path.EndsWith(".stagejson", StringComparison.OrdinalIgnoreCase))
-            path += ".stagejson";
+        path = EnsureStageExtension(path);
 
         var result = session.Execute(new AgentCommand
         {
@@ -90,6 +86,32 @@ internal static class StageFileActions
     private static IStorageProvider Storage(Control host) =>
         TopLevel.GetTopLevel(host)?.StorageProvider
         ?? throw new InvalidOperationException("Stage file picker needs a window.");
+
+    private static string SuggestedStageFileName(FourDStudioSession session)
+    {
+        if (string.IsNullOrWhiteSpace(session.Scene.DocumentPath))
+            return Sanitize(session.Scene.Document.Name) + FourDStudioProductInfo.Document;
+
+        var name = Path.GetFileName(session.Scene.DocumentPath);
+        if (name.EndsWith(FourDStudioProductInfo.Document, StringComparison.OrdinalIgnoreCase))
+            return name;
+        if (name.EndsWith(FourDStudioProductInfo.LegacyDocument, StringComparison.OrdinalIgnoreCase))
+            return name[..^FourDStudioProductInfo.LegacyDocument.Length] + FourDStudioProductInfo.Document;
+        if (name.EndsWith(".nov3djson", StringComparison.OrdinalIgnoreCase))
+            return name[..^".nov3djson".Length] + FourDStudioProductInfo.Document;
+        return Path.GetFileNameWithoutExtension(name) + FourDStudioProductInfo.Document;
+    }
+
+    private static string EnsureStageExtension(string path)
+    {
+        if (path.EndsWith(FourDStudioProductInfo.Document, StringComparison.OrdinalIgnoreCase))
+            return path;
+        if (path.EndsWith(FourDStudioProductInfo.LegacyDocument, StringComparison.OrdinalIgnoreCase))
+            return path[..^FourDStudioProductInfo.LegacyDocument.Length] + FourDStudioProductInfo.Document;
+        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            return path[..^".json".Length] + FourDStudioProductInfo.Document;
+        return path + FourDStudioProductInfo.Document;
+    }
 
     private static string Sanitize(string name)
     {

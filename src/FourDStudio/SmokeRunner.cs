@@ -123,7 +123,7 @@ public static class SmokeRunner
             if (rail.Transform.Position[0] <= railAtCutIn)
                 throw new InvalidOperationException("Rail camera stopped while the scene cut away.");
 
-            var stagePath = Path.Combine(root, "smoke.stagejson");
+            var stagePath = Path.Combine(root, "smoke.stage.json");
             SceneSerializer.Save(stage, stagePath);
             var loaded = SceneSerializer.Load(stagePath);
             if (!loaded.IsStage)

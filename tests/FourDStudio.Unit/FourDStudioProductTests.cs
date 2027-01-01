@@ -9,7 +9,9 @@ public sealed class FourDStudioProductTests
     {
         await Assert.That(FourDStudioProductInfo.ApplicationName).IsEqualTo("Novolis 4D Studio");
         await Assert.That(FourDStudioProductInfo.GraphicalProfile).IsEqualTo("Novolis.GraphicalProfile");
-        await Assert.That(FourDStudioProductInfo.Document).IsEqualTo(".stagejson");
+        await Assert.That(FourDStudioProductInfo.Document).IsEqualTo(".stage.json");
+        await Assert.That(FourDStudioProductInfo.IsStageFile(@"D:\ships\dock.stage.json")).IsTrue();
+        await Assert.That(FourDStudioProductInfo.IsStageFile(@"D:\ships\dock.stagejson")).IsTrue();
     }
 
     [Test]
