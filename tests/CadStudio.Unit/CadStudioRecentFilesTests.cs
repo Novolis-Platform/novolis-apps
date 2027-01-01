@@ -109,4 +109,41 @@ public sealed class CadStudioRecentFilesTests
         await Assert.That(CadStudio.CadStudioRecentFiles.IsShipPath(paths[0])).IsFalse();
         await Assert.That(CadStudio.CadStudioRecentFiles.IsShipPath(@"D:\jobs\alpha\ship.shipjson")).IsTrue();
     }
+
+    [Test]
+    public async Task WorkspaceAfterOpen_KeepsDraft3DAndWalkabout()
+    {
+        await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Draft2D, walkabout: false))
+            .IsEqualTo(CadStudio.StudioWorkspace.Draft2D);
+        await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Draft3D, walkabout: false))
+            .IsEqualTo(CadStudio.StudioWorkspace.Draft3D);
+        await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Draft2D, walkabout: true))
+            .IsEqualTo(CadStudio.StudioWorkspace.Draft3D);
+        await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Simulation, walkabout: false))
+            .IsEqualTo(CadStudio.StudioWorkspace.Simulation);
+        await Assert.That(CadStudio.CadStudioOpen.WorkspaceAfterOpen(CadStudio.StudioWorkspace.Ship, walkabout: false))
+            .IsEqualTo(CadStudio.StudioWorkspace.Draft2D);
+    }
+
+    [Test]
+    public async Task CanRestoreLastDocument_AcceptsExistingCadAndRejectsShips()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "novolis-cadstudio-restore-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var cad = Path.Combine(root, "hull.cadjson");
+            var ship = Path.Combine(root, "hull.shipjson");
+            await File.WriteAllTextAsync(cad, "{}");
+            await File.WriteAllTextAsync(ship, "{}");
+
+            await Assert.That(CadStudio.CadStudioOpen.CanRestoreLastDocument(cad)).IsTrue();
+            await Assert.That(CadStudio.CadStudioOpen.CanRestoreLastDocument(ship)).IsFalse();
+            await Assert.That(CadStudio.CadStudioOpen.CanRestoreLastDocument(Path.Combine(root, "missing.cadjson"))).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

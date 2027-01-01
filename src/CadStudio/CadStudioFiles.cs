@@ -521,7 +521,8 @@ internal sealed class CadStudioFiles
         {
             _w._bridgeDirty = true;
             _w._views.ResetViewMemory();
-            _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
+            _w.SetStudioWorkspace(CadStudioOpen.WorkspaceAfterOpen(_w._workspace, _w._walkabout));
+            _w._cadEditor.Fit();
             _w._feedback.Flash(result.Message);
         }
     }

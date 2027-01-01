@@ -226,9 +226,12 @@ internal sealed class CadStudioCommands
     public void OnOpened(object? sender, EventArgs e)
     {
         _w._cad.Editor = _w._cadEditor;
-        _w._doc.OpenEmpty();
+        if (!TryRestoreLastDocument())
+            _w._doc.OpenEmpty();
         _w.SyncDraftOptionsUi();
         _w.SetStudioWorkspace(StudioWorkspace.Draft2D);
+        if (!string.IsNullOrWhiteSpace(_w._doc.DocumentPath))
+            _w._cadEditor.Fit();
         _w.RefreshTitle();
         _w._feedback.SetStatus(_w.DraftStatusLine());
         _w.SyncCommandHint();
@@ -238,6 +241,23 @@ internal sealed class CadStudioCommands
             _w._feedback.Flash(
                 $"Imported {_w._migration.FilesCopied} legacy file(s) without conversion. Original formats remain under {_w._migration.ManifestPath}");
         _w._commandBar.FocusInput();
+    }
+
+    private bool TryRestoreLastDocument()
+    {
+        var path = _w._settings.Settings.LastDocumentPath;
+        if (!CadStudioOpen.CanRestoreLastDocument(path))
+            return false;
+
+        var result = _w._cad.Execute(new CadCommandDto { ActionId = CadSessionActionIds.Open, Path = path });
+        if (!result.Ok)
+        {
+            _w._feedback.FlashError(result.Message);
+            return false;
+        }
+
+        _w._bridgeDirty = true;
+        return true;
     }
 
     public void OnBridge()
