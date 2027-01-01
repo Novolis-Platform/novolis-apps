@@ -219,6 +219,7 @@ internal sealed class CadStudioMenus
         view.Items.Add(new Separator());
         view.Items.Add(CadStudioUi.MenuCmd("Wireframe", () => _host.SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.view.wire"));
         view.Items.Add(CadStudioUi.MenuCmd("Hidden line", () => _host.SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.view.hidden"));
+        view.Items.Add(CadStudioUi.MenuCmd("Simple shade", () => _host.SetDisplayMode(CadDraftDisplayMode.Simple), "cad.studio.view.simple"));
         view.Items.Add(CadStudioUi.MenuCmd("Shaded", () => _host.SetDisplayMode(CadDraftDisplayMode.Shaded), "cad.studio.view.shaded"));
         view.Items.Add(CadStudioUi.MenuCmd("Shaded with edges", () => _host.SetDisplayMode(CadDraftDisplayMode.ShadedEdges), "cad.studio.view.shadededges"));
         view.Items.Add(new Separator());

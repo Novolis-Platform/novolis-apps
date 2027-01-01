@@ -599,6 +599,7 @@ internal sealed class CadStudioChrome
         var display = ToolGroup();
         AddDraft3dTool(display, IconBtn("wire", () => _w.SetDisplayMode(CadDraftDisplayMode.Wire), "cad.studio.toolbar.wire", "Wireframe"));
         AddDraft3dTool(display, IconBtn("hidden", () => _w.SetDisplayMode(CadDraftDisplayMode.Hidden), "cad.studio.toolbar.hidden", "Hidden line"));
+        AddDraft3dTool(display, IconBtn("simple", () => _w.SetDisplayMode(CadDraftDisplayMode.Simple), "cad.studio.toolbar.simple", "Simple shade with edges"));
         AddDraft3dTool(display, IconBtn("shade", () => _w.SetDisplayMode(CadDraftDisplayMode.Shaded), "cad.studio.toolbar.shade", "Shaded"));
         AddDraft3dTool(display, IconBtn("edges", () => _w.SetDisplayMode(CadDraftDisplayMode.ShadedEdges), "cad.studio.toolbar.shadededges", "Shaded with edges"));
         _w._modeWalkabout = IconBtn("walk", _w.ToggleWalkabout, "cad.studio.render.walkabout.toolbar", "Raylib walkabout rendering");
