@@ -413,38 +413,51 @@ internal static class FourDSceneExport
         Directory.CreateDirectory(frames);
         try
         {
-            var plan = BuildCyclesPlan(poses);
+            var clock = Stopwatch.StartNew();
+            var plan = BuildCyclesPlan(poses, width, height);
             var rendered = 0;
+            var encoded = 0;
             var total = plan.Frames.Count;
             File.AppendAllText(log, $"cycles prepare {total} views{Environment.NewLine}");
-            CadCycles.RenderSequence(
-                frames,
-                plan.Instances,
-                plan.Frames,
-                CyclesOptions(width, height),
-                BackdropFor(skybox, frames),
-                _ =>
+            var readyViews = new HashSet<string>(StringComparer.Ordinal);
+            using var encoder = new SceneVideoEncoder(path, width, height, fps);
+            RenderCycleBatches(
+                plan, frames, CyclesOptions(width, height), BackdropFor(skybox, frames),
+                name =>
                 {
-                    var completed = Interlocked.Increment(ref rendered);
-                    notice?.Invoke($"Cycles {completed}/{total} views at {width}×{height}…");
-                    if (completed == total || completed % fps == 0)
-                        File.AppendAllText(log, $"cycles {completed}/{total}{Environment.NewLine}");
+                    cancellation.ThrowIfCancellationRequested();
+                    readyViews.Add(name);
+                    rendered++;
+                    if (rendered == 1 || rendered == total || rendered % fps == 0)
+                        File.AppendAllText(log, $"cycles {rendered}/{total} views {clock.ElapsedMilliseconds}ms{Environment.NewLine}");
+
+                    // Batch completion can be out of timeline order; only feed complete frames in order.
+                    while (encoded < poses.Count && plan.Outputs[encoded].All(tile => readyViews.Contains(tile.Name)))
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        var tiles = plan.Outputs[encoded];
+                        var pose = poses[encoded];
+                        var rgba = ComposeCycleFrame(frames, tiles, pose.Layout, width, height);
+                        encoder.Write(rgba);
+                        if (encoded == 0 || encoded + 1 == poses.Count || encoded % fps == 0)
+                            WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
+                        foreach (var tile in tiles)
+                        {
+                            File.Delete(Path.Combine(frames, tile.Name + ".png"));
+                            readyViews.Remove(tile.Name);
+                        }
+                        encoded++;
+                    }
+                    notice?.Invoke($"Cycles {rendered}/{total} views · {encoded}/{poses.Count} video frames…");
                 },
-                cancellation);
+                cancellation, log);
 
             cancellation.ThrowIfCancellationRequested();
-            notice?.Invoke($"Encoding {poses.Count} full-look frames…");
-            using var encoder = new SceneVideoEncoder(path, width, height, fps);
-            for (var i = 0; i < poses.Count; i++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var pose = poses[i];
-                var rgba = ComposeCycleFrame(frames, plan.OutputNames[i], pose, width, height);
-                encoder.Write(rgba);
-                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                    WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
-            }
+            if (encoded != poses.Count)
+                throw new IOException($"Cycles delivered {encoded}/{poses.Count} video frames.");
+            notice?.Invoke($"Finalizing {encoded} full-look frames…");
             encoder.Finish();
+            File.AppendAllText(log, $"cycles encoded {clock.ElapsedMilliseconds}ms{Environment.NewLine}");
         }
         finally
         {
@@ -470,16 +483,12 @@ internal static class FourDSceneExport
         Directory.CreateDirectory(frames);
         try
         {
-            var plan = BuildCyclesPlan([pose]);
-            CadCycles.RenderSequence(
-                frames,
-                plan.Instances,
-                plan.Frames,
-                CyclesOptions(width, height),
-                BackdropFor(skybox, frames),
+            var plan = BuildCyclesPlan([pose], width, height);
+            RenderCycleBatches(
+                plan, frames, CyclesOptions(width, height), BackdropFor(skybox, frames),
                 cancellation: cancellation);
             cancellation.ThrowIfCancellationRequested();
-            WritePng(path, ComposeCycleFrame(frames, plan.OutputNames[0], pose, width, height), width, height);
+            WritePng(path, ComposeCycleFrame(frames, plan.Outputs[0], pose.Layout, width, height), width, height);
         }
         finally
         {
@@ -488,11 +497,34 @@ internal static class FourDSceneExport
         }
     }
 
-    static CyclesPlan BuildCyclesPlan(IReadOnlyList<FramePose> poses)
+    static void RenderCycleBatches(
+        CyclesPlan plan,
+        string folder,
+        RenderOptions options,
+        CadCyclesBackdrop backdrop,
+        Action<string>? ready = null,
+        CancellationToken cancellation = default,
+        string? log = null)
+    {
+        // The worker has one raster width per job. Reuse its scene for all views of that size,
+        // including nonadjacent cuts, without running multiple workers on the same GPU.
+        foreach (var batch in plan.Frames.GroupBy(entry => entry.Tile.Size))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var frames = batch.Select(entry => entry.Frame).ToArray();
+            var (width, height) = batch.Key;
+            if (log is not null)
+                File.AppendAllText(log, $"cycles batch {width}×{height}: {frames.Length} views{Environment.NewLine}");
+            CadCycles.RenderSequence(folder, plan.Instances, frames, options with { Width = width, Height = height },
+                backdrop, ready, cancellation);
+        }
+    }
+
+    static CyclesPlan BuildCyclesPlan(IReadOnlyList<FramePose> poses, int width, int height)
     {
         var catalog = BuildCyclesVariants(poses);
-        var frames = BuildCyclesFrames(poses, catalog.VariantIds, out var outputNames);
-        return new CyclesPlan(catalog.Instances, frames, outputNames);
+        var frames = BuildCyclesFrames(poses, catalog.VariantIds, width, height, out var outputs);
+        return new CyclesPlan(catalog.Instances, frames, outputs);
     }
 
     static CyclesVariantCatalog BuildCyclesVariants(IReadOnlyList<FramePose> poses)
@@ -528,17 +560,20 @@ internal static class FourDSceneExport
             variantIds);
     }
 
-    static IReadOnlyList<CadCyclesSequenceFrame> BuildCyclesFrames(
+    static IReadOnlyList<(CycleTile Tile, CadCyclesSequenceFrame Frame)> BuildCyclesFrames(
         IReadOnlyList<FramePose> poses,
         IReadOnlyDictionary<string, string> variantIds,
-        out IReadOnlyList<string[]> outputNames)
+        int width,
+        int height,
+        out IReadOnlyList<CycleTile[]> outputs)
     {
-        var names = new List<string[]>(poses.Count);
-        var frames = new List<CadCyclesSequenceFrame>();
+        var tiles = new List<CycleTile[]>(poses.Count);
+        var frames = new List<(CycleTile, CadCyclesSequenceFrame)>();
         for (var poseIndex = 0; poseIndex < poses.Count; poseIndex++)
         {
             var pose = poses[poseIndex];
-            var frameNames = new string[pose.Cameras.Length];
+            var sizes = CycleTileSizes(width, height, pose.Cameras.Length, pose.Layout);
+            var frameTiles = new CycleTile[sizes.Length];
             var modelPoses = pose.Models.Select(model =>
             {
                 var key = model.InstanceId + "|" + model.Path + "|" + model.StateKey;
@@ -551,26 +586,44 @@ internal static class FourDSceneExport
                     particle.Color,
                     particle.Alpha))
                 .ToArray();
-            for (var cameraIndex = 0; cameraIndex < pose.Cameras.Length; cameraIndex++)
+            for (var cameraIndex = 0; cameraIndex < sizes.Length; cameraIndex++)
             {
                 var name = string.Create(
                     System.Globalization.CultureInfo.InvariantCulture,
                     $"f{poseIndex:000000}-c{cameraIndex:00}");
-                frameNames[cameraIndex] = name;
-                frames.Add(new CadCyclesSequenceFrame(
+                var tile = new CycleTile(name, sizes[cameraIndex]);
+                frameTiles[cameraIndex] = tile;
+                frames.Add((tile, new CadCyclesSequenceFrame(
                     name,
-                    pose.Cameras[cameraIndex] with { Name = name },
+                    pose.Cameras[cameraIndex] with { Name = name, Aspect = null },
                     modelPoses,
                     pose.Lighting.Lights,
                     pose.Lighting.Environment,
-                    particles));
+                    particles)));
             }
 
-            names.Add(frameNames);
+            tiles.Add(frameTiles);
         }
 
-        outputNames = names;
+        outputs = tiles;
         return frames;
+    }
+
+    internal static (int Width, int Height)[] CycleTileSizes(int width, int height, int cameras, string? layout)
+    {
+        var tiles = StageProgramResolver.Tiles(width, height, cameras, layout ?? StageProgramResolver.Single);
+        // Use exact multiples of the output aspect so the captured camera lens and letterbox
+        // remain unchanged. The batch owns the raster dimensions, not the camera.
+        var gcd = width;
+        for (var divisor = height; divisor != 0;)
+            (gcd, divisor) = (divisor, gcd % divisor);
+        var unitW = width / gcd;
+        var unitH = height / gcd;
+        return tiles.Select(tile =>
+        {
+            var units = Math.Min(tile.Width / unitW, tile.Height / unitH);
+            return units * unitH >= 4 ? (units * unitW, units * unitH) : (width, height);
+        }).ToArray();
     }
 
     static RenderOptions CyclesOptions(int width, int height)
@@ -611,13 +664,16 @@ internal static class FourDSceneExport
 
     static byte[] ComposeCycleFrame(
         string folder,
-        IReadOnlyList<string> names,
-        FramePose pose,
+        IReadOnlyList<CycleTile> views,
+        string? layout,
         int width,
         int height)
     {
-        var tiles = names.Select(name => ReadPng(Path.Combine(folder, name + ".png"), width, height)).ToArray();
-        return CompositePublicationTiles(tiles, width, height, pose.Layout);
+        var sizes = views.Select(view => view.Size).ToArray();
+        var tiles = views.Select(view => ReadPng(Path.Combine(folder, view.Name + ".png"), view.Size.Width, view.Size.Height)).ToArray();
+        return tiles.Length == 1 && sizes[0] == (width, height)
+            ? tiles[0]
+            : StageProgramResolver.Composite(tiles, sizes, width, height, layout ?? StageProgramResolver.Single);
     }
 
     static void RenderGpuPublication(
@@ -942,8 +998,10 @@ internal static class FourDSceneExport
 
     readonly record struct CyclesPlan(
         IReadOnlyList<CadCyclesSequenceInstance> Instances,
-        IReadOnlyList<CadCyclesSequenceFrame> Frames,
-        IReadOnlyList<string[]> OutputNames);
+        IReadOnlyList<(CycleTile Tile, CadCyclesSequenceFrame Frame)> Frames,
+        IReadOnlyList<CycleTile[]> Outputs);
+
+    readonly record struct CycleTile(string Name, (int Width, int Height) Size);
 
     readonly record struct CyclesVariantCatalog(
         IReadOnlyList<CadCyclesSequenceInstance> Instances,

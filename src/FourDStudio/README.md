@@ -47,13 +47,14 @@ linked model nozzles, or on aft RCS pods when a craft has no main engine;
 intensity can be keyed so the engines light during the take. Those stage emitters can be deleted without unlinking the model. Hatch, iris
 occurrence, and lamp intensity are scene states on the linked model. Export Video offers Draft 1920×1080 for timing and Final 3840×2160 for the publication take, shows progress, and can be cancelled. Both write a 24 fps MP4
 through persistent Cycles workers, with every linked model's coatings,
-atlas-baked face markings, lamps, placement, particle glow, stage lighting,
-and stage skybox. Draft lowers resolution and samples only; it is never a
+atlas-baked face markings, lamps, placement, light from stage particles,
+and the stage skybox. Draft uses a smaller raster and fewer samples and bounces; it is never a
 viewport or GPU-preview export. Cycles remains the authoritative master still
 and video. Render GPU Still and Export GPU Video are explicit rasterized
 companion commands: they keep authored geometry, finish textures, atlas
 decals, model and stage lamps, particles, skybox, animated poses, and
 multicamera composition, and they are not lighting-equivalent to Cycles.
+Raylib also draws visible glow sprites; Cycles does not draw those sprites.
 GPU video uses one Raylib renderer at the output size and pipes frames into
 FFmpeg, matching CAD Studio movies. Rigid model motion reuses GPU geometry;
 CAD state or authored lighting changes reload the scene. GPU companion export
@@ -61,9 +62,13 @@ never replaces or silently follows a Cycles take.
 Stage cameras store a vertical field of view,
 matching the shaded preview; publication export converts that to the
 horizontal field used by the CAD renderer. Multicam tiles keep that 16:9 frame
-and letterbox into the stack or 2×2 slot. Publication export keeps each CAD
-state loaded once, then applies the animated stage transforms per frame, so an
-iris can open, a lamp can come up, or a ship can fly the take.
+and letterbox into the stack or 2×2 slot. Cycles traces each view at the
+resolution needed for its slot, using the same sample and lighting settings
+as a full-frame camera. Each raster size reuses one persistent worker for
+all its cuts, and completed timeline frames go to FFmpeg while remaining
+views render. Workers load the linked CAD states once per raster size, then
+apply the animated stage transforms per frame, so an iris can open, a lamp
+can come up, or a ship can fly the take.
 Still renders use the full Cycles publication path when linked CAD models are
 present.
 
