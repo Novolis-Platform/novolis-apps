@@ -1,5 +1,6 @@
 using System.Numerics;
 using FourDStudio;
+using Novolis.Agent.Core;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Modeling;
 
@@ -22,6 +23,29 @@ public sealed class FourDGpuPublicationTests
         var gpuVideoAction = FourDStudioSession.ExportGpuVideoAction;
         await Assert.That(gpuStillAction).IsEqualTo("saverendergpupng");
         await Assert.That(gpuVideoAction).IsEqualTo("exportgpuvideo");
+    }
+
+    [Test]
+    public async Task Publication_png_uses_the_FourD_host_and_never_raises_the_preview_request()
+    {
+        var session = new SceneSessionService();
+        var previewRequested = false;
+        session.SaveRenderPngRequested += _ => previewRequested = true;
+        string? rendered = null;
+        var host = new FourDStudioSession(session)
+        {
+            RenderPublicationAsync = path =>
+            {
+                rendered = path;
+                return Task.FromResult(true);
+            },
+        };
+        var output = Path.Combine(Path.GetTempPath(), "publication.png");
+        var result = host.Execute(new AgentCommand { ActionId = SceneSessionActionIds.SaveRenderPng, Path = output });
+
+        await Assert.That(result.Ok).IsTrue();
+        await Assert.That(rendered).IsEqualTo(output);
+        await Assert.That(previewRequested).IsFalse();
     }
 
     [Test]

@@ -53,7 +53,7 @@ internal sealed class MainWindow : Window
             _session,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Novolis", "4D Studio"));
         _render = new FourDStudioRender(this, _session, _surface, _host);
-        _surface.SaveRenderPngOverride = SavePublicationPngAsync;
+        // The FourD host handles the publication action before it reaches the generic preview surface.
         _host.RenderPublicationAsync = RenderPublicationOnUiAsync;
         _host.RenderGpuPublicationAsync = RenderGpuPublicationOnUiAsync;
         _host.ExportGpuVideoAsync = ExportGpuVideoOnUiAsync;
