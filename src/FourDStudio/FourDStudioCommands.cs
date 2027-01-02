@@ -50,24 +50,154 @@ internal static class FourDStudioCommands
         {
             if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
                 continue;
-            var placement = scene.Find(model.GroupId);
-            var transform = placement?.Transform;
-            var visible = placement?.Visible ?? true;
-            RemoveModelNodes(scene, model);
-            MergeModel(scene, model);
-            if (scene.Find(model.GroupId) is { } group)
-            {
-                if (transform is not null)
-                    group.Transform = transform;
-                group.Visible = visible;
-            }
+            ApplyPreparedModel(scene, PrepareModel(scene, model));
         }
 
+        FinishModelMutation(scene);
+        return scene;
+    }
+
+    public static void FinishModelMutation(SceneDocument scene)
+    {
         RestoreLooks(scene);
         SyncCadLinks(scene);
         StageFolders.Apply(scene);
         scene.ModifiedAt = DateTimeOffset.UtcNow;
-        return scene;
+    }
+
+    public static void HydrateLinkedModels(SceneDocument scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (scene.Models is not { Count: > 0 })
+            return;
+        if (scene.Models.All(model => string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path)))
+            return;
+        try
+        {
+            RefreshCad(scene);
+        }
+        catch (InvalidDataException) when (HasEmbeddedModelMeshes(scene))
+        {
+            // Keep the meshes already stored on the stage when a linked CAD
+            // definition has moved and needs a fresh approval pin.
+        }
+    }
+
+    static bool HasEmbeddedModelMeshes(SceneDocument scene)
+    {
+        if (scene.Models is not { Count: > 0 })
+            return false;
+        foreach (var model in scene.Models)
+        {
+            if (model.EntityIds.Any(id => id != model.GroupId && scene.Find(id) is MeshNode))
+                return true;
+        }
+
+        return false;
+    }
+
+    public static void SaveStage(SceneDocument scene, string path)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        SceneDocument.EnsureStage(scene);
+        var detached = DetachModelMeshes(scene);
+        try
+        {
+            SceneSerializer.Save(scene, path);
+        }
+        finally
+        {
+            RestoreModelMeshes(scene, detached);
+        }
+    }
+
+    internal sealed record PreparedModel(
+        StageModel Model,
+        SceneDocument Bridged,
+        int Stamp,
+        string Name,
+        SceneTransform? Transform,
+        bool Visible);
+
+    internal static PreparedModel PrepareModel(StageModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var cad = CloneCad(model.Path);
+        CadDoors.EnsureLeaves(cad);
+        if (model.States is { Count: > 0 })
+            CadStates.SetMany(cad, model.States);
+        return new PreparedModel(
+            model,
+            CadSceneBridge.ToSceneDocument(cad, StageBridgeOptions(model.Path)),
+            CadDocumentStamp.Compute(cad),
+            string.IsNullOrWhiteSpace(model.Name) ? cad.Name : model.Name,
+            Transform: null,
+            Visible: true);
+    }
+
+    internal static PreparedModel PrepareModel(SceneDocument scene, StageModel model)
+    {
+        var prepared = PrepareModel(model);
+        var placement = scene.Find(model.GroupId);
+        return prepared with
+        {
+            Transform = placement?.Transform,
+            Visible = placement?.Visible ?? true,
+        };
+    }
+
+    internal static void ApplyPreparedModel(SceneDocument scene, PreparedModel prepared)
+    {
+        var model = prepared.Model;
+        RemoveModelNodes(scene, model);
+        MergePrepared(scene, prepared);
+        if (scene.Find(model.GroupId) is { } group)
+        {
+            if (prepared.Transform is not null)
+                group.Transform = prepared.Transform;
+            group.Visible = prepared.Visible;
+        }
+    }
+
+    static List<(StageModel Model, List<SceneNode> Nodes, List<Guid> EntityIds)> DetachModelMeshes(SceneDocument scene)
+    {
+        var detached = new List<(StageModel, List<SceneNode>, List<Guid>)>();
+        if (scene.Models is not { Count: > 0 })
+            return detached;
+        foreach (var model in scene.Models)
+        {
+            var nodes = new List<SceneNode>();
+            foreach (var id in model.EntityIds.Where(id => id != model.GroupId).ToList())
+            {
+                if (scene.Find(id) is not { } node)
+                    continue;
+                nodes.Add(node);
+                scene.Nodes.Remove(node);
+            }
+
+            detached.Add((model, nodes, [.. model.EntityIds]));
+            model.EntityIds = model.GroupId == Guid.Empty ? [] : [model.GroupId];
+        }
+
+        scene.InvalidateLookups();
+        return detached;
+    }
+
+    static void RestoreModelMeshes(SceneDocument scene, List<(StageModel Model, List<SceneNode> Nodes, List<Guid> EntityIds)> detached)
+    {
+        foreach (var (model, nodes, entityIds) in detached)
+        {
+            foreach (var node in nodes)
+            {
+                if (scene.Find(node.Id) is null)
+                    scene.Nodes.Add(node);
+            }
+
+            model.EntityIds = entityIds;
+        }
+
+        scene.InvalidateLookups();
     }
 
     public static StageShot AddShot(SceneDocument scene, float time, IReadOnlyList<Guid> cameraIds)
@@ -207,8 +337,13 @@ internal static class FourDStudioCommands
             if (SceneTimeEvaluator.SampleScalar(track, time) is not float value)
                 continue;
             model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-            if (model.States.TryGetValue(track.StateId, out var previous) && Math.Abs(previous - value) < 0.0001f)
+            if (model.States.TryGetValue(track.StateId, out var previous)
+                && Math.Abs(QuantizeState(track.StateId, previous) - QuantizeState(track.StateId, value)) < 0.0001f)
+            {
+                model.States[track.StateId] = value;
                 continue;
+            }
+
             model.States[track.StateId] = value;
             dirty = true;
         }
@@ -236,19 +371,25 @@ internal static class FourDStudioCommands
         return written;
     }
 
+    static readonly Dictionary<string, IReadOnlyList<CadStateChannel>> DiscoverCache = new(StringComparer.OrdinalIgnoreCase);
+
     public static IReadOnlyList<CadStateChannel> DiscoverModelStates(StageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
             return [];
+        var stamp = File.GetLastWriteTimeUtc(model.Path).Ticks;
+        var key = Path.GetFullPath(model.Path) + "|" + stamp;
+        if (DiscoverCache.TryGetValue(key, out var cached))
+            return cached;
         var cad = CloneCad(model.Path);
         CadDoors.EnsureLeaves(cad);
-        if (model.States is { Count: > 0 })
-            CadStates.SetMany(cad, model.States);
-        return CadStates.Discover(cad)
+        var channels = CadStates.Discover(cad)
             .Where(channel => channel.Kind is CadStateKind.Open or CadStateKind.Slide or CadStateKind.Travel
                 or CadStateKind.Intensity or CadStateKind.Dim or CadStateKind.Position)
             .ToList();
+        DiscoverCache[key] = channels;
+        return channels;
     }
 
     public static void ApplyEnvironment(SceneDocument scene, Novolis.Avalonia.Modeling.Services.SceneRenderSettings settings)
@@ -257,6 +398,7 @@ internal static class FourDStudioCommands
         ArgumentNullException.ThrowIfNull(settings);
         var environment = scene.Environment ?? new StageEnvironment();
         scene.Environment = environment;
+        settings.Skybox = string.IsNullOrWhiteSpace(environment.Skybox) ? StageSkybox.Space : environment.Skybox;
         if (environment.SkyColor is { Length: >= 3 })
         {
             settings.ClearColor = new System.Numerics.Vector3(environment.SkyColor[0], environment.SkyColor[1], environment.SkyColor[2]);
@@ -427,7 +569,17 @@ internal static class FourDStudioCommands
         return document;
     }
 
-    static CadDocument CloneCad(string path)
+    internal static float QuantizeState(string stateId, float value)
+    {
+        if (stateId.EndsWith("/position", StringComparison.OrdinalIgnoreCase))
+            return MathF.Round(value / 10f) * 10f;
+        if (stateId.EndsWith("/intensity", StringComparison.OrdinalIgnoreCase)
+            || stateId.EndsWith("/dim", StringComparison.OrdinalIgnoreCase))
+            return MathF.Round(value / 20f) * 20f;
+        return value;
+    }
+
+    internal static CadDocument CloneCad(string path)
     {
         // Open keeps assembly pose tables. A JSON clone drops them, so iris
         // and other occurrence motion cannot be written onto the copy.
@@ -436,14 +588,13 @@ internal static class FourDStudioCommands
         return cad;
     }
 
-    private static void MergeModel(SceneDocument scene, StageModel model)
-    {
-        var cad = CloneCad(model.Path);
-        CadDoors.EnsureLeaves(cad);
-        if (model.States is { Count: > 0 })
-            CadStates.SetMany(cad, model.States);
+    private static void MergeModel(SceneDocument scene, StageModel model) =>
+        MergePrepared(scene, PrepareModel(model));
 
-        var bridged = CadSceneBridge.ToSceneDocument(cad, StageBridgeOptions(model.Path));
+    private static void MergePrepared(SceneDocument scene, PreparedModel prepared)
+    {
+        var model = prepared.Model;
+        var bridged = prepared.Bridged;
         var modelsFolder = StageFolders.EnsureFolder(
             scene,
             scene.Roots().OfType<GroupNode>().First().Id,
@@ -474,10 +625,10 @@ internal static class FourDStudioCommands
             linkedIds.Add(node.Id);
         }
 
-        model.Stamp = CadDocumentStamp.Compute(cad);
+        model.Stamp = prepared.Stamp;
         model.EntityIds = linkedIds;
         if (string.IsNullOrWhiteSpace(model.Name))
-            model.Name = cad.Name;
+            model.Name = prepared.Name;
         group.Name = model.Name;
     }
 

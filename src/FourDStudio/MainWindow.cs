@@ -81,7 +81,7 @@ internal sealed class MainWindow : Window
         {
             _surface.SetShadedPreview(true);
             _surface.StartPresenting();
-            OpenLaunchRequest();
+            _ = OpenLaunchRequestAsync();
             _surface.Fit();
         };
         Closed += (_, _) =>
@@ -261,7 +261,7 @@ internal sealed class MainWindow : Window
         Notice("New empty stage.");
     }
 
-    private void OpenLaunchRequest()
+    private async Task OpenLaunchRequestAsync()
     {
         var request = FourDStudioLaunch.Parse(Program.Args);
         if (request.Kind == FourDStudioLaunchKind.None || string.IsNullOrWhiteSpace(request.Path))
@@ -276,20 +276,20 @@ internal sealed class MainWindow : Window
         {
             if (request.Kind == FourDStudioLaunchKind.LinkCad)
             {
-                var linked = _host.Execute(new Novolis.Agent.Core.AgentCommand
+                var linked = await Task.Run(() => _host.Execute(new Novolis.Agent.Core.AgentCommand
                 {
                     ActionId = FourDStudioSession.LinkCadAction,
                     Path = request.Path,
-                });
+                })).ConfigureAwait(true);
                 Notice(linked.Ok ? linked.Message : linked.Message ?? "Link failed.");
                 return;
             }
 
-            var opened = _host.Execute(new Novolis.Agent.Core.AgentCommand
+            var opened = await Task.Run(() => _host.Execute(new Novolis.Agent.Core.AgentCommand
             {
                 ActionId = Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Open,
                 Path = request.Path,
-            });
+            })).ConfigureAwait(true);
             Notice(opened.Ok ? opened.Message : "Open failed: " + opened.Message);
         }
         catch (Exception exception)
@@ -402,11 +402,11 @@ internal sealed class MainWindow : Window
             return;
         try
         {
-            var linked = _host.Execute(new Novolis.Agent.Core.AgentCommand
+            var linked = await Task.Run(() => _host.Execute(new Novolis.Agent.Core.AgentCommand
             {
                 ActionId = FourDStudioSession.LinkCadAction,
                 Path = file.Path.LocalPath,
-            });
+            })).ConfigureAwait(true);
             _surface.SetShadedPreview(true);
             _surface.Fit();
             _surface.StatusBar.SetNotice(linked.Ok ? linked.Message ?? "Linked" : linked.Message ?? "Link failed.");
@@ -417,14 +417,14 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private void RefreshCad()
+    private async void RefreshCad()
     {
         try
         {
-            var refreshed = _host.Execute(new Novolis.Agent.Core.AgentCommand
+            var refreshed = await Task.Run(() => _host.Execute(new Novolis.Agent.Core.AgentCommand
             {
                 ActionId = FourDStudioSession.RefreshCadAction,
-            });
+            })).ConfigureAwait(true);
             _surface.StatusBar.SetNotice(refreshed.Ok ? "Models refreshed" : refreshed.Message ?? "Refresh failed.");
         }
         catch (Exception exception)

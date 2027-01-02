@@ -19,6 +19,7 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string SetDurationAction = "setduration";
     public const string PlayAction = "play";
     public const string PauseAction = "pause";
+    public const string SetEnvironmentAction = "setenvironment";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -40,6 +41,8 @@ internal sealed class FourDStudioSession : IAgentHost
     };
 
     private readonly SceneSessionService _scene;
+    private int _cadRefreshGate;
+    private int _cadRefreshPending;
 
     public FourDStudioSession(SceneSessionService scene)
     {
@@ -57,12 +60,9 @@ internal sealed class FourDStudioSession : IAgentHost
 
     public void EvaluateAnimation(float time, bool refreshModels = true, bool present = true)
     {
-        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time, refreshModels);
+        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time, refreshModels: false);
         if (dirty && refreshModels)
-        {
-            _scene.Evaluator.InvalidateAll();
-            _scene.NotifyChanged("state");
-        }
+            RequestCadRefresh();
 
         if (!present)
         {
@@ -91,6 +91,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(SetDurationAction, "Set stage duration and keep rail cameras traveling for the full length", "time"),
             Action(PlayAction, "Play the stage animation from the current time"),
             Action(PauseAction, "Pause stage animation playback"),
+            Action(SetEnvironmentAction, "Set stage skybox, sun, or ambient", "skybox?; sun?; ambient?"),
         ];
         return actions;
     }
@@ -98,9 +99,11 @@ internal sealed class FourDStudioSession : IAgentHost
     public AgentCommandResult Execute(AgentCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        var id = (command.ActionId ?? string.Empty).Trim().ToLowerInvariant();
+        if (!Dispatcher.UIThread.CheckAccess() && IsHeavy(id))
+            return ExecuteHeavy(command, id);
         if (!Dispatcher.UIThread.CheckAccess())
             return Dispatcher.UIThread.Invoke(() => Execute(command));
-        var id = (command.ActionId ?? string.Empty).Trim().ToLowerInvariant();
         try
         {
             if (ModelingActions.Contains(id))
@@ -120,6 +123,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 SetDurationAction => SetDuration(command),
                 PlayAction => Play(),
                 PauseAction => Pause(),
+                SetEnvironmentAction => SetEnvironment(command),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
                 SceneSessionActionIds.Delete => DeleteSelection(),
@@ -165,8 +169,7 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         if (string.IsNullOrWhiteSpace(command.Path))
             return Fail(SceneSessionActionIds.Open, "path required.");
-        var doc = SceneSerializer.Load(command.Path);
-        SceneDocument.EnsureStage(doc);
+        var doc = LoadStage(command.Path);
         _scene.ReplaceDocument(doc, command.Path);
         FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
         return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
@@ -178,11 +181,9 @@ internal sealed class FourDStudioSession : IAgentHost
         if (string.IsNullOrWhiteSpace(path))
             return Fail(SceneSessionActionIds.Save, "path required.");
         SceneDocument.EnsureStage(_scene.Document);
-        return _scene.Execute(new AgentCommand
-        {
-            ActionId = SceneSessionActionIds.Save,
-            Path = path,
-        });
+        FourDStudioCommands.SaveStage(_scene.Document, path);
+        _scene.RememberPath(path);
+        return Ok(SceneSessionActionIds.Save, $"Saved {Path.GetFileName(path)}.");
     }
 
     private AgentCommandResult LinkCad(AgentCommand command)
@@ -224,12 +225,13 @@ internal sealed class FourDStudioSession : IAgentHost
         if (!TryReadValue(command, out var value))
             return Fail(SetModelStateAction, "value required.");
         var nodeId = ParseNodeId(command);
-        var written = FourDStudioCommands.SetModelState(_scene.Document, nodeId, stateId, value);
-        var time = _scene.CurrentTime;
-        _scene.Evaluator.InvalidateAll();
-        _scene.NotifyChanged("state");
-        _scene.CommitTime(time);
-        return Ok(SetModelStateAction, $"{stateId} = {written:0.###}");
+        var model = _scene.Document.FindModel(nodeId) ?? _scene.Document.FindModelForNode(nodeId)
+            ?? throw new InvalidOperationException("Select a linked model before setting state.");
+        model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        model.States[stateId] = value;
+        RequestCadRefresh();
+        _scene.CommitTime(_scene.CurrentTime);
+        return Ok(SetModelStateAction, $"{stateId} = {value:0.###}");
     }
 
     private AgentCommandResult SetAnimation(AgentCommand command)
@@ -272,6 +274,22 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         PauseRequested?.Invoke();
         return Ok(PauseAction, $"paused at {_scene.CurrentTime:0.###}s");
+    }
+
+    private AgentCommandResult SetEnvironment(AgentCommand command)
+    {
+        var document = _scene.Document;
+        document.Environment ??= new StageEnvironment();
+        var skybox = command.Get("skybox") ?? command.Name ?? command.Value;
+        if (!string.IsNullOrWhiteSpace(skybox))
+            document.Environment.Skybox = skybox.Trim();
+        if (float.TryParse(command.Get("sun"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sun))
+            document.Environment.SunIntensity = sun;
+        if (float.TryParse(command.Get("ambient"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ambient))
+            document.Environment.AmbientIntensity = ambient;
+        FourDStudioCommands.ApplyEnvironment(document, _scene.RenderSettings);
+        _scene.NotifyChanged("environment");
+        return Ok(SetEnvironmentAction, "Environment " + (document.Environment.Skybox ?? StageSkybox.Space));
     }
 
     private AgentCommandResult SetDuration(AgentCommand command)
@@ -428,6 +446,183 @@ internal sealed class FourDStudioSession : IAgentHost
         var raw = command.Value ?? command.Get("value");
         return float.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
+
+    static bool IsHeavy(string id) =>
+        id is SceneSessionActionIds.Open or LinkCadAction or RefreshCadAction or SetModelStateAction;
+
+    AgentCommandResult ExecuteHeavy(AgentCommand command, string id)
+    {
+        try
+        {
+            return id switch
+            {
+                SceneSessionActionIds.Open => OpenOffUi(command),
+                LinkCadAction => LinkCadOffUi(command),
+                RefreshCadAction => RefreshCadOffUi(),
+                SetModelStateAction => SetModelStateOffUi(command),
+                _ => Dispatcher.UIThread.Invoke(() => Execute(command)),
+            };
+        }
+        catch (Exception exception)
+        {
+            return Fail(id, exception.Message);
+        }
+    }
+
+    static SceneDocument LoadStage(string path)
+    {
+        var doc = SceneSerializer.Load(path);
+        SceneDocument.EnsureStage(doc);
+        FourDStudioCommands.HydrateLinkedModels(doc);
+        return doc;
+    }
+
+    AgentCommandResult OpenOffUi(AgentCommand command)
+    {
+        if (string.IsNullOrWhiteSpace(command.Path))
+            return Fail(SceneSessionActionIds.Open, "path required.");
+        var doc = LoadStage(command.Path);
+        var evaluator = new SceneEvaluator();
+        evaluator.Bind(doc);
+        evaluator.Warm();
+        return Dispatcher.UIThread.Invoke(() =>
+        {
+            _scene.ReplacePrepared(doc, command.Path, evaluator);
+            FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+            return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
+        });
+    }
+
+    AgentCommandResult LinkCadOffUi(AgentCommand command)
+    {
+        var path = command.Path ?? command.Get("path");
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return Fail(LinkCadAction, "linkcad requires an existing .cadjson path.");
+        var model = new StageModel
+        {
+            Name = Path.GetFileNameWithoutExtension(path),
+            Path = Path.GetFullPath(path),
+        };
+        var prepared = FourDStudioCommands.PrepareModel(model);
+        return Dispatcher.UIThread.Invoke(() =>
+        {
+            var scene = _scene.Document;
+            SceneDocument.EnsureStage(scene);
+            var existing = scene.Models!.FirstOrDefault(candidate =>
+                string.Equals(Path.GetFullPath(candidate.Path), model.Path, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                FourDStudioCommands.ApplyPreparedModel(scene, prepared with { Model = existing });
+            }
+            else
+            {
+                scene.Models.Add(prepared.Model);
+                FourDStudioCommands.ApplyPreparedModel(scene, prepared);
+            }
+
+            FourDStudioCommands.FinishModelMutation(scene);
+            _scene.ReplaceDocument(scene, _scene.DocumentPath);
+            FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+            return Ok(LinkCadAction, "Linked " + Path.GetFileName(path));
+        });
+    }
+
+    AgentCommandResult RefreshCadOffUi()
+    {
+        var models = Dispatcher.UIThread.Invoke(() =>
+            (_scene.Document.Models ?? []).Select(CloneModel).ToList());
+        var prepared = models
+            .Where(model => !string.IsNullOrWhiteSpace(model.Path) && File.Exists(model.Path))
+            .Select(FourDStudioCommands.PrepareModel)
+            .ToList();
+        return Dispatcher.UIThread.Invoke(() =>
+        {
+            ApplyPreparedModels(prepared);
+            return Ok(RefreshCadAction, "CAD models refreshed");
+        });
+    }
+
+    AgentCommandResult SetModelStateOffUi(AgentCommand command)
+    {
+        Dispatcher.UIThread.Invoke(() =>
+        {
+            var stateId = command.Get("stateId") ?? command.Name;
+            if (string.IsNullOrWhiteSpace(stateId))
+                throw new InvalidOperationException("stateId required.");
+            if (!TryReadValue(command, out var value))
+                throw new InvalidOperationException("value required.");
+            var nodeId = ParseNodeId(command);
+            var model = _scene.Document.FindModel(nodeId) ?? _scene.Document.FindModelForNode(nodeId)
+                ?? throw new InvalidOperationException("Select a linked model before setting state.");
+            model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+            model.States[stateId] = value;
+        });
+        RefreshCadOffUi();
+        var stateName = command.Get("stateId") ?? command.Name ?? "state";
+        var written = command.Get("value") ?? command.Value ?? "";
+        return Ok(SetModelStateAction, $"{stateName} = {written}");
+    }
+
+    void RequestCadRefresh()
+    {
+        if (Interlocked.CompareExchange(ref _cadRefreshGate, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _cadRefreshPending, 1);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                do
+                {
+                    Interlocked.Exchange(ref _cadRefreshPending, 0);
+                    RefreshCadOffUi();
+                }
+                while (Interlocked.Exchange(ref _cadRefreshPending, 0) == 1);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _cadRefreshGate, 0);
+                if (Interlocked.Exchange(ref _cadRefreshPending, 0) == 1)
+                    RequestCadRefresh();
+            }
+        });
+    }
+
+    void ApplyPreparedModels(IReadOnlyList<FourDStudioCommands.PreparedModel> prepared)
+    {
+        foreach (var item in prepared)
+        {
+            var live = _scene.Document.FindModel(item.Model.Id) ?? _scene.Document.Models?.FirstOrDefault(model => model.GroupId == item.Model.GroupId);
+            if (live is null)
+                continue;
+            var placement = _scene.Document.Find(live.GroupId);
+            FourDStudioCommands.ApplyPreparedModel(_scene.Document, item with
+            {
+                Model = live,
+                Transform = placement?.Transform,
+                Visible = placement?.Visible ?? true,
+            });
+        }
+
+        FourDStudioCommands.FinishModelMutation(_scene.Document);
+        _scene.Evaluator.InvalidateAll();
+        _scene.NotifyChanged("state");
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+    }
+
+    static StageModel CloneModel(StageModel model) => new()
+    {
+        Id = model.Id,
+        Name = model.Name,
+        Path = model.Path,
+        GroupId = model.GroupId,
+        Stamp = model.Stamp,
+        EntityIds = [.. model.EntityIds],
+        States = model.States is null ? null : new Dictionary<string, float>(model.States, StringComparer.OrdinalIgnoreCase),
+    };
 
     private AgentCommandResult Ok(string actionId, string message) => new()
     {

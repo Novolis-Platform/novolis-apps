@@ -36,11 +36,11 @@ internal static class StageFileActions
             return;
         }
 
-        var result = session.Execute(new AgentCommand
+        var result = await Task.Run(() => session.Execute(new AgentCommand
         {
             ActionId = SceneSessionActionIds.Open,
             Path = path,
-        });
+        })).ConfigureAwait(true);
         notice?.Invoke(result.Ok ? result.Message : $"Open failed: {result.Message}");
     }
 

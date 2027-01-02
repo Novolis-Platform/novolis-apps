@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Avalonia.Threading;
 using Novolis.Avalonia.Modeling.Services;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Cad.Primitives;
@@ -59,10 +60,14 @@ internal static class FourDSceneExport
                     notice?.Invoke($"Preparing {i + 1}/{frames}…");
                     File.AppendAllText(log, $"prepare {i + 1}/{frames}{Environment.NewLine}");
                 }
+
+                if (i % 8 == 7)
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             }
 
             File.AppendAllText(log, $"render {poses.Count} frames{Environment.NewLine}");
-            await Task.Run(() => RenderPublication(model, poses, path, width, height, fps, notice, log))
+            var skybox = session.Document.Environment?.Skybox;
+            await Task.Run(() => RenderPublication(model, poses, path, width, height, fps, notice, log, skybox))
                 .ConfigureAwait(true);
             File.AppendAllText(log, $"done {path}{Environment.NewLine}");
             return path;
@@ -166,7 +171,8 @@ internal static class FourDSceneExport
         int height,
         int fps,
         Action<string>? notice,
-        string log)
+        string log,
+        string? skybox)
     {
         var textureFolder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
         var stills = Path.Combine(
@@ -188,7 +194,8 @@ internal static class FourDSceneExport
                     notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
                     File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
                     renderer?.Dispose();
-                    renderer = OpenRenderer(model, pose.States, pose.Cameras[0], textureFolder, width, height);
+                    renderer = OpenRenderer(model, pose.States, pose.Cameras[0], textureFolder, width, height, skybox);
+                    File.AppendAllText(log, $"ready {i + 1}/{poses.Count} skybox {skybox ?? StageSkybox.Space}{Environment.NewLine}");
                     fingerprint = pose.Fingerprint;
                 }
 
@@ -234,7 +241,8 @@ internal static class FourDSceneExport
         CadRenderView camera,
         string textureFolder,
         int width,
-        int height)
+        int height,
+        string? skybox)
     {
         var cad = CadDocumentFile.Open(model.Path);
         CadMaterialLibrary.BindFromFile(cad, model.Path);
@@ -253,7 +261,7 @@ internal static class FourDSceneExport
             cameras: [camera],
             volumes: null,
             namedStills: false);
-        return new CadGpuRenderer(
+        var renderer = new CadGpuRenderer(
             prepared.Resources,
             prepared.Lights,
             textureFolder,
@@ -261,6 +269,29 @@ internal static class FourDSceneExport
             height,
             prepared.Volumes,
             scale: 2);
+        ApplySkybox(renderer, skybox);
+        return renderer;
+    }
+
+    static void ApplySkybox(CadGpuRenderer renderer, string? skybox)
+    {
+        if (StageSkybox.IsStudio(skybox))
+        {
+            renderer.SetSkybox(0, 0, ReadOnlySpan<byte>.Empty);
+            return;
+        }
+
+        if (StageSkybox.IsFile(skybox))
+        {
+            using var image = SKBitmap.Decode(skybox!.Trim()) ?? throw new InvalidDataException(skybox);
+            using var pixels = image.Copy(SKColorType.Rgba8888);
+            renderer.SetSkybox(pixels.Width, pixels.Height, pixels.Bytes);
+            return;
+        }
+
+        const int width = 2048;
+        const int height = 1024;
+        renderer.SetSkybox(width, height, StageSkybox.CreateSpace(width, height));
     }
 
     static byte[] Flip(byte[] raw, int width, int height)

@@ -65,7 +65,7 @@ internal sealed class FourDEnvironmentPanel : UserControl
         _syncing = true;
         var environment = _session.Scene.Document.Environment ?? new StageEnvironment();
         if (!_skybox.IsFocused)
-            _skybox.Text = environment.Skybox ?? "";
+            _skybox.Text = string.IsNullOrWhiteSpace(environment.Skybox) ? StageSkybox.Space : environment.Skybox;
         if (!_sun.IsFocused)
             _sun.Text = environment.SunIntensity.ToString("0.###", CultureInfo.InvariantCulture);
         if (!_ambient.IsFocused)

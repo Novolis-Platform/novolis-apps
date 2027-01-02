@@ -10,12 +10,15 @@ CAD Studio owns `.cadjson` and is where each model is built. Asset Studio owns
 ids and exposed overrides. 4D Studio has no mesh modelling tools.
 
 A new stage opens with a preview camera, empty **Models**, **Cameras**,
-**Lights**, **Paths**, sun, and ambient. Link model attaches a `.cadjson` as
+**Lights**, **Paths**, a space skybox, sun, and ambient. Link model attaches a `.cadjson` as
 one placed object. Sub-parts stay selectable for inspection. Their geometry
 is read-only. Hatch open, slide, travel, and lamp intensity are scene states
 on that model instance. CAD cameras stay in the CAD document. Ship and
-station lamps stay on the model; stage lights light the shot. Refresh models
-retessellates without throwing away placement, looks, or animation.
+station lamps stay on the model; stage lights light the shot. The
+`.stage.json` stores the model link, placement, and instance state. Opening
+or refreshing retessellates the CAD file off the UI thread. Animation seek and
+play keep the window live and refresh linked model states in the background.
+Refresh models keeps placement, looks, and animation.
 
 The Animation timeline is a ruler and dope sheet. The Time Segment lane
 paints each camera range as a colored clip named for the live camera. Each
@@ -35,7 +38,7 @@ layout. A camera on a path rail keeps moving when the scene cuts away and
 back. Hatch, iris occurrence, and lamp intensity are scene states on the
 linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
 through the CAD publication renderer, with the linked model's coatings,
-markings, and lights. Publication export reloads the model when those
+markings, lights, and the stage skybox. Publication export reloads the model when those
 states change, so an iris can open or a lamp can come up during the take.
 Still renders use the cinematic path tracer.
 

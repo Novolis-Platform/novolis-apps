@@ -123,7 +123,12 @@ internal sealed class FourDModelStatePanel : UserControl
 
         try
         {
-            FourDStudioCommands.SetModelState(_session.Scene.Document, model.GroupId, stateId, value);
+            _session.Execute(new Novolis.Agent.Core.AgentCommand
+            {
+                ActionId = FourDStudioSession.SetModelStateAction,
+                NodeId = model.GroupId.ToString(),
+                Distance = value,
+            }.With("stateId", stateId).With("value", value));
             if (key)
             {
                 _session.Execute(new Novolis.Agent.Core.AgentCommand
@@ -134,7 +139,6 @@ internal sealed class FourDModelStatePanel : UserControl
                 }.With("channel", "state").With("stateId", stateId).With("time", _session.Scene.CurrentTime).With("value", value));
             }
 
-            _session.Scene.ReplaceDocument(_session.Scene.Document, _session.Scene.DocumentPath);
             _notice(key ? $"Keyed {stateId}" : $"Set {stateId}");
         }
         catch (Exception exception)
