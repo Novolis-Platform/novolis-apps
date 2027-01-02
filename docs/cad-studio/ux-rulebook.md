@@ -65,9 +65,10 @@ Layouts follow the task, as Cinema 4D modeling vs animation layouts do:
 The left panel is the model, named the way a designer thinks about it.
 
 - Show the ownership hierarchy only: document or assembly root, systems, parts, then entities. Expand the document and the vessel assembly so the first semantic children are visible. Collapse deep entity lists until the user opens them or filters.
-- Use registry `displayName` values. When a registry exists, name-token and 32-item buckets stay only on leftover unparented parts.
+- Use registry `displayName` values. Place parts in the matching owning assembly, including Null fit-out assemblies such as Bridge fit-out, Crew cabin 1, and ENG2 drive. When a registry assembly is crowded, group leftover unparented parts by object name family. Name-token and 32-item buckets stay on leftover unparented parts. Space, layer, and tag names never become tree folders.
 - Realize child rows only when a node expands. Page long child lists so opening a large assembly never blocks the UI thread.
 - Treat hierarchy, space, layer, and tag as perpendicular axes. Spaces, layers, and tags never appear as sibling branches of assemblies.
+- A ship document keeps four layers: Hull, Deck -1, Deck 0, and Deck +1. A space is a named volume. The Spaces manager lists those volumes, plus Hull for parts that sit outside every volume, such as the outer hull. Whole objects inside a volume belong to that space; `spaceIds` caches that membership. Tags name the object and its family, so an overhead light carries `overhead-light` and `light`, a sliding hatch carries `sliding-hatch` and `hatch`, and a chair carries `chair` and `furniture`. Furniture is a tag. Hierarchy follows the owning assembly, so furniture in engineering stays in Engineering.
 - Filter the tree by name, and by space, layer, and tag. Those filters combine with AND. Filtering expands matches and keeps ancestors visible.
 - Use readable names. Show kind as a quiet suffix or icon, and show child counts on groups.
 - Selecting a group selects that group and frames its members. Attributes show the group name and member count.
