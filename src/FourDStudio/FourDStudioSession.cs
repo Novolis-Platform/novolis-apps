@@ -59,6 +59,8 @@ internal sealed class FourDStudioSession : IAgentHost
 
     public event Action? PlayRequested;
     public event Action? PauseRequested;
+    /// <summary>Runs a full publication PNG on the UI composition host and completes only after the file exists.</summary>
+    public Func<string?, Task<bool>>? RenderPublicationAsync { get; set; }
 
     public AgentHello Hello() => _scene.Hello();
 
@@ -86,7 +88,9 @@ internal sealed class FourDStudioSession : IAgentHost
         var actions = _scene.Actions();
         actions.Actions =
         [
-            .. actions.Actions.Where(action => !ModelingActions.Contains(action.Id)),
+            .. actions.Actions.Where(action =>
+                !ModelingActions.Contains(action.Id) &&
+                action.Id != SceneSessionActionIds.SaveRenderPng),
             Action(LinkCadAction, "Link a .cadjson model onto the stage", "path"),
             Action(RefreshCadAction, "Refresh linked CAD models"),
             Action(BindLookAction, "Bind a Visual recipe id to a mesh", "nodeId?; recipeId"),
@@ -99,6 +103,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(PauseAction, "Pause stage animation playback"),
             Action(SetEnvironmentAction, "Set stage skybox, sun, or ambient", "skybox?; sun?; ambient?"),
             Action(AttachEngineBurnsAction, "Attach engine burn emitters to linked model nozzles", "nodeId?"),
+            Action(SceneSessionActionIds.SaveRenderPng, "Render the current full Cycles publication PNG", "path?"),
             Action(UndoAction, "Undo the last stage edit"),
             Action(RedoAction, "Redo the last undone stage edit"),
         ];
@@ -137,6 +142,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 PauseAction => Pause(),
                 SetEnvironmentAction => SetEnvironment(command),
                 AttachEngineBurnsAction => AttachEngineBurns(command),
+                SceneSessionActionIds.SaveRenderPng => RenderPublication(command),
                 UndoAction => Undo(),
                 RedoAction => Redo(),
                 SceneSessionActionIds.Open => Open(command),
@@ -197,6 +203,16 @@ internal sealed class FourDStudioSession : IAgentHost
         FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
         _scene.NotifyChanged("open");
         return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
+    }
+
+    private AgentCommandResult RenderPublication(AgentCommand command)
+    {
+        if (RenderPublicationAsync is not { } render)
+            return Fail(SceneSessionActionIds.SaveRenderPng, "Full publication rendering is not attached.");
+        var saved = render(command.Path).GetAwaiter().GetResult();
+        return saved
+            ? Ok(SceneSessionActionIds.SaveRenderPng, command.Path ?? "Rendered full Cycles publication PNG.")
+            : Fail(SceneSessionActionIds.SaveRenderPng, "Full Cycles publication rendering failed.");
     }
 
     private AgentCommandResult Save(AgentCommand command)
@@ -507,7 +523,11 @@ internal sealed class FourDStudioSession : IAgentHost
     }
 
     static bool IsHeavy(string id) =>
-        id is SceneSessionActionIds.Open or LinkCadAction or RefreshCadAction or SetModelStateAction;
+        id is SceneSessionActionIds.Open
+            or LinkCadAction
+            or RefreshCadAction
+            or SetModelStateAction
+            or SceneSessionActionIds.SaveRenderPng;
 
     AgentCommandResult ExecuteHeavy(AgentCommand command, string id)
     {
@@ -522,6 +542,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 LinkCadAction => LinkCadOffUi(command),
                 RefreshCadAction => RefreshCadOffUi(),
                 SetModelStateAction => SetModelStateOffUi(command),
+                SceneSessionActionIds.SaveRenderPng => RenderPublication(command),
                 _ => OnUi(() => Execute(command)),
             };
             if (capture && !result.Ok)
@@ -592,6 +613,7 @@ internal sealed class FourDStudioSession : IAgentHost
             or SceneSessionActionIds.DumpMesh
             or SceneSessionActionIds.DumpWindow
             or SceneSessionActionIds.ExportVideo
+            or SceneSessionActionIds.SaveRenderPng
             or SceneSessionActionIds.Fit
             or SceneSessionActionIds.Isolate
             or SceneSessionActionIds.ShowAll

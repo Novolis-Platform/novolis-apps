@@ -100,7 +100,14 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         var time = _session.CurrentTime;
         var width = Settings.Width;
         var height = Settings.Height;
-        SetStatus($"Rendering {Settings.Engine} scene…");
+        if (_host is not null && _session.Document.Models is { Count: > 0 })
+        {
+            SetStatus("Rendering full Cycles publication scene…");
+            await FourDSceneExport.RenderStillAsync(_host, path, width, height, cancellation);
+            return path;
+        }
+
+        SetStatus($"Rendering {Settings.Engine} scene preview…");
         if (_session.Document.Program?.Shots is { Count: > 0 })
         {
             await Task.Run(() => FourDStudioCapture.WriteSceneStill(_session.Document, path, time, Settings, width, height), cancellation);

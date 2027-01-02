@@ -39,19 +39,22 @@ Multicam stacks two or three cameras vertically; four cameras become a 2×2
 layout. A camera on a path rail keeps moving when the scene cuts away and
 back. A model or camera can follow a path spline and a second rail spline:
 the path places it, and the rail banks it for jaunty angles. A camera can
-also look at a moving model while it rides a rail. Engine burn
+also look at a moving model while it rides a rail. Enable Smooth on a spline
+to round its control-point corners into continuous motion; leave it off for
+intentional hard turns. Engine burn
 and glow emitters live on the stage. Attach engine burns places them on
 linked model nozzles, or on aft RCS pods when a craft has no main engine;
 intensity can be keyed so the engines light during the take. Those stage emitters can be deleted without unlinking the model. Hatch, iris
 occurrence, and lamp intensity are scene states on the linked model. Export Video offers Draft 1920×1080 for timing and Final 3840×2160 for the publication take, shows progress, and can be cancelled. Both write a 24 fps MP4
-through the CAD publication renderer, with every linked model's coatings,
-markings, lights, placement, and the stage skybox. Stage cameras store a
-vertical field of view, matching the shaded preview; publication export
-converts that to the horizontal field used by the CAD renderer. Multicam
-tiles keep that 16:9 frame and letterbox into the stack or 2×2 slot. Publication
-export reloads a model when those states change, and moves uploaded solids
-when only the pose changes, so an iris can open, a lamp can come up, or a
-ship can fly the take.
+through persistent Cycles workers, with every linked model's coatings,
+atlas-baked face markings, lamps, placement, particle glow, stage lighting,
+and stage skybox. Draft lowers resolution and samples only; it is never a
+viewport or GPU-preview export. Stage cameras store a vertical field of view,
+matching the shaded preview; publication export converts that to the
+horizontal field used by the CAD renderer. Multicam tiles keep that 16:9 frame
+and letterbox into the stack or 2×2 slot. Publication export keeps each CAD
+state loaded once, then applies the animated stage transforms per frame, so an
+iris can open, a lamp can come up, or a ship can fly the take.
 Still renders use the cinematic path tracer.
 
 File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,

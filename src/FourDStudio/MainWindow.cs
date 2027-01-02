@@ -53,6 +53,8 @@ internal sealed class MainWindow : Window
             _session,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Novolis", "4D Studio"));
         _render = new FourDStudioRender(this, _session, _surface, _host);
+        _surface.SaveRenderPngOverride = SavePublicationPngAsync;
+        _host.RenderPublicationAsync = RenderPublicationOnUiAsync;
         _looks = BuildLookCatalog();
         WireLookHandlers();
         _play = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Normal, (_, _) => Advance());
@@ -272,6 +274,53 @@ internal sealed class MainWindow : Window
     }
 
     private void Notice(string message) => _surface.StatusBar.SetNotice(message);
+
+    private Task<bool> RenderPublicationOnUiAsync(string? requestedPath)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            return SavePublicationPngAsync(requestedPath);
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                completion.TrySetResult(await SavePublicationPngAsync(requestedPath));
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        });
+        return completion.Task;
+    }
+
+    private async Task<bool> SavePublicationPngAsync(string? requestedPath)
+    {
+        var path = string.IsNullOrWhiteSpace(requestedPath)
+            ? Path.Combine(_render.RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png")
+            : Path.GetFullPath(requestedPath);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? _render.RenderFolder);
+            await FourDSceneExport.RenderStillAsync(_host, path, _render.Settings.Width, _render.Settings.Height);
+            Notice($"Rendered full Cycles publication → {path}");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            try
+            {
+                File.WriteAllText(path + ".error.log", exception.ToString());
+            }
+            catch (Exception writeException)
+            {
+                Notice("Publication error log failed: " + writeException.Message);
+            }
+            Notice("Publication render failed: " + exception.Message);
+            return false;
+        }
+    }
 
     private async Task NewSceneAsync()
     {

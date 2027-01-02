@@ -44,7 +44,7 @@ internal sealed class FourDExportWindow : Window
         };
         AgentProperties.SetId(_preset, "fourd.export.preset");
         _progress = new ProgressBar { Minimum = 0, Maximum = 1, Height = 10, IsVisible = false };
-        _status = new TextBlock { Text = "Draft is for timing. Final is the 4K publication take.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        _status = new TextBlock { Text = "Both render the full Cycles look. Draft lowers resolution and samples for timing; Final is the 4K publication take.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         GraphicalProfileBinding.Bind(_status, TextBlock.ForegroundProperty, GraphicalProfile.MutedResourceKey);
         _start = HostButton("Export", Start, "fourd.export.start");
         _cancel = HostButton("Cancel", Cancel, "fourd.export.cancel");

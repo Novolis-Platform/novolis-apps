@@ -6,6 +6,7 @@ using Novolis.Avalonia.Modeling.Session;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.Raylib;
+using Novolis.Cad.Rendering;
 using Novolis.Modeling;
 using SkiaSharp;
 
@@ -101,6 +102,52 @@ internal static class FourDSceneExport
         }
     }
 
+    /// <summary>Renders one full CAD publication frame with authored art, decals, and stage lighting.</summary>
+    public static async Task<string> RenderStillAsync(
+        FourDStudioSession host,
+        string path,
+        int width = DraftWidth,
+        int height = DraftHeight,
+        CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        width = width > 0 ? width : DraftWidth;
+        height = height > 0 ? height : DraftHeight;
+
+        var session = host.Scene;
+        var restoreTime = session.CurrentTime;
+        var restoreCamera = session.Document.ActiveCameraId;
+        var restoreGizmos = session.RenderSettings.ShowEditorGizmos;
+        session.RenderSettings.ShowEditorGizmos = false;
+        try
+        {
+            var models = LinkedModels(session.Document);
+            if (models.Count == 0)
+                throw new InvalidOperationException("Publication still needs at least one linked CAD model.");
+
+            host.EvaluateAnimation(restoreTime, refreshModels: false, present: false);
+            session.Evaluator.InvalidateWorlds();
+            _ = session.Evaluator.Cache;
+            var pose = CapturePose(session, restoreTime, models, width, height);
+            var skybox = session.Document.Environment?.Skybox;
+            await Task.Run(
+                () => RenderStill(pose, path, width, height, skybox, cancellation),
+                cancellation).ConfigureAwait(true);
+            return path;
+        }
+        finally
+        {
+            session.RenderSettings.ShowEditorGizmos = restoreGizmos;
+            host.EvaluateAnimation(restoreTime);
+            if (restoreCamera is { } cameraId)
+            {
+                session.Document.ActiveCameraId = cameraId;
+                session.RequestLookThrough();
+            }
+        }
+    }
+
     static List<StageModel> LinkedModels(SceneDocument document)
     {
         var models = new List<StageModel>();
@@ -125,7 +172,14 @@ internal static class FourDSceneExport
         for (var i = 0; i < models.Count; i++)
             captured[i] = CaptureModel(session, models[i]);
         var particles = CaptureParticles(session, time);
-        return new FramePose(time, cameras, frame.Layout, captured, Fingerprint(captured), StateFingerprint(captured), particles);
+        var lighting = FourDPublicationLighting.Capture(session);
+        return new FramePose(
+            time,
+            cameras,
+            frame.Layout,
+            captured,
+            lighting,
+            particles);
     }
 
     static ModelCapture CaptureModel(SceneSessionService session, StageModel model)
@@ -139,7 +193,14 @@ internal static class FourDSceneExport
         else if (session.Document.Find(model.GroupId) is { } group)
             world = WorldOf(session.Document, group);
         var folder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
-        return new ModelCapture(model.Path, folder, states, world, Fingerprint(states) + "|" + PoseKey(world));
+        var stateKey = Fingerprint(states);
+        return new ModelCapture(
+            model.Id.ToString("N"),
+            model.Path,
+            folder,
+            states,
+            stateKey,
+            world);
     }
 
     static CadGlowParticle[] CaptureParticles(SceneSessionService session, float time)
@@ -183,17 +244,6 @@ internal static class FourDSceneExport
             states.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(pair => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pair.Key}={pair.Value:0.###}")));
     }
-
-    static string Fingerprint(IReadOnlyList<ModelCapture> models) =>
-        string.Join("||", models.Select(model => model.Path + "|" + model.Key));
-
-    static string StateFingerprint(IReadOnlyList<ModelCapture> models) =>
-        string.Join("||", models.Select(model => model.Path + "|" + Fingerprint(model.States)));
-
-    static string PoseKey(Matrix4x4 world) =>
-        string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
-            $"{world.M11:0.###},{world.M12:0.###},{world.M13:0.###},{world.M21:0.###},{world.M22:0.###},{world.M23:0.###},{world.M31:0.###},{world.M32:0.###},{world.M33:0.###},{world.M41:0.###},{world.M42:0.###},{world.M43:0.###}");
 
     static CadRenderView ToView(SceneSessionService session, CameraNode camera, int width, int height)
     {
@@ -255,113 +305,223 @@ internal static class FourDSceneExport
             Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
             Path.GetFileNameWithoutExtension(path) + "-frames");
         Directory.CreateDirectory(stills);
-        CadStills.Release();
-        CadGpuRenderer? renderer = null;
-        var fingerprint = "\0";
-        var stateFingerprint = "\0";
-        var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
-        var raw = new byte[checked(width * height * 4)];
-        using var encoder = new SceneVideoEncoder(path, width, height, fps);
+        var frames = Path.Combine(Path.GetTempPath(), "novolis-4d-cycles-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(frames);
         try
         {
+            var plan = BuildCyclesPlan(poses);
+            var rendered = 0;
+            var total = plan.Frames.Count;
+            File.AppendAllText(log, $"cycles prepare {total} views{Environment.NewLine}");
+            CadCycles.RenderSequence(
+                frames,
+                plan.Instances,
+                plan.Frames,
+                CyclesOptions(width, height),
+                BackdropFor(skybox, frames),
+                _ =>
+                {
+                    var completed = Interlocked.Increment(ref rendered);
+                    notice?.Invoke($"Cycles {completed}/{total} views at {width}×{height}…");
+                    if (completed == total || completed % fps == 0)
+                        File.AppendAllText(log, $"cycles {completed}/{total}{Environment.NewLine}");
+                },
+                cancellation);
+
+            cancellation.ThrowIfCancellationRequested();
+            notice?.Invoke($"Encoding {poses.Count} full-look frames…");
+            using var encoder = new SceneVideoEncoder(path, width, height, fps);
             for (var i = 0; i < poses.Count; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var pose = poses[i];
-                if (renderer is null || !string.Equals(fingerprint, pose.Fingerprint, StringComparison.Ordinal))
-                {
-                    var prepared = PrepareWorld(pose.Models, local);
-                    var stateChanged = renderer is null
-                        || !string.Equals(stateFingerprint, pose.StateFingerprint, StringComparison.Ordinal);
-                    if (renderer is null)
-                    {
-                        notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
-                        File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
-                        renderer = OpenRenderer(prepared, width, height, skybox);
-                    }
-                    else if (stateChanged || i % 8 == 0 || !renderer.TryUpdatePose(prepared, prepared.Lights))
-                    {
-                        notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
-                        File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
-                        renderer.Reload(prepared, prepared.Lights, Path.GetTempPath());
-                    }
-                    else if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                    {
-                        File.AppendAllText(log, $"pose {i + 1}/{poses.Count}{Environment.NewLine}");
-                    }
-
-                    File.AppendAllText(log, $"ready {i + 1}/{poses.Count} skybox {skybox ?? StageSkybox.Space}{Environment.NewLine}");
-                    fingerprint = pose.Fingerprint;
-                    stateFingerprint = pose.StateFingerprint;
-                }
-
-                notice?.Invoke($"Rendering {i + 1}/{poses.Count} at {width}×{height}…");
-                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                    File.AppendAllText(log, $"render {i + 1}/{poses.Count}{Environment.NewLine}");
-                byte[] rgba;
-                renderer.SetParticles(pose.Particles);
-                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                {
-                    var camera = pose.Cameras[0];
-                    File.AppendAllText(
-                        log,
-                        string.Create(
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            $"camera {camera.Name} eye={camera.Eye.X:0.###},{camera.Eye.Y:0.###},{camera.Eye.Z:0.###} target={camera.Target.X:0.###},{camera.Target.Y:0.###},{camera.Target.Z:0.###} fov={camera.FovDeg:0.###}{Environment.NewLine}"));
-                }
-
-                if (pose.Cameras.Length == 1)
-                {
-                    renderer.Draw(pose.Cameras[0], raw);
-                    rgba = Flip(raw, width, height);
-                }
-                else
-                {
-                    var tiles = new List<byte[]>();
-                    var sizes = new List<(int Width, int Height)>();
-                    for (var c = 0; c < pose.Cameras.Length; c++)
-                    {
-                        renderer.SetParticles(pose.Particles);
-                        renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
-                        tiles.Add(Flip(raw, width, height));
-                        sizes.Add((width, height));
-                    }
-
-                    rgba = StageProgramResolver.Composite(tiles, sizes, width, height, pose.Layout ?? StageProgramResolver.Single);
-                }
-
+                var rgba = ComposeCycleFrame(frames, plan.OutputNames[i], pose, width, height);
                 encoder.Write(rgba);
                 if (i == 0 || i + 1 == poses.Count || i % fps == 0)
                     WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
             }
+            encoder.Finish();
         }
         finally
         {
-            renderer?.Dispose();
+            if (Directory.Exists(frames))
+                Directory.Delete(frames, recursive: true);
         }
-
-        encoder.Finish();
     }
 
-    static CadCyclesResources PrepareWorld(
-        IReadOnlyList<ModelCapture> models,
-        Dictionary<string, CadCyclesResources> local)
+    static void RenderStill(
+        FramePose pose,
+        string path,
+        int width,
+        int height,
+        string? skybox,
+        CancellationToken cancellation)
     {
-        var parts = new CadCyclesResources[models.Count];
-        for (var i = 0; i < models.Count; i++)
+        cancellation.ThrowIfCancellationRequested();
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
+
+        var frames = Path.Combine(Path.GetTempPath(), "novolis-4d-cycles-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(frames);
+        try
         {
-            var model = models[i];
-            var key = model.Path + "|" + Fingerprint(model.States);
-            if (!local.TryGetValue(key, out var resources))
+            var plan = BuildCyclesPlan([pose]);
+            CadCycles.RenderSequence(
+                frames,
+                plan.Instances,
+                plan.Frames,
+                CyclesOptions(width, height),
+                BackdropFor(skybox, frames),
+                cancellation: cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            WritePng(path, ComposeCycleFrame(frames, plan.OutputNames[0], pose, width, height), width, height);
+        }
+        finally
+        {
+            if (Directory.Exists(frames))
+                Directory.Delete(frames, recursive: true);
+        }
+    }
+
+    static CyclesPlan BuildCyclesPlan(IReadOnlyList<FramePose> poses)
+    {
+        var catalog = BuildCyclesVariants(poses);
+        var frames = BuildCyclesFrames(poses, catalog.VariantIds, out var outputNames);
+        return new CyclesPlan(catalog.Instances, frames, outputNames);
+    }
+
+    static CyclesVariantCatalog BuildCyclesVariants(IReadOnlyList<FramePose> poses)
+    {
+        var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
+        var variants = new Dictionary<string, List<CadCyclesSequenceVariant>>(StringComparer.Ordinal);
+        var variantIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var model in poses.SelectMany(pose => pose.Models))
+        {
+            var key = model.InstanceId + "|" + model.Path + "|" + model.StateKey;
+            if (variantIds.ContainsKey(key))
+                continue;
+            if (!variants.TryGetValue(model.InstanceId, out var instanceVariants))
             {
-                resources = OpenLocal(model);
-                local[key] = resources;
+                instanceVariants = [];
+                variants[model.InstanceId] = instanceVariants;
             }
 
-            parts[i] = resources.Transform(model.World);
+            var localKey = model.Path + "|" + model.StateKey;
+            if (!local.TryGetValue(localKey, out var resources))
+            {
+                resources = OpenLocal(model);
+                local[localKey] = resources;
+            }
+
+            var variantId = "state-" + instanceVariants.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            instanceVariants.Add(new CadCyclesSequenceVariant(variantId, resources));
+            variantIds[key] = variantId;
         }
 
-        return CadCyclesResources.Combine(parts);
+        return new CyclesVariantCatalog(
+            variants.Select(pair => new CadCyclesSequenceInstance(pair.Key, pair.Value)).ToArray(),
+            variantIds);
+    }
+
+    static IReadOnlyList<CadCyclesSequenceFrame> BuildCyclesFrames(
+        IReadOnlyList<FramePose> poses,
+        IReadOnlyDictionary<string, string> variantIds,
+        out IReadOnlyList<string[]> outputNames)
+    {
+        var names = new List<string[]>(poses.Count);
+        var frames = new List<CadCyclesSequenceFrame>();
+        for (var poseIndex = 0; poseIndex < poses.Count; poseIndex++)
+        {
+            var pose = poses[poseIndex];
+            var frameNames = new string[pose.Cameras.Length];
+            var modelPoses = pose.Models.Select(model =>
+            {
+                var key = model.InstanceId + "|" + model.Path + "|" + model.StateKey;
+                return new CadCyclesSequencePose(model.InstanceId, variantIds[key], model.World);
+            }).ToArray();
+            var particles = pose.Particles
+                .Select(particle => new CadCyclesParticle(
+                    particle.Position,
+                    particle.Size,
+                    particle.Color,
+                    particle.Alpha))
+                .ToArray();
+            for (var cameraIndex = 0; cameraIndex < pose.Cameras.Length; cameraIndex++)
+            {
+                var name = string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"f{poseIndex:000000}-c{cameraIndex:00}");
+                frameNames[cameraIndex] = name;
+                frames.Add(new CadCyclesSequenceFrame(
+                    name,
+                    pose.Cameras[cameraIndex] with { Name = name },
+                    modelPoses,
+                    pose.Lighting.Lights,
+                    pose.Lighting.Environment,
+                    particles));
+            }
+
+            names.Add(frameNames);
+        }
+
+        outputNames = names;
+        return frames;
+    }
+
+    static RenderOptions CyclesOptions(int width, int height)
+    {
+        var final = width >= Width || height >= Height;
+        return final
+            ? new RenderOptions(width, height, 64)
+            {
+                Workers = 1,
+                Bounces = 7,
+                NoiseThreshold = 0.025,
+                GpuDenoise = true,
+                Cull = false,
+            }
+            : new RenderOptions(width, height, 20)
+            {
+                Workers = 1,
+                Bounces = 5,
+                NoiseThreshold = 0.05,
+                GpuDenoise = true,
+                Cull = false,
+            };
+    }
+
+    static CadCyclesBackdrop BackdropFor(string? skybox, string temporaryFolder)
+    {
+        if (StageSkybox.IsStudio(skybox))
+            return CadCyclesBackdrop.Studio;
+        if (StageSkybox.IsFile(skybox))
+            return CadCyclesBackdrop.File(skybox!.Trim());
+
+        const int width = 2048;
+        const int height = 1024;
+        var path = Path.Combine(temporaryFolder, "space-skybox.png");
+        WritePng(path, StageSkybox.CreateSpace(width, height), width, height);
+        return CadCyclesBackdrop.File(path);
+    }
+
+    static byte[] ComposeCycleFrame(
+        string folder,
+        IReadOnlyList<string> names,
+        FramePose pose,
+        int width,
+        int height)
+    {
+        var tiles = names.Select(name => ReadPng(Path.Combine(folder, name + ".png"), width, height)).ToArray();
+        if (tiles.Length == 1)
+            return tiles[0];
+
+        return StageProgramResolver.Composite(
+            tiles,
+            Enumerable.Repeat((width, height), tiles.Length).ToArray(),
+            width,
+            height,
+            pose.Layout ?? StageProgramResolver.Single);
     }
 
     static CadCyclesResources OpenLocal(ModelCapture model)
@@ -386,52 +546,16 @@ internal static class FourDSceneExport
         return prepared.Resources.ResolveTextures(model.Folder);
     }
 
-    static CadGpuRenderer OpenRenderer(
-        CadCyclesResources prepared,
-        int width,
-        int height,
-        string? skybox)
+    static byte[] ReadPng(string path, int width, int height)
     {
-        var renderer = new CadGpuRenderer(
-            prepared,
-            prepared.Lights,
-            Path.GetTempPath(),
-            width,
-            height,
-            volumes: null,
-            scale: width <= 1920 ? 2 : 1);
-        ApplySkybox(renderer, skybox);
-        return renderer;
-    }
-
-    static void ApplySkybox(CadGpuRenderer renderer, string? skybox)
-    {
-        if (StageSkybox.IsStudio(skybox))
-        {
-            renderer.SetSkybox(0, 0, ReadOnlySpan<byte>.Empty);
-            return;
-        }
-
-        if (StageSkybox.IsFile(skybox))
-        {
-            using var image = SKBitmap.Decode(skybox!.Trim()) ?? throw new InvalidDataException(skybox);
-            using var pixels = image.Copy(SKColorType.Rgba8888);
-            renderer.SetSkybox(pixels.Width, pixels.Height, pixels.Bytes);
-            return;
-        }
-
-        const int width = 2048;
-        const int height = 1024;
-        renderer.SetSkybox(width, height, StageSkybox.CreateSpace(width, height));
-    }
-
-    static byte[] Flip(byte[] raw, int width, int height)
-    {
-        var flipped = new byte[raw.Length];
-        var stride = width * 4;
+        using var image = SKBitmap.Decode(path) ?? throw new InvalidDataException(path);
+        if (image.Width != width || image.Height != height)
+            throw new InvalidDataException($"Cycles frame '{path}' is {image.Width}×{image.Height}, expected {width}×{height}.");
+        using var rgba = image.Copy(SKColorType.Rgba8888);
+        var result = new byte[checked(width * height * 4)];
         for (var y = 0; y < height; y++)
-            Buffer.BlockCopy(raw, y * stride, flipped, (height - 1 - y) * stride, stride);
-        return flipped;
+            Marshal.Copy(rgba.GetPixels() + y * rgba.RowBytes, result, y * width * 4, width * 4);
+        return result;
     }
 
     static void WritePng(string path, byte[] rgba, int width, int height)
@@ -447,18 +571,27 @@ internal static class FourDSceneExport
     }
 
     readonly record struct ModelCapture(
+        string InstanceId,
         string Path,
         string Folder,
         Dictionary<string, float>? States,
-        Matrix4x4 World,
-        string Key);
+        string StateKey,
+        Matrix4x4 World);
 
     readonly record struct FramePose(
         float Time,
         CadRenderView[] Cameras,
         string? Layout,
         ModelCapture[] Models,
-        string Fingerprint,
-        string StateFingerprint,
+        FourDPublicationLighting.Snapshot Lighting,
         CadGlowParticle[] Particles);
+
+    readonly record struct CyclesPlan(
+        IReadOnlyList<CadCyclesSequenceInstance> Instances,
+        IReadOnlyList<CadCyclesSequenceFrame> Frames,
+        IReadOnlyList<string[]> OutputNames);
+
+    readonly record struct CyclesVariantCatalog(
+        IReadOnlyList<CadCyclesSequenceInstance> Instances,
+        IReadOnlyDictionary<string, string> VariantIds);
 }
