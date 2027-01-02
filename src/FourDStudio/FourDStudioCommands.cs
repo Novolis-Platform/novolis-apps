@@ -1,3 +1,4 @@
+using System.Numerics;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge;
 using Novolis.Modeling;
@@ -436,6 +437,154 @@ internal static class FourDStudioCommands
                 environment.SunDirection[2] * 40f,
             ];
         }
+    }
+
+    public static int AttachEngineBurns(SceneDocument scene, SceneEvaluator evaluator, Guid? modelId = null)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(evaluator);
+        SceneDocument.EnsureStage(scene);
+        evaluator.Bind(scene);
+        evaluator.InvalidateAll();
+        _ = evaluator.Cache;
+        var worlds = evaluator.Worlds;
+        var added = 0;
+        foreach (var model in scene.Models ?? [])
+        {
+            if (modelId is { } only && model.Id != only && model.GroupId != only)
+                continue;
+            added += AttachModelBurns(scene, evaluator, worlds, model);
+        }
+
+        StageFolders.Apply(scene);
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+        return added;
+    }
+
+    static int AttachModelBurns(
+        SceneDocument scene,
+        SceneEvaluator evaluator,
+        IReadOnlyDictionary<Guid, Matrix4x4> worlds,
+        StageModel model)
+    {
+        if (scene.Find(model.GroupId) is not { } group)
+            return 0;
+        if (!worlds.TryGetValue(group.Id, out var modelWorld) || !Matrix4x4.Invert(modelWorld, out var inverse))
+            return 0;
+
+        var modelMeshes = scene.Nodes.OfType<MeshNode>()
+            .Where(mesh => scene.FindModelForNode(mesh.Id)?.GroupId == model.GroupId)
+            .ToList();
+        var nozzles = modelMeshes
+            .Where(mesh => mesh.Name.Contains("nozzle", StringComparison.OrdinalIgnoreCase)
+                && mesh.Name.Contains("exit", StringComparison.OrdinalIgnoreCase)
+                && !IsNozzleDetail(mesh.Name))
+            .ToList();
+        if (nozzles.Count == 0)
+            nozzles = modelMeshes
+                .Where(mesh => mesh.Name.Contains("exhaust-liner", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        if (nozzles.Count == 0)
+            nozzles = modelMeshes.Where(mesh => IsNozzleName(mesh.Name)).ToList();
+        if (nozzles.Count == 0)
+            nozzles = modelMeshes.Where(mesh => IsEngineName(mesh.Name)).ToList();
+
+        var added = 0;
+        foreach (var mesh in nozzles)
+        {
+            var name = $"{model.Name} {mesh.Name} Burn";
+            if (scene.Nodes.OfType<EmitterNode>().Any(emitter => emitter.ParentId == group.Id && emitter.Name == name))
+                continue;
+            if (!TryAftPoint(evaluator, mesh, inverse, out var local))
+                continue;
+            scene.Nodes.Add(new EmitterNode
+            {
+                Name = name,
+                ParentId = group.Id,
+                EmitterKind = EmitterKind.EngineBurn,
+                Intensity = 1f,
+                Seed = name.GetHashCode(StringComparison.Ordinal),
+                Direction = [0f, 0f, -1f],
+                Transform = new SceneTransform { Position = [local.X, local.Y, local.Z] },
+            });
+            added++;
+        }
+
+        return added;
+    }
+
+    static bool TryAftPoint(SceneEvaluator evaluator, MeshNode mesh, Matrix4x4 inverseModel, out Vector3 local)
+    {
+        local = default;
+        var evaluated = evaluator.Cache.EvaluatedMeshes.FirstOrDefault(item => item.SourceId == mesh.Id);
+        if (evaluated is null || evaluated.Vertices.Length == 0)
+            return false;
+
+        var minZ = float.PositiveInfinity;
+        var sum = Vector3.Zero;
+        var count = 0;
+        foreach (var vertex in evaluated.Vertices)
+        {
+            var world = Vector3.Transform(vertex, evaluated.World);
+            var point = Vector3.Transform(world, inverseModel);
+            if (point.Z < minZ - 0.02f)
+            {
+                minZ = point.Z;
+                sum = point;
+                count = 1;
+            }
+            else if (point.Z <= minZ + 0.02f)
+            {
+                minZ = System.Math.Min(minZ, point.Z);
+                sum += point;
+                count++;
+            }
+        }
+
+        if (count == 0)
+            return false;
+        local = sum / count;
+        local.Z -= 0.08f;
+        return true;
+    }
+
+    static bool IsNozzleName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || IsNozzleDetail(name))
+            return false;
+        if (name.Contains("exhaust-liner", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("exhaust", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!name.Contains("nozzle", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("thruster", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("rcs", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return name.Contains("exit", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("rim", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("lip", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("rcs", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("thruster", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsNozzleDetail(string name) =>
+        name.Contains("tap", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("galley", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("fastener", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("tile", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("shield", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("seat", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("vane", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("well", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("injector", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("chamber", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("throat", StringComparison.OrdinalIgnoreCase);
+
+    static bool IsEngineName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        return name.Contains("main-engine", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("engine-bell", StringComparison.OrdinalIgnoreCase);
     }
 
     public static void UnlinkModel(SceneDocument scene, StageModel model)

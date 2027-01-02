@@ -99,7 +99,33 @@ internal static class FourDSceneExport
         var states = model.States is { Count: > 0 }
             ? Quantize(model.States)
             : null;
-        return new FramePose(time, cameras, frame.Layout, states, Fingerprint(states));
+        var particles = CaptureParticles(session, model);
+        return new FramePose(time, cameras, frame.Layout, states, Fingerprint(states), particles);
+    }
+
+    static CadGlowParticle[] CaptureParticles(SceneSessionService session, StageModel model)
+    {
+        var particles = new List<SceneParticle>();
+        SceneParticleField.Evaluate(session.Document, session.Evaluator.Worlds, session.CurrentTime, particles);
+        if (particles.Count == 0)
+            return [];
+
+        Matrix4x4? inverse = null;
+        if (session.Document.Find(model.GroupId) is { } group
+            && Matrix4x4.Invert(WorldOf(session.Document, group), out var worldInverse))
+            inverse = worldInverse;
+
+        var glow = new CadGlowParticle[particles.Count];
+        for (var i = 0; i < particles.Count; i++)
+        {
+            var particle = particles[i];
+            var position = inverse is { } matrix
+                ? Vector3.Transform(particle.Position, matrix)
+                : particle.Position;
+            glow[i] = new CadGlowParticle(position, particle.Size, particle.Color, particle.Alpha);
+        }
+
+        return glow;
     }
 
     static Dictionary<string, float> Quantize(IReadOnlyDictionary<string, float> states)
@@ -203,6 +229,7 @@ internal static class FourDSceneExport
                 if (i == 0 || i + 1 == poses.Count || i % fps == 0)
                     File.AppendAllText(log, $"render {i + 1}/{poses.Count}{Environment.NewLine}");
                 byte[] rgba;
+                renderer.SetParticles(pose.Particles);
                 if (pose.Cameras.Length == 1)
                 {
                     renderer.Draw(pose.Cameras[0], raw);
@@ -214,6 +241,7 @@ internal static class FourDSceneExport
                     var sizes = new List<(int Width, int Height)>();
                     for (var c = 0; c < pose.Cameras.Length; c++)
                     {
+                        renderer.SetParticles(pose.Particles);
                         renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
                         tiles.Add(Flip(raw, width, height));
                         sizes.Add((width, height));
@@ -320,5 +348,6 @@ internal static class FourDSceneExport
         CadRenderView[] Cameras,
         string? Layout,
         Dictionary<string, float>? States,
-        string Fingerprint);
+        string Fingerprint,
+        CadGlowParticle[] Particles);
 }

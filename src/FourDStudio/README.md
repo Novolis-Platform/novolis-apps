@@ -10,7 +10,7 @@ CAD Studio owns `.cadjson` and is where each model is built. Asset Studio owns
 ids and exposed overrides. 4D Studio has no mesh modelling tools.
 
 A new stage opens with a preview camera, empty **Models**, **Cameras**,
-**Lights**, **Paths**, a space skybox, sun, and ambient. Link model attaches a `.cadjson` as
+**Lights**, **Paths**, **Effects**, a space skybox, sun, and ambient. Link model attaches a `.cadjson` as
 one placed object. A stage can hold several models, such as a ship, a station, and a worker bee. Each linked model keeps its own node identities even when CAD hierarchy folders share names. Sub-parts stay selectable for inspection. Their geometry
 is read-only. Hatch open, slide, travel, and lamp intensity are scene states
 on that model instance. CAD cameras stay in the CAD document. Ship and
@@ -36,7 +36,10 @@ The Scene panel writes the time-segment list. Cut jumps to one camera.
 Multicam stacks two or three cameras vertically; four cameras become a 2×2
 layout. A camera on a path rail keeps moving when the scene cuts away and
 back. A model or camera can follow a path spline and a second rail spline:
-the path places it, and the rail banks it for jaunty angles. Hatch, iris
+the path places it, and the rail banks it for jaunty angles. Engine burn
+and glow emitters live on the stage. Attach engine burns places them on
+linked model nozzles; intensity can be keyed so the engines light during
+the take. Hatch, iris
 occurrence, and lamp intensity are scene states on the linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
 through the CAD publication renderer, with the linked model's coatings,
 markings, lights, and the stage skybox. Publication export reloads the model when those

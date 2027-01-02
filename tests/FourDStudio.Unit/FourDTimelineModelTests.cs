@@ -143,4 +143,54 @@ public sealed class FourDTimelineModelTests
         await Assert.That(ship.FollowAlign).IsTrue();
         await Assert.That(track.Keys[^1].Time).IsEqualTo(30);
     }
+
+    [Test]
+    public async Task Attach_engine_burns_to_exhaust_liners()
+    {
+        var document = SceneDocument.CreateStage("Burn");
+        var models = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Models");
+        var ship = new GroupNode { Name = "Ship", ParentId = models.Id };
+        document.Nodes.Add(ship);
+        document.Models!.Add(new StageModel { Name = "Ship", GroupId = ship.Id, Path = "ship.cadjson" });
+        var liner = new MeshNode
+        {
+            Name = "main-engine-exhaust-liner-port",
+            ParentId = ship.Id,
+            Vertices = [-0.2f, 0f, -12.4f, 0.2f, 0f, -12.4f, 0f, 0.2f, -10.4f],
+            Indices = [0, 1, 2],
+        };
+        document.Nodes.Add(liner);
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "main-engine-nozzle/port/exit",
+            ParentId = ship.Id,
+            Vertices = [-0.2f, 0f, -12.52f, 0.2f, 0f, -12.52f, 0f, 0.2f, -12.2f],
+            Indices = [0, 1, 2],
+        });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "main-engine-nozzle/port/tile-01",
+            ParentId = ship.Id,
+            Vertices = [-0.2f, 0f, -12.4f, 0.2f, 0f, -12.4f, 0f, 0.2f, -10.4f],
+            Indices = [0, 1, 2],
+        });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "watch-galley/tap-nozzle",
+            ParentId = ship.Id,
+            Vertices = [1f, 0f, 5f, 1.1f, 0f, 5f, 1f, 0.1f, 5.1f],
+            Indices = [0, 1, 2],
+        });
+
+        var evaluator = new SceneEvaluator();
+        var added = FourDStudioCommands.AttachEngineBurns(document, evaluator);
+        await Assert.That(added).IsEqualTo(1);
+        var emitter = document.Nodes.OfType<EmitterNode>().Single();
+        await Assert.That(emitter.ParentId).IsEqualTo(ship.Id);
+        await Assert.That(emitter.Name).Contains("exit");
+        await Assert.That(emitter.Transform.Position[2]).IsLessThan(-12.5f);
+
+        var again = FourDStudioCommands.AttachEngineBurns(document, evaluator);
+        await Assert.That(again).IsEqualTo(0);
+    }
 }

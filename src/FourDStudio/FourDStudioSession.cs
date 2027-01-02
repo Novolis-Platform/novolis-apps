@@ -21,6 +21,7 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string PlayAction = "play";
     public const string PauseAction = "pause";
     public const string SetEnvironmentAction = "setenvironment";
+    public const string AttachEngineBurnsAction = "attachengineburns";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -93,6 +94,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(PlayAction, "Play the stage animation from the current time"),
             Action(PauseAction, "Pause stage animation playback"),
             Action(SetEnvironmentAction, "Set stage skybox, sun, or ambient", "skybox?; sun?; ambient?"),
+            Action(AttachEngineBurnsAction, "Attach engine burn emitters to linked model nozzles", "nodeId?"),
         ];
         return actions;
     }
@@ -125,6 +127,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 PlayAction => Play(),
                 PauseAction => Pause(),
                 SetEnvironmentAction => SetEnvironment(command),
+                AttachEngineBurnsAction => AttachEngineBurns(command),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
                 SceneSessionActionIds.Delete => DeleteSelection(),
@@ -293,6 +296,15 @@ internal sealed class FourDStudioSession : IAgentHost
         FourDStudioCommands.ApplyEnvironment(document, _scene.RenderSettings);
         _scene.NotifyChanged("environment");
         return Ok(SetEnvironmentAction, "Environment " + (document.Environment.Skybox ?? StageSkybox.Space));
+    }
+
+    private AgentCommandResult AttachEngineBurns(AgentCommand command)
+    {
+        Guid? modelId = Guid.TryParse(command.NodeId ?? command.Get("nodeId"), out var parsed) ? parsed : null;
+        var added = FourDStudioCommands.AttachEngineBurns(_scene.Document, _scene.Evaluator, modelId);
+        _scene.Evaluator.InvalidateWorlds();
+        _scene.NotifyChanged("attachengineburns");
+        return Ok(AttachEngineBurnsAction, $"Attached {added} engine burns.");
     }
 
     private AgentCommandResult SetDuration(AgentCommand command)
