@@ -87,7 +87,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(SetModelStateAction, "Set a linked model state such as hatch open or lamp intensity", "nodeId?; stateId; value"),
             Action(SetAnimationAction, "Evaluate stage animation at time", "time"),
             Action(AddShotAction, "Add a camera cut or multicam shot to the scene program", "time?; cameras"),
-            Action(AddRailAction, "Put a camera on a path rail that keeps moving", "nodeId?; targetId?"),
+            Action(AddRailAction, "Put a camera or model on a path rail, with an optional bank rail", "nodeId?; targetId?; rail?"),
             Action(SetDurationAction, "Set stage duration and keep rail cameras traveling for the full length", "time"),
             Action(PlayAction, "Play the stage animation from the current time"),
             Action(PauseAction, "Pause stage animation playback"),
@@ -256,12 +256,14 @@ internal sealed class FourDStudioSession : IAgentHost
 
     private AgentCommandResult AddRail(AgentCommand command)
     {
-        var cameraId = ParseCameraId(command);
+        var nodeId = ParseRailNodeId(command);
         Guid? splineId = Guid.TryParse(command.TargetId ?? command.Get("targetId"), out var parsed) ? parsed : null;
-        FourDStudioCommands.PutCameraOnRail(_scene.Document, cameraId, splineId);
+        Guid? railId = Guid.TryParse(command.Get("rail") ?? command.SourceId, out var rail) ? rail : null;
+        var align = command.TryGetBool("align", out var alignValue) ? alignValue : (bool?)null;
+        FourDStudioCommands.PutNodeOnRail(_scene.Document, nodeId, splineId, railId, align);
         _scene.Evaluator.InvalidateWorlds();
         _scene.NotifyChanged("rail");
-        return Ok(AddRailAction, "Camera is on the rail.");
+        return Ok(AddRailAction, railId is null ? "Node is on the rail." : "Node is on the path and bank rail.");
     }
 
     private AgentCommandResult Play()
@@ -344,6 +346,7 @@ internal sealed class FourDStudioSession : IAgentHost
             SceneSessionActionIds.SetTransform
             or SceneSessionActionIds.SetVisible
             or SceneSessionActionIds.SetKeyframe
+            or SceneSessionActionIds.SetFollow
             or SceneSessionActionIds.MoveSelection))
             return;
 
@@ -422,6 +425,24 @@ internal sealed class FourDStudioSession : IAgentHost
         if (_scene.Document.ActiveCameraId is Guid active && _scene.Document.Find(active) is CameraNode)
             return active;
         throw new InvalidOperationException("Select a stage camera.");
+    }
+
+    private Guid ParseRailNodeId(AgentCommand command)
+    {
+        var raw = command.NodeId ?? command.Get("nodeId");
+        if (Guid.TryParse(raw, out var id) && _scene.Document.Find(id) is not null)
+        {
+            var model = _scene.Document.FindModel(id) ?? _scene.Document.FindModelForNode(id);
+            return model?.GroupId ?? id;
+        }
+
+        if (_scene.Document.SelectionId is Guid selected)
+        {
+            var model = _scene.Document.FindModel(selected) ?? _scene.Document.FindModelForNode(selected);
+            return model?.GroupId ?? selected;
+        }
+
+        return ParseCameraId(command);
     }
 
     private static bool TryReadTime(AgentCommand command, out float time)

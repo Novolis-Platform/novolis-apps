@@ -121,4 +121,26 @@ public sealed class FourDTimelineModelTests
         await Assert.That(track.Keys[^1].Scalar).IsEqualTo(1);
         await Assert.That(document.Duration).IsEqualTo(30);
     }
+
+    [Test]
+    public async Task Model_can_follow_a_path_and_a_bank_rail()
+    {
+        var document = SceneDocument.CreateStage("Bank");
+        var paths = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Paths");
+        var models = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Models");
+        var ship = new GroupNode { Name = "Ship", ParentId = models.Id };
+        var path = new SplineNode { Name = "Flight", ParentId = paths.Id, Points = [[0, 0, 0], [0, 0, 20]] };
+        var rail = new SplineNode { Name = "Bank", ParentId = paths.Id, Points = [[4, 0, 0], [4, 0, 20]] };
+        document.Nodes.Add(ship);
+        document.Nodes.Add(path);
+        document.Nodes.Add(rail);
+        FourDStudioCommands.PutNodeOnRail(document, ship.Id, path.Id, rail.Id, align: true);
+        FourDStudioCommands.SetDuration(document, 30);
+
+        var track = document.Tracks!.Single(item => item.NodeId == ship.Id && item.Channel == "follow");
+        await Assert.That(ship.FollowSplineId).IsEqualTo(path.Id);
+        await Assert.That(ship.FollowRailSplineId).IsEqualTo(rail.Id);
+        await Assert.That(ship.FollowAlign).IsTrue();
+        await Assert.That(track.Keys[^1].Time).IsEqualTo(30);
+    }
 }

@@ -35,8 +35,9 @@ the take runs.
 The Scene panel writes the time-segment list. Cut jumps to one camera.
 Multicam stacks two or three cameras vertically; four cameras become a 2×2
 layout. A camera on a path rail keeps moving when the scene cuts away and
-back. Hatch, iris occurrence, and lamp intensity are scene states on the
-linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
+back. A model or camera can follow a path spline and a second rail spline:
+the path places it, and the rail banks it for jaunty angles. Hatch, iris
+occurrence, and lamp intensity are scene states on the linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
 through the CAD publication renderer, with the linked model's coatings,
 markings, lights, and the stage skybox. Publication export reloads the model when those
 states change, so an iris can open or a lamp can come up during the take.

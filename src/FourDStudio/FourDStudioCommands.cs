@@ -239,10 +239,10 @@ internal static class FourDStudioCommands
             return;
 
         var duration = Math.Max(scene.Duration, 0.01f);
-        foreach (var camera in scene.Nodes.OfType<CameraNode>().Where(candidate => candidate.FollowSplineId is not null))
+        foreach (var node in scene.Nodes.Where(candidate => candidate.FollowSplineId is not null))
         {
             var track = scene.Tracks.FirstOrDefault(candidate =>
-                candidate.NodeId == camera.Id
+                candidate.NodeId == node.Id
                 && string.Equals(candidate.Channel, "follow", StringComparison.OrdinalIgnoreCase));
             if (track is null)
                 continue;
@@ -277,30 +277,44 @@ internal static class FourDStudioCommands
         }
     }
 
-    public static void PutCameraOnRail(SceneDocument scene, Guid cameraId, Guid? splineId = null)
+    public static void PutCameraOnRail(SceneDocument scene, Guid cameraId, Guid? splineId = null) =>
+        PutNodeOnRail(scene, cameraId, splineId, railId: null, align: false);
+
+    public static void PutNodeOnRail(
+        SceneDocument scene,
+        Guid nodeId,
+        Guid? splineId = null,
+        Guid? railId = null,
+        bool? align = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         SceneDocument.EnsureStage(scene);
-        if (scene.Find(cameraId) is not CameraNode camera)
-            throw new InvalidOperationException("Select a stage camera.");
+        var node = scene.Find(nodeId)
+            ?? throw new InvalidOperationException("Select a camera or model to put on a rail.");
+        if (node is not CameraNode && scene.FindModel(nodeId) is null && scene.FindModelForNode(nodeId) is null
+            && node is not GroupNode)
+            throw new InvalidOperationException("Select a camera or model to put on a rail.");
+
         var spline = splineId is { } id ? scene.Find(id) as SplineNode : null;
         spline ??= scene.SelectionId is { } selected ? scene.Find(selected) as SplineNode : null;
         spline ??= scene.Nodes.OfType<SplineNode>().FirstOrDefault()
-            ?? throw new InvalidOperationException("Add a path before putting a camera on a rail.");
+            ?? throw new InvalidOperationException("Add a path before putting a node on a rail.");
 
-        camera.FollowSplineId = spline.Id;
-        camera.FollowAlign = false;
+        node.FollowSplineId = spline.Id;
+        node.FollowAlign = align ?? node is not CameraNode;
+        if (railId is { } rail && scene.Find(rail) is SplineNode)
+            node.FollowRailSplineId = rail;
         scene.Tracks ??= [];
         var duration = Math.Max(scene.Duration, 6f);
         scene.Duration = duration;
         var track = scene.Tracks.FirstOrDefault(candidate =>
-            candidate.NodeId == camera.Id
+            candidate.NodeId == node.Id
             && string.Equals(candidate.Channel, "follow", StringComparison.OrdinalIgnoreCase));
         if (track is null)
         {
             scene.Tracks.Add(new SceneTrack
             {
-                NodeId = camera.Id,
+                NodeId = node.Id,
                 Channel = "follow",
                 Keys =
                 [
