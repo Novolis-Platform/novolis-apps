@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Modeling;
@@ -15,6 +16,9 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string SetAnimationAction = "setanimation";
     public const string AddShotAction = "addshot";
     public const string AddRailAction = "addrail";
+    public const string SetDurationAction = "setduration";
+    public const string PlayAction = "play";
+    public const string PauseAction = "pause";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -44,9 +48,26 @@ internal sealed class FourDStudioSession : IAgentHost
 
     public SceneSessionService Scene => _scene;
 
+    public event Action? PlayRequested;
+    public event Action? PauseRequested;
+
     public AgentHello Hello() => _scene.Hello();
 
     public AgentSnapshot Snapshot() => _scene.Snapshot();
+
+    public void EvaluateAnimation(float time)
+    {
+        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time);
+        if (dirty)
+        {
+            _scene.Evaluator.InvalidateAll();
+            _scene.NotifyChanged("state");
+        }
+
+        _scene.CommitTime(time);
+        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        ApplyShotCamera(time);
+    }
 
     public AgentActionsResponse Actions()
     {
@@ -61,6 +82,9 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(SetAnimationAction, "Evaluate stage animation at time", "time"),
             Action(AddShotAction, "Add a camera cut or multicam shot to the scene program", "time?; cameras"),
             Action(AddRailAction, "Put a camera on a path rail that keeps moving", "nodeId?; targetId?"),
+            Action(SetDurationAction, "Set stage duration and keep rail cameras traveling for the full length", "time"),
+            Action(PlayAction, "Play the stage animation from the current time"),
+            Action(PauseAction, "Pause stage animation playback"),
         ];
         return actions;
     }
@@ -68,6 +92,8 @@ internal sealed class FourDStudioSession : IAgentHost
     public AgentCommandResult Execute(AgentCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (!Dispatcher.UIThread.CheckAccess())
+            return Dispatcher.UIThread.Invoke(() => Execute(command));
         var id = (command.ActionId ?? string.Empty).Trim().ToLowerInvariant();
         try
         {
@@ -85,6 +111,9 @@ internal sealed class FourDStudioSession : IAgentHost
                 SetAnimationAction or SceneSessionActionIds.SetTime => SetAnimation(command),
                 AddShotAction => AddShot(command),
                 AddRailAction => AddRail(command),
+                SetDurationAction => SetDuration(command),
+                PlayAction => Play(),
+                PauseAction => Pause(),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
                 SceneSessionActionIds.Delete => DeleteSelection(),
@@ -176,7 +205,8 @@ internal sealed class FourDStudioSession : IAgentHost
             return Fail(BindLookAction, "bindlook requires recipeId.");
         var targetId = ParseMeshId(command);
         FourDStudioCommands.BindLook(_scene.Document, targetId, recipeId);
-        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        _scene.Evaluator.InvalidateLook();
+        _scene.NotifyChanged("look");
         return Ok(BindLookAction, "Bound " + recipeId);
     }
 
@@ -189,7 +219,10 @@ internal sealed class FourDStudioSession : IAgentHost
             return Fail(SetModelStateAction, "value required.");
         var nodeId = ParseNodeId(command);
         var written = FourDStudioCommands.SetModelState(_scene.Document, nodeId, stateId, value);
-        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        var time = _scene.CurrentTime;
+        _scene.Evaluator.InvalidateAll();
+        _scene.NotifyChanged("state");
+        _scene.CommitTime(time);
         return Ok(SetModelStateAction, $"{stateId} = {written:0.###}");
     }
 
@@ -197,19 +230,8 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         if (!TryReadTime(command, out var time))
             return Fail(SetAnimationAction, "time required.");
-        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time);
-        if (dirty)
-            _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
-        var evaluated = _scene.Execute(new AgentCommand
-        {
-            ActionId = SceneSessionActionIds.SetTime,
-            Distance = time,
-        }.With("time", time));
-        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
-        ApplyShotCamera(time);
-        return evaluated.Ok
-            ? Ok(SetAnimationAction, $"animation = {time:0.###}s")
-            : evaluated;
+        EvaluateAnimation(time);
+        return Ok(SetAnimationAction, $"animation = {time:0.###}s");
     }
 
     private AgentCommandResult AddShot(AgentCommand command)
@@ -218,9 +240,9 @@ internal sealed class FourDStudioSession : IAgentHost
             time = _scene.CurrentTime;
         var cameras = ParseCameraIds(command);
         var shot = FourDStudioCommands.AddShot(_scene.Document, time, cameras);
-        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        _scene.NotifyChanged("shot");
         return Ok(AddShotAction, shot.CameraIds.Count == 1
-            ? $"Cut at {shot.Time:0.00}s"
+            ? $"Time segment at {shot.Time:0.00}s"
             : $"Multicam {shot.Layout} at {shot.Time:0.00}s");
     }
 
@@ -229,8 +251,30 @@ internal sealed class FourDStudioSession : IAgentHost
         var cameraId = ParseCameraId(command);
         Guid? splineId = Guid.TryParse(command.TargetId ?? command.Get("targetId"), out var parsed) ? parsed : null;
         FourDStudioCommands.PutCameraOnRail(_scene.Document, cameraId, splineId);
-        _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+        _scene.Evaluator.InvalidateWorlds();
+        _scene.NotifyChanged("rail");
         return Ok(AddRailAction, "Camera is on the rail.");
+    }
+
+    private AgentCommandResult Play()
+    {
+        PlayRequested?.Invoke();
+        return Ok(PlayAction, $"playing from {_scene.CurrentTime:0.###}s");
+    }
+
+    private AgentCommandResult Pause()
+    {
+        PauseRequested?.Invoke();
+        return Ok(PauseAction, $"paused at {_scene.CurrentTime:0.###}s");
+    }
+
+    private AgentCommandResult SetDuration(AgentCommand command)
+    {
+        if (!TryReadTime(command, out var duration) && !TryReadValue(command, out duration))
+            return Fail(SetDurationAction, "time required.");
+        FourDStudioCommands.SetDuration(_scene.Document, duration);
+        _scene.NotifyChanged("duration");
+        return Ok(SetDurationAction, $"Duration {duration:0.00}s");
     }
 
     private void ApplyShotCamera(float time)
@@ -238,13 +282,14 @@ internal sealed class FourDStudioSession : IAgentHost
         var frame = StageProgramResolver.Resolve(_scene.Document, time);
         if (frame.Cameras.Count == 0)
             return;
-        if (_scene.Document.ActiveCameraId == frame.Cameras[0].Id)
-            return;
-        _scene.Execute(new AgentCommand
+        var cameraId = frame.Cameras[0].Id;
+        if (_scene.Document.ActiveCameraId != cameraId)
         {
-            ActionId = SceneSessionActionIds.SetActiveCamera,
-            NodeId = frame.Cameras[0].Id.ToString(),
-        });
+            _scene.Document.ActiveCameraId = cameraId;
+            _scene.NotifyChanged("setactivecamera");
+        }
+
+        _scene.RequestLookThrough();
     }
 
     private List<Guid> ParseCameraIds(AgentCommand command)
@@ -295,7 +340,8 @@ internal sealed class FourDStudioSession : IAgentHost
         if (model is not null)
         {
             FourDStudioCommands.UnlinkModel(_scene.Document, model);
-            _scene.ReplaceDocument(_scene.Document, _scene.DocumentPath);
+            _scene.Evaluator.InvalidateAll();
+            _scene.NotifyChanged("unlink");
             return Ok(SceneSessionActionIds.Delete, "Removed " + model.Name + ".");
         }
 
@@ -382,7 +428,7 @@ internal sealed class FourDStudioSession : IAgentHost
         Ok = true,
         ActionId = actionId,
         Message = message,
-        Snapshot = Snapshot(),
+        Snapshot = _scene.Snapshot(includeDocument: false),
     };
 
     private AgentCommandResult Fail(string actionId, string message) => new()
@@ -391,7 +437,7 @@ internal sealed class FourDStudioSession : IAgentHost
         ActionId = actionId,
         Message = message,
         ErrorCode = "fourd",
-        Snapshot = Snapshot(),
+        Snapshot = _scene.Snapshot(includeDocument: false),
     };
 
     private static AgentAction Action(string id, string summary, string parameters = "") => new()

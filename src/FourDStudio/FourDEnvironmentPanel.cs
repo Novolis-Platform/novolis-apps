@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Modeling;
@@ -47,12 +48,20 @@ internal sealed class FourDEnvironmentPanel : UserControl
             },
         };
         AgentProperties.SetId(this, "fourd.environment");
-        _session.Scene.DocumentChanged += Refresh;
+        _session.Scene.DocumentChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                Refresh();
+            else
+                Dispatcher.UIThread.Post(Refresh);
+        };
         Refresh();
     }
 
     public void Refresh()
     {
+        if (_session.Scene.IsTimeTick)
+            return;
         _syncing = true;
         var environment = _session.Scene.Document.Environment ?? new StageEnvironment();
         if (!_skybox.IsFocused)

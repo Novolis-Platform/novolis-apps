@@ -94,9 +94,63 @@ internal static class FourDStudioCommands
         scene.Program.Shots.Add(shot);
         scene.Program.Shots.Sort((a, b) => a.Time.CompareTo(b.Time));
         if (scene.Duration < time)
-            scene.Duration = time;
+            SetDuration(scene, time);
         scene.ModifiedAt = DateTimeOffset.UtcNow;
         return shot;
+    }
+
+    public static void SetDuration(SceneDocument scene, float duration)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        SceneDocument.EnsureStage(scene);
+        scene.Duration = Math.Max(0.01f, duration);
+        StretchRailFollow(scene);
+        scene.ModifiedAt = DateTimeOffset.UtcNow;
+    }
+
+    public static void StretchRailFollow(SceneDocument scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (scene.Tracks is not { Count: > 0 })
+            return;
+
+        var duration = Math.Max(scene.Duration, 0.01f);
+        foreach (var camera in scene.Nodes.OfType<CameraNode>().Where(candidate => candidate.FollowSplineId is not null))
+        {
+            var track = scene.Tracks.FirstOrDefault(candidate =>
+                candidate.NodeId == camera.Id
+                && string.Equals(candidate.Channel, "follow", StringComparison.OrdinalIgnoreCase));
+            if (track is null)
+                continue;
+
+            var keys = track.Keys.OrderBy(key => key.Time).ToList();
+            if (keys.Count == 0)
+            {
+                track.Keys =
+                [
+                    new SceneKeyframe { Time = 0, Scalar = 0 },
+                    new SceneKeyframe { Time = duration, Scalar = 1 },
+                ];
+                continue;
+            }
+
+            if (keys[0].Time > 0.0001f)
+                keys[0].Time = 0;
+            keys[0].Scalar ??= 0;
+
+            var last = keys[^1];
+            if (last.Scalar is not float end || end >= 0.999f)
+            {
+                last.Time = duration;
+                last.Scalar = 1;
+            }
+            else if (last.Time < duration - 0.0001f)
+            {
+                keys.Add(new SceneKeyframe { Time = duration, Scalar = 1 });
+            }
+
+            track.Keys = keys.Where(key => key.Time <= duration + 0.0001f).OrderBy(key => key.Time).ToList();
+        }
     }
 
     public static void PutCameraOnRail(SceneDocument scene, Guid cameraId, Guid? splineId = null)
@@ -111,15 +165,15 @@ internal static class FourDStudioCommands
             ?? throw new InvalidOperationException("Add a path before putting a camera on a rail.");
 
         camera.FollowSplineId = spline.Id;
-        camera.FollowAlign = true;
+        camera.FollowAlign = false;
         scene.Tracks ??= [];
+        var duration = Math.Max(scene.Duration, 6f);
+        scene.Duration = duration;
         var track = scene.Tracks.FirstOrDefault(candidate =>
             candidate.NodeId == camera.Id
             && string.Equals(candidate.Channel, "follow", StringComparison.OrdinalIgnoreCase));
         if (track is null)
         {
-            var duration = Math.Max(scene.Duration, 6f);
-            scene.Duration = duration;
             scene.Tracks.Add(new SceneTrack
             {
                 NodeId = camera.Id,
@@ -132,6 +186,7 @@ internal static class FourDStudioCommands
             });
         }
 
+        StretchRailFollow(scene);
         scene.ModifiedAt = DateTimeOffset.UtcNow;
     }
 
@@ -359,7 +414,18 @@ internal static class FourDStudioCommands
         ApplyOverrides(material);
     }
 
-    public static CadDocument LoadCad(string path) => CadDocumentFile.Open(path);
+    private static readonly Dictionary<string, (DateTime WriteUtc, CadDocument Document)> CadCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static CadDocument LoadCad(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var write = File.GetLastWriteTimeUtc(full);
+        if (CadCache.TryGetValue(full, out var cached) && cached.WriteUtc == write)
+            return cached.Document;
+        var document = CadDocumentFile.Open(full);
+        CadCache[full] = (write, document);
+        return document;
+    }
 
     private static void MergeModel(SceneDocument scene, StageModel model)
     {

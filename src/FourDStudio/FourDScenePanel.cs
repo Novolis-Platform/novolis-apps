@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
@@ -47,17 +48,25 @@ internal sealed class FourDScenePanel : UserControl
                 new TextBlock { Text = "Cameras", FontWeight = Avalonia.Media.FontWeight.SemiBold },
                 _cameras,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { cut, multicam, rail } },
-                new TextBlock { Text = "Shots", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) },
+                new TextBlock { Text = "Time Segments", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) },
                 _shots,
             },
         };
         AgentProperties.SetId(this, "fourd.scene");
-        _session.Scene.DocumentChanged += Refresh;
+        _session.Scene.DocumentChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                Refresh();
+            else
+                Dispatcher.UIThread.Post(Refresh);
+        };
         Refresh();
     }
 
     public void Refresh()
     {
+        if (_session.Scene.IsTimeTick)
+            return;
         var selected = _checks.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToHashSet();
         _cameras.Children.Clear();
         _checks.Clear();
@@ -77,7 +86,7 @@ internal sealed class FourDScenePanel : UserControl
         var shots = _session.Scene.Document.Program?.Shots ?? [];
         if (shots.Count == 0)
         {
-            var empty = new TextBlock { Text = "No cuts yet. Export uses the active camera.", FontSize = 12 };
+            var empty = new TextBlock { Text = "No time segments yet. Export uses the active camera.", FontSize = 12 };
             GraphicalProfileBinding.Bind(empty, TextBlock.ForegroundProperty, Profile.MutedResourceKey);
             _shots.Children.Add(empty);
             return;

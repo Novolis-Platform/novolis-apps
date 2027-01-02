@@ -17,14 +17,22 @@ on that model instance. CAD cameras stay in the CAD document. Ship and
 station lamps stay on the model; stage lights light the shot. Refresh models
 retessellates without throwing away placement, looks, or animation.
 
-The Animation bar keys model placement, path follow, stage-light intensity,
-and the selected part's scene states. Play evaluates those tracks, so a hatch
-can open or a lamp can dim while the shot runs.
+The Animation timeline is a ruler and dope sheet. The Time Segment lane
+paints each camera range as a colored clip named for the live camera. Each
+camera has its own lane and color. Vertical cut lines and flags use the
+incoming camera color. Arrow marks on the lanes show the jump off one
+camera and onto the next. A rail camera keeps a continuous travel line for
+the whole duration, including while another camera is on the cut, and its
+follow keys span the stage length so a 30-second take keeps moving. Keyed
+placement, path follow, stage-light intensity, and scene states appear as
+diamonds. Click or drag the ruler to seek; click a camera lane to select it.
+Play evaluates those tracks, so a hatch can open or a lamp can dim while
+the take runs.
 
-The Scene panel writes the shot list. Cut jumps to one camera. Multicam
-stacks two or three cameras vertically; four cameras become a 2×2 layout.
-A camera on a path rail keeps moving when the scene cuts away and back.
-Export Video renders that program as one MP4.
+The Scene panel writes the time-segment list. Cut jumps to one camera.
+Multicam stacks two or three cameras vertically; four cameras become a 2×2
+layout. A camera on a path rail keeps moving when the scene cuts away and
+back. Export Video renders that program as one MP4.
 
 File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,
 and Dump. `--open` loads a `.stage.json` or a `.nov3djson` dump; `--link` or a

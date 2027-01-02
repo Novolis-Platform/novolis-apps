@@ -1,6 +1,4 @@
-using Novolis.Agent.Core;
 using Novolis.Avalonia.Modeling.Services;
-using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
 using Novolis.Modeling;
 
@@ -29,6 +27,8 @@ internal static class FourDSceneExport
         var restoreCamera = session.Document.ActiveCameraId;
         surface.SetShadedPreview(true);
         surface.Viewport.Camera.FollowDocumentCamera = true;
+        var restoreGizmos = session.RenderSettings.ShowEditorGizmos;
+        session.RenderSettings.ShowEditorGizmos = false;
 
         SceneVideoEncoder? encoder = null;
         try
@@ -36,25 +36,16 @@ internal static class FourDSceneExport
             for (var i = 0; i < frames; i++)
             {
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
-                host.Execute(new AgentCommand
-                {
-                    ActionId = FourDStudioSession.SetAnimationAction,
-                    Distance = time,
-                }.With("time", time));
+                host.EvaluateAnimation(time);
 
                 var frame = StageProgramResolver.Resolve(session.Document, time);
                 var tiles = new List<byte[]>();
                 var sizes = new List<(int Width, int Height)>();
                 foreach (var camera in frame.Cameras)
                 {
-                    session.Execute(new AgentCommand
-                    {
-                        ActionId = SceneSessionActionIds.SetActiveCamera,
-                        NodeId = camera.Id.ToString(),
-                    });
+                    session.Document.ActiveCameraId = camera.Id;
                     surface.Viewport.Camera.ApplyActiveCameraFromDocument();
                     surface.Viewport.RequestPresent();
-                    await Task.Delay(40).ConfigureAwait(true);
                     var capture = await surface.Viewport.CaptureRgbaAsync().ConfigureAwait(true);
                     if (capture is null)
                         throw new InvalidOperationException("Shaded viewport capture failed.");
@@ -81,18 +72,12 @@ internal static class FourDSceneExport
         finally
         {
             encoder?.Dispose();
-            host.Execute(new AgentCommand
-            {
-                ActionId = FourDStudioSession.SetAnimationAction,
-                Distance = restoreTime,
-            }.With("time", restoreTime));
+            session.RenderSettings.ShowEditorGizmos = restoreGizmos;
+            host.EvaluateAnimation(restoreTime);
             if (restoreCamera is { } cameraId)
             {
-                session.Execute(new AgentCommand
-                {
-                    ActionId = SceneSessionActionIds.SetActiveCamera,
-                    NodeId = cameraId.ToString(),
-                });
+                session.Document.ActiveCameraId = cameraId;
+                session.RequestLookThrough();
             }
         }
     }

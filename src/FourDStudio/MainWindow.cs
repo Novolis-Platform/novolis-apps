@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Avalonia.Modeling;
+using Novolis.Avalonia.Modeling.Services;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Avalonia.Modeling.Ui;
 using Novolis.Modeling;
@@ -25,8 +26,13 @@ internal sealed class MainWindow : Window
     private readonly FourDTimelineBar _timeline;
     private readonly Button _playButton;
     private readonly FourDStudioRender _render;
+    private readonly SceneArtifactDumper _artifacts;
     private float _time;
+    private DateTime _playStartedUtc;
+    private float _playOrigin;
     private bool _playing;
+    private bool _dumpBusy;
+    private string? _pendingDump;
 
     public MainWindow(FourDStudioSession host)
     {
@@ -36,22 +42,39 @@ internal sealed class MainWindow : Window
         Width = 1600;
         Height = 960;
         MinWidth = 1100;
-        MinHeight = 640;
+        MinHeight = 720;
         GraphicalProfileBinding.Bind(this, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
         GraphicalProfileBinding.Bind(this, ForegroundProperty, GraphicalProfile.TextResourceKey);
 
         _surface = new SceneEditorSurface(_session, composeDefaultLayout: false, staging: true);
+        _artifacts = new SceneArtifactDumper(
+            _session,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Novolis", "4D Studio"));
         _render = new FourDStudioRender(this, _session, _surface, _host);
         _looks = BuildLookCatalog();
         WireLookHandlers();
-        _play = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        _play.Tick += (_, _) => Advance();
+        _play = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Normal, (_, _) => Advance());
         _playButton = HostButton("Play", TogglePlay, "fourd.play");
         _timeline = new FourDTimelineBar(_host, TogglePlay, message => _surface.StatusBar.SetNotice(message), () => _ = ExportVideoAsync());
         _session.ExportVideoRequested += spec => Dispatcher.UIThread.Post(() => _ = ExportVideoAsync(spec));
+        _host.PlayRequested += () => SetPlaying(true);
+        _host.PauseRequested += () => SetPlaying(false);
 
         Content = BuildLayout();
-        _session.DocumentChanged += RefreshTitle;
+        _session.DumpArtifactsRequested += payload =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                _ = OnDumpAsync(payload);
+            else
+                Dispatcher.UIThread.Post(() => _ = OnDumpAsync(payload), DispatcherPriority.Send);
+        };
+        _session.DocumentChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                RefreshTitle();
+            else
+                Dispatcher.UIThread.Post(RefreshTitle);
+        };
         RefreshTitle();
         KeyDown += OnFileHotkeys;
         Opened += (_, _) =>
@@ -163,6 +186,70 @@ internal sealed class MainWindow : Window
         menu.Items.Add(file);
         menu.Items.Add(render);
         return menu;
+    }
+
+    private async Task OnDumpAsync(string payload)
+    {
+        if (_dumpBusy)
+        {
+            _pendingDump = payload;
+            return;
+        }
+        _dumpBusy = true;
+        try
+        {
+            var kind = payload;
+            var root = _artifacts.DataRoot;
+            var exactDumpsDir = false;
+            var pipe = payload.IndexOf('|');
+            if (pipe >= 0)
+            {
+                kind = payload[..pipe];
+                var overrideRoot = payload[(pipe + 1)..].Trim();
+                if (!string.IsNullOrWhiteSpace(overrideRoot))
+                {
+                    root = overrideRoot;
+                    exactDumpsDir = true;
+                }
+            }
+
+            var dumper = !exactDumpsDir && string.Equals(root, _artifacts.DataRoot, StringComparison.OrdinalIgnoreCase)
+                ? _artifacts
+                : new SceneArtifactDumper(_session, root, dataRootIsDumpsDirectory: exactDumpsDir);
+
+            var hideGizmos = kind is "viewport" or "dumpviewport";
+            var restoreGizmos = _session.RenderSettings.ShowEditorGizmos;
+            if (hideGizmos)
+            {
+                _surface.Viewport.Camera.ApplyActiveCameraFromDocument();
+                _session.RenderSettings.ShowEditorGizmos = false;
+            }
+
+            try
+            {
+                var result = await dumper.DumpAsync(kind, this, _surface.Viewport).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Notice($"dumped {result.Kind} → {result.ManifestPath}");
+                    if (exactDumpsDir)
+                        SceneFileActions.LastDumpDirectory = root;
+                });
+            }
+            finally
+            {
+                if (hideGizmos)
+                    Dispatcher.UIThread.Post(() => _session.RenderSettings.ShowEditorGizmos = restoreGizmos);
+            }
+        }
+        finally
+        {
+            _dumpBusy = false;
+            if (_pendingDump is { } next)
+            {
+                _pendingDump = null;
+                Dispatcher.UIThread.Post(() => _ = OnDumpAsync(next));
+            }
+        }
     }
 
     private void Notice(string message) => _surface.StatusBar.SetNotice(message);
@@ -447,12 +534,19 @@ internal sealed class MainWindow : Window
         return looks;
     }
 
-    private void TogglePlay()
+    private void TogglePlay() => SetPlaying(!_playing);
+
+    private void SetPlaying(bool playing)
     {
-        _playing = !_playing;
+        if (_playing == playing)
+            return;
+
+        _playing = playing;
         if (_playing)
         {
             _time = _session.CurrentTime;
+            _playOrigin = _time;
+            _playStartedUtc = DateTime.UtcNow;
             _play.Start();
         }
         else
@@ -470,14 +564,15 @@ internal sealed class MainWindow : Window
         var duration = Math.Max(_session.Document.Duration, SceneTimeEvaluator.Duration(_session.Document));
         if (duration <= 0)
             duration = 6f;
-        _time += 0.033f;
+        _time = _playOrigin + (float)(DateTime.UtcNow - _playStartedUtc).TotalSeconds;
         if (_time > duration)
-            _time = 0;
-        _host.Execute(new Novolis.Agent.Core.AgentCommand
         {
-            ActionId = FourDStudioSession.SetAnimationAction,
-            Distance = _time,
-        }.With("time", _time));
+            _time = 0;
+            _playOrigin = 0;
+            _playStartedUtc = DateTime.UtcNow;
+        }
+
+        _host.EvaluateAnimation(_time);
         _timeline.Refresh();
         _surface.StatusBar.SetNotice($"animation = {_time:0.00}s");
     }

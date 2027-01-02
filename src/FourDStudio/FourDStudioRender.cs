@@ -85,9 +85,9 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         if (_host is null)
             _session.Execute(command);
         else
-            _host.Execute(command);
+            _host.EvaluateAnimation(time);
         _surface.Viewport.RequestPresent();
-        await Task.Delay(40, cancellation);
+        _ = await _surface.Viewport.CaptureRgbaAsync().WaitAsync(cancellation);
     }
 
     public async Task<string> RenderCurrentAsync(CancellationToken cancellation = default)

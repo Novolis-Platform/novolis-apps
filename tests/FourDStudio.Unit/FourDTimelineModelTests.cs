@@ -1,0 +1,124 @@
+using FourDStudio;
+using Novolis.Modeling;
+
+namespace FourDStudio.Unit;
+
+public sealed class FourDTimelineModelTests
+{
+    [Test]
+    public async Task Shot_clips_run_until_the_next_cut_and_mark_camera_jumps()
+    {
+        var document = SceneDocument.CreateStage("Cuts");
+        var wide = document.Nodes.OfType<CameraNode>().First();
+        var close = new CameraNode { Name = "Close", ParentId = wide.ParentId };
+        document.Nodes.Add(close);
+        document.Duration = 6;
+        document.Program = new StageProgram
+        {
+            Shots =
+            [
+                new StageShot { Time = 0, CameraIds = [wide.Id] },
+                new StageShot { Time = 1.5f, CameraIds = [close.Id] },
+                new StageShot { Time = 4.5f, CameraIds = [wide.Id, close.Id] },
+            ],
+        };
+
+        var clips = FourDTimelineModel.Clips(document, 6);
+        await Assert.That(clips).Count().IsEqualTo(3);
+        await Assert.That(clips[0].Start).IsEqualTo(0);
+        await Assert.That(clips[0].End).IsEqualTo(1.5f);
+        await Assert.That(clips[1].CameraIds[0]).IsEqualTo(close.Id);
+        await Assert.That(clips[2].CameraIds).Count().IsEqualTo(2);
+        await Assert.That(clips[2].End).IsEqualTo(6);
+
+        var cuts = FourDTimelineModel.Cuts(document, 6);
+        await Assert.That(cuts.Select(cut => cut.Time)).IsEquivalentTo([0f, 1.5f, 4.5f]);
+
+        var lanes = FourDTimelineModel.CameraLanes(document, 6);
+        var closeLane = lanes.First(lane => lane.Id == close.Id);
+        await Assert.That(closeLane.Live).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Rail_camera_stays_marked_while_another_camera_is_live()
+    {
+        var document = SceneDocument.CreateStage("Rail");
+        var wide = document.Nodes.OfType<CameraNode>().First();
+        var rail = new CameraNode { Name = "Rail", ParentId = wide.ParentId, FollowSplineId = Guid.NewGuid() };
+        document.Nodes.Add(rail);
+        document.Duration = 6;
+        document.Program = new StageProgram
+        {
+            Shots =
+            [
+                new StageShot { Time = 0, CameraIds = [wide.Id] },
+                new StageShot { Time = 2, CameraIds = [rail.Id] },
+            ],
+        };
+
+        var lane = FourDTimelineModel.CameraLanes(document, 6).First(item => item.Id == rail.Id);
+        await Assert.That(lane.Rail).IsTrue();
+        await Assert.That(lane.Live).Count().IsEqualTo(1);
+        await Assert.That(lane.Live[0].Start).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Thirty_second_program_starts_and_ends_on_the_rail_camera()
+    {
+        var document = SceneDocument.CreateStage("RailShow");
+        var preview = document.Nodes.OfType<CameraNode>().First();
+        var rail = new CameraNode { Name = "Model 9 rail", ParentId = preview.ParentId, FollowSplineId = Guid.NewGuid() };
+        var bow = new CameraNode { Name = "Bow", ParentId = preview.ParentId };
+        var high = new CameraNode { Name = "High", ParentId = preview.ParentId };
+        document.Nodes.Add(rail);
+        document.Nodes.Add(bow);
+        document.Nodes.Add(high);
+        FourDStudioCommands.SetDuration(document, 30);
+        document.Program = new StageProgram
+        {
+            Shots =
+            [
+                new StageShot { Time = 0, CameraIds = [rail.Id] },
+                new StageShot { Time = 7, CameraIds = [bow.Id] },
+                new StageShot { Time = 14, CameraIds = [high.Id] },
+                new StageShot { Time = 24, CameraIds = [rail.Id] },
+            ],
+        };
+
+        var clips = FourDTimelineModel.Clips(document, 30);
+        await Assert.That(clips).Count().IsEqualTo(4);
+        await Assert.That(clips[0].CameraIds[0]).IsEqualTo(rail.Id);
+        await Assert.That(clips[0].End).IsEqualTo(7);
+        await Assert.That(clips[^1].CameraIds[0]).IsEqualTo(rail.Id);
+        await Assert.That(clips[^1].Start).IsEqualTo(24);
+        await Assert.That(clips[^1].End).IsEqualTo(30);
+
+        var jumps = FourDTimelineModel.Jumps(document, 30);
+        await Assert.That(jumps.Select(jump => jump.Time)).IsEquivalentTo([7f, 14f, 24f]);
+        await Assert.That(jumps[0].FromCameraIds[0]).IsEqualTo(rail.Id);
+        await Assert.That(jumps[^1].ToCameraIds[0]).IsEqualTo(rail.Id);
+
+        var railLane = FourDTimelineModel.CameraLanes(document, 30).First(lane => lane.Id == rail.Id);
+        await Assert.That(railLane.Rail).IsTrue();
+        await Assert.That(railLane.Live).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Rail_follow_keys_span_the_full_stage_duration()
+    {
+        var document = SceneDocument.CreateStage("RailDuration");
+        var camera = document.Nodes.OfType<CameraNode>().First();
+        var spline = new SplineNode { Name = "Orbit", ParentId = camera.ParentId, Closed = true };
+        document.Nodes.Add(spline);
+        FourDStudioCommands.PutCameraOnRail(document, camera.Id, spline.Id);
+        FourDStudioCommands.SetDuration(document, 30);
+
+        var track = document.Tracks!.Single(item => item.NodeId == camera.Id && item.Channel == "follow");
+        await Assert.That(camera.FollowAlign).IsFalse();
+        await Assert.That(track.Keys[0].Time).IsEqualTo(0);
+        await Assert.That(track.Keys[0].Scalar).IsEqualTo(0);
+        await Assert.That(track.Keys[^1].Time).IsEqualTo(30);
+        await Assert.That(track.Keys[^1].Scalar).IsEqualTo(1);
+        await Assert.That(document.Duration).IsEqualTo(30);
+    }
+}

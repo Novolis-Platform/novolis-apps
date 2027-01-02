@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
 using Novolis.Cad.Primitives;
@@ -33,12 +34,20 @@ internal sealed class FourDModelStatePanel : UserControl
             Children = { title, _empty, _rows },
         };
         AgentProperties.SetId(this, "fourd.modelState");
-        _session.Scene.DocumentChanged += Refresh;
+        _session.Scene.DocumentChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                Refresh();
+            else
+                Dispatcher.UIThread.Post(Refresh);
+        };
         Refresh();
     }
 
     public void Refresh()
     {
+        if (_session.Scene.IsTimeTick)
+            return;
         _rows.Children.Clear();
         var document = _session.Scene.Document;
         StageModel? model = null;

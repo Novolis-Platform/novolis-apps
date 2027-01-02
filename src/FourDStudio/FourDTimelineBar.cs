@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
@@ -21,8 +22,7 @@ internal sealed class FourDTimelineBar : UserControl
     private readonly Button _play;
     private readonly TextBox _time;
     private readonly TextBox _duration;
-    private readonly Slider _scrub;
-    private readonly TextBlock _tracks;
+    private readonly FourDTimelineCanvas _canvas;
     private bool _syncing;
     private bool _playing;
 
@@ -56,59 +56,55 @@ internal sealed class FourDTimelineBar : UserControl
                 CommitDuration();
         };
 
-        _scrub = new Slider
-        {
-            Minimum = 0,
-            Maximum = 6,
-            MinWidth = 280,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        AgentProperties.SetId(_scrub, "fourd.timeline.scrub");
-        _scrub.PropertyChanged += (_, e) =>
-        {
-            if (_syncing || e.Property != RangeBase.ValueProperty)
-                return;
-            Seek((float)_scrub.Value);
-        };
-
-        _tracks = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            FontSize = 12,
-        };
-        GraphicalProfileBinding.Bind(_tracks, TextBlock.ForegroundProperty, Profile.MutedResourceKey);
-        AgentProperties.SetId(_tracks, "fourd.timeline.tracks");
+        _canvas = new FourDTimelineCanvas();
+        AgentProperties.SetId(_canvas, "fourd.timeline.canvas");
+        _canvas.SeekRequested += Seek;
+        _canvas.CameraSelected += SelectCamera;
 
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Margin = new Thickness(8, 6),
+            Margin = new Thickness(8, 6, 8, 4),
             Children =
             {
                 start, previous, _play, next, end,
                 Label("Animation"), _time,
-                _scrub,
                 Label("Duration"), _duration,
                 key,
                 cut,
                 export,
-                _tracks,
             },
         };
+
+        var layout = new DockPanel();
+        DockPanel.SetDock(row, Dock.Top);
+        layout.Children.Add(row);
+        layout.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            MaxHeight = 320,
+            Content = _canvas,
+        });
 
         var border = new Border
         {
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = row,
+            Child = layout,
         };
         GraphicalProfileBinding.Bind(border, Border.BackgroundProperty, Profile.SurfaceResourceKey);
         GraphicalProfileBinding.Bind(border, Border.BorderBrushProperty, Profile.BorderResourceKey);
         Content = border;
         AgentProperties.SetId(this, "fourd.timeline");
 
-        _session.DocumentChanged += Refresh;
+        _session.DocumentChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                Refresh();
+            else
+                Dispatcher.UIThread.Post(Refresh);
+        };
         Refresh();
     }
 
@@ -123,13 +119,11 @@ internal sealed class FourDTimelineBar : UserControl
     {
         _syncing = true;
         var duration = WorkingDuration();
-        _scrub.Maximum = Math.Max(duration, 0.01);
-        _scrub.Value = Math.Clamp(_session.CurrentTime, 0, duration);
         if (!_time.IsFocused)
             _time.Text = _session.CurrentTime.ToString("0.00", CultureInfo.InvariantCulture);
         if (!_duration.IsFocused)
             _duration.Text = duration.ToString("0.00", CultureInfo.InvariantCulture);
-        _tracks.Text = TrackSummary();
+        _canvas.Bind(_session.Document, _session.CurrentTime);
         _syncing = false;
     }
 
@@ -277,8 +271,20 @@ internal sealed class FourDTimelineBar : UserControl
         return _host.Execute(command);
     }
 
+    private void SelectCamera(Guid cameraId)
+    {
+        _host.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.Select,
+            NodeId = cameraId.ToString(),
+        });
+        Refresh();
+    }
+
     private void Seek(float time)
     {
+        if (_syncing)
+            return;
         var duration = WorkingDuration();
         time = Math.Clamp(time, 0, duration);
         var result = _host.Execute(new AgentCommand
@@ -310,7 +316,7 @@ internal sealed class FourDTimelineBar : UserControl
             return;
         }
 
-        _session.Document.Duration = duration;
+        FourDStudioCommands.SetDuration(_session.Document, duration);
         if (_session.CurrentTime > duration)
             Seek(duration);
         else
@@ -372,25 +378,6 @@ internal sealed class FourDTimelineBar : UserControl
             .Distinct()
             .OrderBy(time => time)
             .ToList();
-    }
-
-    private string TrackSummary()
-    {
-        var tracks = _session.Document.Tracks;
-        var shots = _session.Document.Program?.Shots.Count ?? 0;
-        if (tracks is not { Count: > 0 })
-            return shots == 0 ? "No keys" : $"{shots} shots";
-
-        if (_session.Document.SelectionId is Guid id && _session.Document.Find(id) is { } node)
-        {
-            var owned = tracks.Where(track => track.NodeId == id).ToList();
-            if (owned.Count == 0)
-                return $"{node.Name}: no keys";
-            return $"{node.Name}: " + string.Join(" · ", owned.Select(track =>
-                $"{track.Channel} {string.Join(", ", track.Keys.OrderBy(key => key.Time).Select(key => key.Time.ToString("0.##", CultureInfo.InvariantCulture)))}"));
-        }
-
-        return $"{tracks.Count} tracks";
     }
 
     private float WorkingDuration()
