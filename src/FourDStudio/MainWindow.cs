@@ -538,7 +538,7 @@ internal sealed class MainWindow : Window
 
     private void SetPlaying(bool playing)
     {
-        if (_playing == playing)
+        if (_playing == playing && playing)
             return;
 
         _playing = playing;
@@ -561,6 +561,12 @@ internal sealed class MainWindow : Window
 
     private void Advance()
     {
+        if (!_playing)
+        {
+            _play.Stop();
+            return;
+        }
+
         var duration = Math.Max(_session.Document.Duration, SceneTimeEvaluator.Duration(_session.Document));
         if (duration <= 0)
             duration = 6f;

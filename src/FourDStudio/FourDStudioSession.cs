@@ -504,7 +504,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Path = Path.GetFullPath(path),
         };
         var prepared = FourDStudioCommands.PrepareModel(model);
-        return Dispatcher.UIThread.Invoke(() =>
+        Dispatcher.UIThread.Invoke(() =>
         {
             var scene = _scene.Document;
             SceneDocument.EnsureStage(scene);
@@ -521,9 +521,22 @@ internal sealed class FourDStudioSession : IAgentHost
             }
 
             FourDStudioCommands.FinishModelMutation(scene);
-            _scene.ReplaceDocument(scene, _scene.DocumentPath);
+        });
+        return InstallWarmed(LinkCadAction, "Linked " + Path.GetFileName(path));
+    }
+
+    AgentCommandResult InstallWarmed(string actionId, string message)
+    {
+        var document = Dispatcher.UIThread.Invoke(() => _scene.Document);
+        var path = Dispatcher.UIThread.Invoke(() => _scene.DocumentPath);
+        var evaluator = new SceneEvaluator();
+        evaluator.Bind(document);
+        evaluator.Warm();
+        return Dispatcher.UIThread.Invoke(() =>
+        {
+            _scene.ReplacePrepared(document, path, evaluator);
             FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
-            return Ok(LinkCadAction, "Linked " + Path.GetFileName(path));
+            return Ok(actionId, message);
         });
     }
 
@@ -531,15 +544,21 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         var models = Dispatcher.UIThread.Invoke(() =>
             (_scene.Document.Models ?? []).Select(CloneModel).ToList());
-        var prepared = models
-            .Where(model => !string.IsNullOrWhiteSpace(model.Path) && File.Exists(model.Path))
-            .Select(FourDStudioCommands.PrepareModel)
-            .ToList();
-        return Dispatcher.UIThread.Invoke(() =>
+        var prepared = new List<FourDStudioCommands.PreparedModel>();
+        foreach (var model in models.Where(model => !string.IsNullOrWhiteSpace(model.Path) && File.Exists(model.Path)))
         {
-            ApplyPreparedModels(prepared);
-            return Ok(RefreshCadAction, "CAD models refreshed");
-        });
+            try
+            {
+                prepared.Add(FourDStudioCommands.PrepareModel(model));
+            }
+            catch (InvalidDataException)
+            {
+                // Keep the live meshes when a linked definition needs a fresh approval pin.
+            }
+        }
+
+        Dispatcher.UIThread.Invoke(() => ApplyPreparedModels(prepared));
+        return InstallWarmed(RefreshCadAction, "CAD models refreshed");
     }
 
     AgentCommandResult SetModelStateOffUi(AgentCommand command)
@@ -608,9 +627,6 @@ internal sealed class FourDStudioSession : IAgentHost
         }
 
         FourDStudioCommands.FinishModelMutation(_scene.Document);
-        _scene.Evaluator.InvalidateAll();
-        _scene.NotifyChanged("state");
-        FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
     }
 
     static StageModel CloneModel(StageModel model) => new()

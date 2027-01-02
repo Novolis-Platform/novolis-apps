@@ -72,28 +72,22 @@ internal static class FourDStudioCommands
             return;
         if (scene.Models.All(model => string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path)))
             return;
-        try
+        foreach (var model in scene.Models.ToList())
         {
-            RefreshCad(scene);
-        }
-        catch (InvalidDataException) when (HasEmbeddedModelMeshes(scene))
-        {
-            // Keep the meshes already stored on the stage when a linked CAD
-            // definition has moved and needs a fresh approval pin.
-        }
-    }
-
-    static bool HasEmbeddedModelMeshes(SceneDocument scene)
-    {
-        if (scene.Models is not { Count: > 0 })
-            return false;
-        foreach (var model in scene.Models)
-        {
-            if (model.EntityIds.Any(id => id != model.GroupId && scene.Find(id) is MeshNode))
-                return true;
+            if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+                continue;
+            try
+            {
+                ApplyPreparedModel(scene, PrepareModel(scene, model));
+            }
+            catch (InvalidDataException) when (model.EntityIds.Any(id => id != model.GroupId && scene.Find(id) is MeshNode))
+            {
+                // Keep the meshes already stored on the stage when a linked CAD
+                // definition has moved and needs a fresh approval pin.
+            }
         }
 
-        return false;
+        FinishModelMutation(scene);
     }
 
     public static void SaveStage(SceneDocument scene, string path)

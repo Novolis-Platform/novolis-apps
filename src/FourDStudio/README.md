@@ -11,7 +11,7 @@ ids and exposed overrides. 4D Studio has no mesh modelling tools.
 
 A new stage opens with a preview camera, empty **Models**, **Cameras**,
 **Lights**, **Paths**, a space skybox, sun, and ambient. Link model attaches a `.cadjson` as
-one placed object. Sub-parts stay selectable for inspection. Their geometry
+one placed object. A stage can hold several models, such as a ship and a station. Sub-parts stay selectable for inspection. Their geometry
 is read-only. Hatch open, slide, travel, and lamp intensity are scene states
 on that model instance. CAD cameras stay in the CAD document. Ship and
 station lamps stay on the model; stage lights light the shot. The
