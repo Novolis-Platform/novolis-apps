@@ -1,4 +1,5 @@
 using FourDStudio;
+using Novolis.Cad.Primitives;
 using Novolis.Modeling;
 
 namespace FourDStudio.Unit;
@@ -145,6 +146,24 @@ public sealed class FourDTimelineModelTests
     }
 
     [Test]
+    public async Task Camera_can_look_at_a_model_while_riding_a_rail()
+    {
+        var document = SceneDocument.CreateStage("LookAt");
+        var paths = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Paths");
+        var models = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Models");
+        var cameras = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Cameras");
+        var ship = new GroupNode { Name = "Ship", ParentId = models.Id };
+        var camera = new CameraNode { Name = "Chase", ParentId = cameras.Id };
+        var path = new SplineNode { Name = "Chase Path", ParentId = paths.Id, Points = [[0, 4, 0], [0, 4, 20]] };
+        document.Nodes.Add(ship);
+        document.Nodes.Add(camera);
+        document.Nodes.Add(path);
+        FourDStudioCommands.PutNodeOnRail(document, camera.Id, path.Id, align: false, lookAtId: ship.Id);
+        await Assert.That(camera.FollowLookAtId).IsEqualTo(ship.Id);
+        await Assert.That(camera.FollowAlign).IsFalse();
+    }
+
+    [Test]
     public async Task Attach_engine_burns_to_exhaust_liners()
     {
         var document = SceneDocument.CreateStage("Burn");
@@ -181,6 +200,13 @@ public sealed class FourDTimelineModelTests
             Vertices = [1f, 0f, 5f, 1.1f, 0f, 5f, 1f, 0.1f, 5.1f],
             Indices = [0, 1, 2],
         });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "WB-RCS-P-AFT-PAD",
+            ParentId = ship.Id,
+            Vertices = [1.4f, 0f, -1f, 1.5f, 0f, -1f, 1.4f, 0.1f, -0.9f],
+            Indices = [0, 1, 2],
+        });
 
         var evaluator = new SceneEvaluator();
         var added = FourDStudioCommands.AttachEngineBurns(document, evaluator);
@@ -192,5 +218,60 @@ public sealed class FourDTimelineModelTests
 
         var again = FourDStudioCommands.AttachEngineBurns(document, evaluator);
         await Assert.That(again).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Attach_engine_burns_to_aft_rcs_pods_when_a_model_has_no_main_nozzle()
+    {
+        var document = SceneDocument.CreateStage("BeeBurn");
+        var models = document.Nodes.OfType<GroupNode>().First(group => group.Name == "Models");
+        var bee = new GroupNode { Name = "Bee", ParentId = models.Id };
+        document.Nodes.Add(bee);
+        document.Models!.Add(new StageModel { Name = "Bee", GroupId = bee.Id, Path = "bee.cadjson" });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "WB-RCS-P-AFT-POD",
+            ParentId = bee.Id,
+            Vertices = [-1.8f, 0.4f, -1.9f, -1.6f, 0.4f, -1.9f, -1.7f, 0.6f, -1.7f],
+            Indices = [0, 1, 2],
+        });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "WB-RCS-S-AFT-POD",
+            ParentId = bee.Id,
+            Vertices = [1.6f, 0.4f, -1.9f, 1.8f, 0.4f, -1.9f, 1.7f, 0.6f, -1.7f],
+            Indices = [0, 1, 2],
+        });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "WB-RCS-P-AFT-PAD",
+            ParentId = bee.Id,
+            Vertices = [-1.5f, 0.4f, -1.6f, -1.4f, 0.4f, -1.6f, -1.45f, 0.5f, -1.5f],
+            Indices = [0, 1, 2],
+        });
+        document.Nodes.Add(new MeshNode
+        {
+            Name = "WB-RCS-P-FWD-POD",
+            ParentId = bee.Id,
+            Vertices = [-1.8f, 0.4f, 1.4f, -1.6f, 0.4f, 1.4f, -1.7f, 0.6f, 1.6f],
+            Indices = [0, 1, 2],
+        });
+
+        var added = FourDStudioCommands.AttachEngineBurns(document, new SceneEvaluator());
+        await Assert.That(added).IsEqualTo(2);
+        var emitters = document.Nodes.OfType<EmitterNode>().ToArray();
+        await Assert.That(emitters).Count().IsEqualTo(2);
+        await Assert.That(emitters.All(emitter => emitter.Name.Contains("AFT-POD"))).IsTrue();
+        await Assert.That(emitters.All(emitter => emitter.Scale < 0.3f)).IsTrue();
+    }
+
+    [Test]
+    public async Task Publication_export_converts_stage_vertical_fov_to_horizontal()
+    {
+        var horizontal = FourDSceneExport.HorizontalFovFromVertical(38, 16.0 / 9.0);
+        await Assert.That(horizontal).IsGreaterThan(60);
+        await Assert.That(horizontal).IsLessThan(66);
+        var roundTrip = CadCameraOptics.VerticalFovDeg(horizontal, 16.0 / 9.0);
+        await Assert.That(roundTrip).IsEqualTo(38).Within(0.01);
     }
 }

@@ -89,7 +89,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(SetModelStateAction, "Set a linked model state such as hatch open or lamp intensity", "nodeId?; stateId; value"),
             Action(SetAnimationAction, "Evaluate stage animation at time", "time"),
             Action(AddShotAction, "Add a camera cut or multicam shot to the scene program", "time?; cameras"),
-            Action(AddRailAction, "Put a camera or model on a path rail, with an optional bank rail", "nodeId?; targetId?; rail?"),
+            Action(AddRailAction, "Put a camera or model on a path rail, with an optional bank rail and camera look-at", "nodeId?; targetId?; rail?; lookAt?"),
             Action(SetDurationAction, "Set stage duration and keep rail cameras traveling for the full length", "time"),
             Action(PlayAction, "Play the stage animation from the current time"),
             Action(PauseAction, "Pause stage animation playback"),
@@ -263,8 +263,9 @@ internal sealed class FourDStudioSession : IAgentHost
         var nodeId = ParseRailNodeId(command);
         Guid? splineId = Guid.TryParse(command.TargetId ?? command.Get("targetId"), out var parsed) ? parsed : null;
         Guid? railId = Guid.TryParse(command.Get("rail") ?? command.SourceId, out var rail) ? rail : null;
+        Guid? lookAtId = Guid.TryParse(command.Get("lookAt"), out var lookAt) ? lookAt : null;
         var align = command.TryGetBool("align", out var alignValue) ? alignValue : (bool?)null;
-        FourDStudioCommands.PutNodeOnRail(_scene.Document, nodeId, splineId, railId, align);
+        FourDStudioCommands.PutNodeOnRail(_scene.Document, nodeId, splineId, railId, align, lookAtId);
         _scene.Evaluator.InvalidateWorlds();
         _scene.NotifyChanged("rail");
         return Ok(AddRailAction, railId is null ? "Node is on the rail." : "Node is on the path and bank rail.");
@@ -366,6 +367,8 @@ internal sealed class FourDStudioSession : IAgentHost
         Guid? id = Guid.TryParse(command.NodeId ?? command.Get("nodeId"), out var parsed) ? parsed : _scene.Document.SelectionId;
         if (id is not Guid nodeId)
             return;
+        if (_scene.Document.Find(nodeId) is EmitterNode)
+            return;
         var model = _scene.Document.FindModel(nodeId) ?? _scene.Document.FindModelForNode(nodeId);
         if (model is null)
             return;
@@ -385,7 +388,8 @@ internal sealed class FourDStudioSession : IAgentHost
             return Ok(SceneSessionActionIds.Delete, "Removed " + model.Name + ".");
         }
 
-        if (_scene.Document.FindModelForNode(id) is not null)
+        if (_scene.Document.Find(id) is not EmitterNode
+            && _scene.Document.FindModelForNode(id) is not null)
             return Fail(SceneSessionActionIds.Delete, "Linked model parts stay in the CAD file. Delete the model to unlink it.");
 
         return AfterStageMutation(_scene.Execute(new AgentCommand

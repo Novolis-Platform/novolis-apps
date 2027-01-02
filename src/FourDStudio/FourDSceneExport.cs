@@ -42,9 +42,9 @@ internal static class FourDSceneExport
 
         try
         {
-            var model = session.Document.Models is { Count: 1 } models ? models[0] : null;
-            if (model is null || string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
-                throw new InvalidOperationException("Publication export needs one linked CAD model.");
+            var models = LinkedModels(session.Document);
+            if (models.Count == 0)
+                throw new InvalidOperationException("Publication export needs at least one linked CAD model.");
 
             var poses = new List<FramePose>(frames);
             var log = path + ".export.log";
@@ -54,7 +54,8 @@ internal static class FourDSceneExport
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
                 host.EvaluateAnimation(time, refreshModels: false, present: false);
                 session.Evaluator.InvalidateWorlds();
-                poses.Add(CapturePose(session, time, model));
+                _ = session.Evaluator.Cache;
+                poses.Add(CapturePose(session, time, models));
                 if (i == 0 || i + 1 == frames || i % 24 == 0)
                 {
                     notice?.Invoke($"Preparing {i + 1}/{frames}…");
@@ -67,7 +68,7 @@ internal static class FourDSceneExport
 
             File.AppendAllText(log, $"render {poses.Count} frames{Environment.NewLine}");
             var skybox = session.Document.Environment?.Skybox;
-            await Task.Run(() => RenderPublication(model, poses, path, width, height, fps, notice, log, skybox))
+            await Task.Run(() => RenderPublication(poses, path, width, height, fps, notice, log, skybox))
                 .ConfigureAwait(true);
             File.AppendAllText(log, $"done {path}{Environment.NewLine}");
             return path;
@@ -89,40 +90,59 @@ internal static class FourDSceneExport
         }
     }
 
-    static FramePose CapturePose(SceneSessionService session, float time, StageModel model)
+    static List<StageModel> LinkedModels(SceneDocument document)
+    {
+        var models = new List<StageModel>();
+        foreach (var model in document.Models ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+                throw new InvalidOperationException($"Linked CAD model is missing: {model.Name}.");
+            models.Add(model);
+        }
+
+        return models;
+    }
+
+    static FramePose CapturePose(SceneSessionService session, float time, IReadOnlyList<StageModel> models)
     {
         var document = session.Document;
         var frame = StageProgramResolver.Resolve(document, time);
         if (frame.Cameras.Count == 0)
             throw new InvalidOperationException("The scene has no camera to render.");
         var cameras = frame.Cameras.Select(camera => ToView(session, camera)).ToArray();
+        var captured = new ModelCapture[models.Count];
+        for (var i = 0; i < models.Count; i++)
+            captured[i] = CaptureModel(session, models[i]);
+        var particles = CaptureParticles(session, time);
+        return new FramePose(time, cameras, frame.Layout, captured, Fingerprint(captured), StateFingerprint(captured), particles);
+    }
+
+    static ModelCapture CaptureModel(SceneSessionService session, StageModel model)
+    {
         var states = model.States is { Count: > 0 }
             ? Quantize(model.States)
             : null;
-        var particles = CaptureParticles(session, model);
-        return new FramePose(time, cameras, frame.Layout, states, Fingerprint(states), particles);
+        var world = Matrix4x4.Identity;
+        if (session.Evaluator.Worlds.TryGetValue(model.GroupId, out var evaluated))
+            world = evaluated;
+        else if (session.Document.Find(model.GroupId) is { } group)
+            world = WorldOf(session.Document, group);
+        var folder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
+        return new ModelCapture(model.Path, folder, states, world, Fingerprint(states) + "|" + PoseKey(world));
     }
 
-    static CadGlowParticle[] CaptureParticles(SceneSessionService session, StageModel model)
+    static CadGlowParticle[] CaptureParticles(SceneSessionService session, float time)
     {
         var particles = new List<SceneParticle>();
-        SceneParticleField.Evaluate(session.Document, session.Evaluator.Worlds, session.CurrentTime, particles);
+        SceneParticleField.Evaluate(session.Document, session.Evaluator.Worlds, time, particles);
         if (particles.Count == 0)
             return [];
-
-        Matrix4x4? inverse = null;
-        if (session.Document.Find(model.GroupId) is { } group
-            && Matrix4x4.Invert(WorldOf(session.Document, group), out var worldInverse))
-            inverse = worldInverse;
 
         var glow = new CadGlowParticle[particles.Count];
         for (var i = 0; i < particles.Count; i++)
         {
             var particle = particles[i];
-            var position = inverse is { } matrix
-                ? Vector3.Transform(particle.Position, matrix)
-                : particle.Position;
-            glow[i] = new CadGlowParticle(position, particle.Size, particle.Color, particle.Alpha);
+            glow[i] = new CadGlowParticle(particle.Position, particle.Size, particle.Color, particle.Alpha);
         }
 
         return glow;
@@ -153,26 +173,41 @@ internal static class FourDSceneExport
                 .Select(pair => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pair.Key}={pair.Value:0.###}")));
     }
 
+    static string Fingerprint(IReadOnlyList<ModelCapture> models) =>
+        string.Join("||", models.Select(model => model.Path + "|" + model.Key));
+
+    static string StateFingerprint(IReadOnlyList<ModelCapture> models) =>
+        string.Join("||", models.Select(model => model.Path + "|" + Fingerprint(model.States)));
+
+    static string PoseKey(Matrix4x4 world) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{world.M11:0.###},{world.M12:0.###},{world.M13:0.###},{world.M21:0.###},{world.M22:0.###},{world.M23:0.###},{world.M31:0.###},{world.M32:0.###},{world.M33:0.###},{world.M41:0.###},{world.M42:0.###},{world.M43:0.###}");
+
     static CadRenderView ToView(SceneSessionService session, CameraNode camera)
     {
-        var document = session.Document;
         var evaluated = session.Evaluator.Cache.Cameras.FirstOrDefault(node => node.Source.Id == camera.Id);
         var eye = evaluated?.WorldPosition
             ?? new Vector3(camera.Transform.Position[0], camera.Transform.Position[1], camera.Transform.Position[2]);
         var target = new Vector3(camera.Target[0], camera.Target[1], camera.Target[2]);
-        if (document.Models is { Count: 1 } models
-            && document.Find(models[0].GroupId) is { } group
-            && Matrix4x4.Invert(WorldOf(document, group), out var inverse))
-        {
-            eye = Vector3.Transform(eye, inverse);
-            target = Vector3.Transform(target, inverse);
-        }
-
+        var aspect = Width / (double)Height;
+        var vertical = camera.FovDeg > 1 ? camera.FovDeg : 45;
         return new CadRenderView(camera.Name ?? "camera", eye, target, 35)
         {
-            FovDeg = camera.FovDeg > 1 ? camera.FovDeg : 45,
-            Aspect = Width / (double)Height,
+            FovDeg = HorizontalFovFromVertical(vertical, aspect),
+            Aspect = aspect,
         };
+    }
+
+    /// <summary>Stage cameras store a vertical field of view, matching the shaded preview.</summary>
+    internal static double HorizontalFovFromVertical(double verticalFovDeg, double aspect)
+    {
+        if (verticalFovDeg <= 1 || verticalFovDeg >= 179)
+            throw new ArgumentOutOfRangeException(nameof(verticalFovDeg), "Vertical FOV must be between 1 and 179 degrees.");
+        if (aspect <= 0)
+            throw new ArgumentOutOfRangeException(nameof(aspect), "Aspect must be positive.");
+        var half = System.Math.Tan(verticalFovDeg * System.Math.PI / 360.0) * aspect;
+        return 2.0 * System.Math.Atan(half) * (180.0 / System.Math.PI);
     }
 
     static Matrix4x4 WorldOf(SceneDocument document, SceneNode node)
@@ -190,7 +225,6 @@ internal static class FourDSceneExport
     }
 
     static void RenderPublication(
-        StageModel model,
         IReadOnlyList<FramePose> poses,
         string path,
         int width,
@@ -200,7 +234,6 @@ internal static class FourDSceneExport
         string log,
         string? skybox)
     {
-        var textureFolder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
         var stills = Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
             Path.GetFileNameWithoutExtension(path) + "-frames");
@@ -208,6 +241,8 @@ internal static class FourDSceneExport
         CadStills.Release();
         CadGpuRenderer? renderer = null;
         var fingerprint = "\0";
+        var stateFingerprint = "\0";
+        var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
         var raw = new byte[checked(width * height * 4)];
         using var encoder = new SceneVideoEncoder(path, width, height, fps);
         try
@@ -217,12 +252,29 @@ internal static class FourDSceneExport
                 var pose = poses[i];
                 if (renderer is null || !string.Equals(fingerprint, pose.Fingerprint, StringComparison.Ordinal))
                 {
-                    notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
-                    File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
-                    renderer?.Dispose();
-                    renderer = OpenRenderer(model, pose.States, pose.Cameras[0], textureFolder, width, height, skybox);
+                    var prepared = PrepareWorld(pose.Models, local);
+                    var stateChanged = renderer is null
+                        || !string.Equals(stateFingerprint, pose.StateFingerprint, StringComparison.Ordinal);
+                    if (renderer is null)
+                    {
+                        notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
+                        File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
+                        renderer = OpenRenderer(prepared, width, height, skybox);
+                    }
+                    else if (stateChanged || i % 8 == 0 || !renderer.TryUpdatePose(prepared, prepared.Lights))
+                    {
+                        notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
+                        File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
+                        renderer.Reload(prepared, prepared.Lights, Path.GetTempPath());
+                    }
+                    else if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                    {
+                        File.AppendAllText(log, $"pose {i + 1}/{poses.Count}{Environment.NewLine}");
+                    }
+
                     File.AppendAllText(log, $"ready {i + 1}/{poses.Count} skybox {skybox ?? StageSkybox.Space}{Environment.NewLine}");
                     fingerprint = pose.Fingerprint;
+                    stateFingerprint = pose.StateFingerprint;
                 }
 
                 notice?.Invoke($"Rendering {i + 1}/{poses.Count} at {width}×{height}…");
@@ -230,6 +282,16 @@ internal static class FourDSceneExport
                     File.AppendAllText(log, $"render {i + 1}/{poses.Count}{Environment.NewLine}");
                 byte[] rgba;
                 renderer.SetParticles(pose.Particles);
+                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                {
+                    var camera = pose.Cameras[0];
+                    File.AppendAllText(
+                        log,
+                        string.Create(
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            $"camera {camera.Name} eye={camera.Eye.X:0.###},{camera.Eye.Y:0.###},{camera.Eye.Z:0.###} target={camera.Target.X:0.###},{camera.Target.Y:0.###},{camera.Target.Z:0.###} fov={camera.FovDeg:0.###}{Environment.NewLine}"));
+                }
+
                 if (pose.Cameras.Length == 1)
                 {
                     renderer.Draw(pose.Cameras[0], raw);
@@ -263,22 +325,36 @@ internal static class FourDSceneExport
         encoder.Finish();
     }
 
-    static CadGpuRenderer OpenRenderer(
-        StageModel model,
-        IReadOnlyDictionary<string, float>? states,
-        CadRenderView camera,
-        string textureFolder,
-        int width,
-        int height,
-        string? skybox)
+    static CadCyclesResources PrepareWorld(
+        IReadOnlyList<ModelCapture> models,
+        Dictionary<string, CadCyclesResources> local)
+    {
+        var parts = new CadCyclesResources[models.Count];
+        for (var i = 0; i < models.Count; i++)
+        {
+            var model = models[i];
+            var key = model.Path + "|" + Fingerprint(model.States);
+            if (!local.TryGetValue(key, out var resources))
+            {
+                resources = OpenLocal(model);
+                local[key] = resources;
+            }
+
+            parts[i] = resources.Transform(model.World);
+        }
+
+        return CadCyclesResources.Combine(parts);
+    }
+
+    static CadCyclesResources OpenLocal(ModelCapture model)
     {
         var cad = CadDocumentFile.Open(model.Path);
         CadMaterialLibrary.BindFromFile(cad, model.Path);
         CadLayersSidecar.BindFromFile(cad, model.Path);
         CadClassificationAxes.ConfigureShip(cad);
         CadDoors.EnsureLeaves(cad);
-        if (states is { Count: > 0 })
-            CadStates.SetMany(cad, states);
+        if (model.States is { Count: > 0 })
+            CadStates.SetMany(cad, model.States);
 
         var prepared = CadRaylib.Prepare(
             cad,
@@ -286,16 +362,25 @@ internal static class FourDSceneExport
             classification: null,
             solidIds: null,
             views: null,
-            cameras: [camera],
+            cameras: [new CadRenderView("export", new Vector3(0f, 8f, 24f), Vector3.Zero, 35)],
             volumes: null,
             namedStills: false);
+        return prepared.Resources.ResolveTextures(model.Folder);
+    }
+
+    static CadGpuRenderer OpenRenderer(
+        CadCyclesResources prepared,
+        int width,
+        int height,
+        string? skybox)
+    {
         var renderer = new CadGpuRenderer(
-            prepared.Resources,
+            prepared,
             prepared.Lights,
-            textureFolder,
+            Path.GetTempPath(),
             width,
             height,
-            prepared.Volumes,
+            volumes: null,
             scale: width <= 1920 ? 2 : 1);
         ApplySkybox(renderer, skybox);
         return renderer;
@@ -343,11 +428,19 @@ internal static class FourDSceneExport
         png.SaveTo(output);
     }
 
+    readonly record struct ModelCapture(
+        string Path,
+        string Folder,
+        Dictionary<string, float>? States,
+        Matrix4x4 World,
+        string Key);
+
     readonly record struct FramePose(
         float Time,
         CadRenderView[] Cameras,
         string? Layout,
-        Dictionary<string, float>? States,
+        ModelCapture[] Models,
         string Fingerprint,
+        string StateFingerprint,
         CadGlowParticle[] Particles);
 }

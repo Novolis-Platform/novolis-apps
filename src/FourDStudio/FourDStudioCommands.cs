@@ -286,7 +286,8 @@ internal static class FourDStudioCommands
         Guid nodeId,
         Guid? splineId = null,
         Guid? railId = null,
-        bool? align = null)
+        bool? align = null,
+        Guid? lookAtId = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         SceneDocument.EnsureStage(scene);
@@ -305,6 +306,8 @@ internal static class FourDStudioCommands
         node.FollowAlign = align ?? node is not CameraNode;
         if (railId is { } rail && scene.Find(rail) is SplineNode)
             node.FollowRailSplineId = rail;
+        if (node is CameraNode camera && lookAtId is { } lookAt && scene.Find(lookAt) is not null)
+            camera.FollowLookAtId = lookAt;
         scene.Tracks ??= [];
         var duration = Math.Max(scene.Duration, 6f);
         scene.Duration = duration;
@@ -488,6 +491,8 @@ internal static class FourDStudioCommands
             nozzles = modelMeshes.Where(mesh => IsNozzleName(mesh.Name)).ToList();
         if (nozzles.Count == 0)
             nozzles = modelMeshes.Where(mesh => IsEngineName(mesh.Name)).ToList();
+        if (nozzles.Count == 0)
+            nozzles = modelMeshes.Where(mesh => IsAftRcsPod(mesh.Name)).ToList();
 
         var added = 0;
         foreach (var mesh in nozzles)
@@ -503,6 +508,7 @@ internal static class FourDStudioCommands
                 ParentId = group.Id,
                 EmitterKind = EmitterKind.EngineBurn,
                 Intensity = 1f,
+                Scale = IsAftRcsPod(mesh.Name) ? 0.22f : 1f,
                 Seed = name.GetHashCode(StringComparison.Ordinal),
                 Direction = [0f, 0f, -1f],
                 Transform = new SceneTransform { Position = [local.X, local.Y, local.Z] },
@@ -562,8 +568,7 @@ internal static class FourDStudioCommands
         return name.Contains("exit", StringComparison.OrdinalIgnoreCase)
             || name.Contains("rim", StringComparison.OrdinalIgnoreCase)
             || name.Contains("lip", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("rcs", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("thruster", StringComparison.OrdinalIgnoreCase);
+            || name.Contains("bell", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool IsNozzleDetail(string name) =>
@@ -577,14 +582,33 @@ internal static class FourDStudioCommands
         || name.Contains("well", StringComparison.OrdinalIgnoreCase)
         || name.Contains("injector", StringComparison.OrdinalIgnoreCase)
         || name.Contains("chamber", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("throat", StringComparison.OrdinalIgnoreCase);
+        || name.Contains("throat", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("rcs", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("pad", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("arm", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("pod", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("band", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("cap", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("fin", StringComparison.OrdinalIgnoreCase);
 
     static bool IsEngineName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
             return false;
         return name.Contains("main-engine", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("engine-bell", StringComparison.OrdinalIgnoreCase);
+            || name.Contains("engine-bell", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("expansion bell", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsAftRcsPod(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        return name.Contains("rcs", StringComparison.OrdinalIgnoreCase)
+            && name.Contains("pod", StringComparison.OrdinalIgnoreCase)
+            && name.Contains("aft", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("pad", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("arm", StringComparison.OrdinalIgnoreCase);
     }
 
     public static void UnlinkModel(SceneDocument scene, StageModel model)
@@ -846,6 +870,8 @@ internal static class FourDStudioCommands
         node.ParentId = RemapId(node.ParentId, remap);
         node.FollowSplineId = RemapId(node.FollowSplineId, remap);
         node.FollowRailSplineId = RemapId(node.FollowRailSplineId, remap);
+        if (node is CameraNode camera)
+            camera.FollowLookAtId = RemapId(camera.FollowLookAtId, remap);
         switch (node)
         {
             case MeshNode mesh:
