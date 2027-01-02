@@ -232,15 +232,21 @@ internal sealed class MainWindow : Window
 
             var hideGizmos = kind is "viewport" or "dumpviewport";
             var restoreGizmos = _session.RenderSettings.ShowEditorGizmos;
-            if (hideGizmos)
-            {
+            if (kind is "viewport" or "dumpviewport" or "window" or "dumpwindow" or "dumpui" or "all")
                 _surface.Viewport.Camera.ApplyActiveCameraFromDocument();
+            if (hideGizmos)
                 _session.RenderSettings.ShowEditorGizmos = false;
-            }
 
             try
             {
                 var result = await dumper.DumpAsync(kind, this, _surface.Viewport).ConfigureAwait(false);
+                if (kind is "all" or "window" or "dumpui" or "dumpwindow" &&
+                    !string.IsNullOrWhiteSpace(result.WindowPngPath))
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                        FourDFilmGateOverlay.PaintOntoWindowPng(result.WindowPngPath, this, _surface.Viewport));
+                }
+
                 Dispatcher.UIThread.Post(() =>
                 {
                     Notice($"dumped {result.Kind} → {result.ManifestPath}");

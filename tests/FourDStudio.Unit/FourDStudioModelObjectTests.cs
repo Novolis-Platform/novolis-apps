@@ -111,6 +111,15 @@ public sealed class FourDStudioModelObjectTests
     }
 
     [Test]
+    public async Task Books_model9_opens_against_the_current_iris_pin()
+    {
+        var path = @"D:\repos\books\assets\ships\waverider\waverider-model9.cadjson";
+        await Assert.That(File.Exists(path)).IsTrue();
+        var document = CadDocumentFile.Open(path);
+        await Assert.That(document.Entities.Count).IsGreaterThan(10);
+    }
+
+    [Test]
     public async Task Linked_calypso_is_one_stage_object_with_selectable_hatch_and_lamp_state()
     {
         var path = @"d:\novolis\_calypso-arr002\generated\calypso.cadjson";

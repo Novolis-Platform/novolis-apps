@@ -56,7 +56,9 @@ Still renders use the cinematic path tracer.
 
 File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,
 and Dump. `--open` loads a `.stage.json` or a `.nov3djson` dump; `--link` or a
-`.cadjson` path links that model onto the stage.
+`.cadjson` path links that model onto the stage. A path that Windows splits on
+spaces is joined again when the joined file exists. Window dumps paint the live
+OpenGL viewport into the chrome capture.
 
 See [scene studio boundaries](../../../novolis-governance/docs/scene-studio-boundaries.md).
 

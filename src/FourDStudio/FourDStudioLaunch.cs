@@ -12,9 +12,9 @@ internal static class FourDStudioLaunch
             if (string.Equals(arg, "--smoke", StringComparison.OrdinalIgnoreCase))
                 continue;
             if (string.Equals(arg, "--open", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
-                return FromPath(args[i + 1]);
+                return FromPath(JoinExistingPath(args, i + 1));
             if (string.Equals(arg, "--link", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
-                return new FourDStudioLaunchRequest(FourDStudioLaunchKind.LinkCad, args[i + 1]);
+                return new FourDStudioLaunchRequest(FourDStudioLaunchKind.LinkCad, JoinExistingPath(args, i + 1));
             if (!arg.StartsWith('-'))
                 return FromPath(arg);
         }
@@ -27,5 +27,24 @@ internal static class FourDStudioLaunch
         if (path.EndsWith(".cadjson", StringComparison.OrdinalIgnoreCase))
             return new FourDStudioLaunchRequest(FourDStudioLaunchKind.LinkCad, path);
         return new FourDStudioLaunchRequest(FourDStudioLaunchKind.OpenScene, path);
+    }
+
+    private static string JoinExistingPath(IReadOnlyList<string> args, int start)
+    {
+        var path = args[start];
+        if (File.Exists(path))
+            return path;
+
+        var joined = path;
+        for (var i = start + 1; i < args.Count; i++)
+        {
+            if (args[i].StartsWith('-'))
+                break;
+            joined += " " + args[i];
+            if (File.Exists(joined))
+                return joined;
+        }
+
+        return path;
     }
 }

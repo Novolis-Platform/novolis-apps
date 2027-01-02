@@ -109,9 +109,9 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         ArgumentNullException.ThrowIfNull(command);
         var id = (command.ActionId ?? string.Empty).Trim().ToLowerInvariant();
-        if (!Dispatcher.UIThread.CheckAccess() && IsHeavy(id))
+        if (NeedsUi() && IsHeavy(id))
             return ExecuteHeavy(command, id);
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (NeedsUi())
             return OnUi(() => Execute(command));
         try
         {
@@ -797,9 +797,12 @@ internal sealed class FourDStudioSession : IAgentHost
         SafetyClass = AgentSafetyClass.Mutate,
     };
 
+    static bool NeedsUi() =>
+        Application.Current is not null && !Dispatcher.UIThread.CheckAccess();
+
     static T OnUi<T>(Func<T> work)
     {
-        if (Application.Current is null || Dispatcher.UIThread.CheckAccess())
+        if (!NeedsUi())
             return work();
         return Dispatcher.UIThread.Invoke(work);
     }

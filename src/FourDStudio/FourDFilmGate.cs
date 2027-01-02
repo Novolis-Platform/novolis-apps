@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Novolis.Avalonia.GraphicalProfile;
+using SkiaSharp;
 
 namespace FourDStudio;
 
@@ -36,6 +37,73 @@ internal sealed class FourDFilmGateOverlay : Control
 
         var pen = new Pen(GraphicalProfile.AccentBrush, 1.5);
         context.DrawRectangle(null, pen, gate.Deflate(0.75));
+    }
+
+    internal static void PaintOntoWindowPng(string path, Control window, Control viewport)
+    {
+        if (!File.Exists(path))
+            return;
+        var origin = viewport.TranslatePoint(new Point(0, 0), window);
+        if (origin is null)
+            return;
+
+        using var decoded = SKBitmap.Decode(path);
+        if (decoded is null)
+            return;
+        using var loaded = decoded.Copy();
+        if (loaded is null)
+            return;
+
+        var destX = (int)System.Math.Round(origin.Value.X);
+        var destY = (int)System.Math.Round(origin.Value.Y);
+        var destW = System.Math.Max(1, (int)System.Math.Round(viewport.Bounds.Width));
+        var destH = System.Math.Max(1, (int)System.Math.Round(viewport.Bounds.Height));
+        var gate = Fit(destW, destH);
+        var background = GraphicalProfile.Background;
+        var dim = new SKColor(background.R, background.G, background.B, 168);
+        var accent = GraphicalProfile.Accent;
+        using (var canvas = new SKCanvas(loaded))
+        using (var dimPaint = new SKPaint { Color = dim, Style = SKPaintStyle.Fill })
+        using (var border = new SKPaint
+        {
+            Color = new SKColor(accent.R, accent.G, accent.B, accent.A),
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.5f,
+            IsAntialias = true,
+        })
+        {
+            canvas.Save();
+            canvas.ClipRect(new SKRect(destX, destY, destX + destW, destY + destH));
+            if (gate.Y > 0.5)
+            {
+                canvas.DrawRect(destX, destY, destW, (float)gate.Y, dimPaint);
+                canvas.DrawRect(destX, destY + (float)gate.Bottom, destW, destH - (float)gate.Bottom, dimPaint);
+            }
+
+            if (gate.X > 0.5)
+            {
+                canvas.DrawRect(destX, destY, (float)gate.X, destH, dimPaint);
+                canvas.DrawRect(destX + (float)gate.Right, destY, destW - (float)gate.Right, destH, dimPaint);
+            }
+
+            canvas.DrawRect(
+                destX + (float)gate.X + 0.75f,
+                destY + (float)gate.Y + 0.75f,
+                (float)gate.Width - 1.5f,
+                (float)gate.Height - 1.5f,
+                border);
+            canvas.Restore();
+        }
+
+        using var image = SKImage.FromBitmap(loaded);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        if (data is null)
+            return;
+        var temp = path + ".tmp";
+        using (var stream = File.Create(temp))
+            data.SaveTo(stream);
+        File.Copy(temp, path, overwrite: true);
+        File.Delete(temp);
     }
 
     internal static Rect Fit(double width, double height)
