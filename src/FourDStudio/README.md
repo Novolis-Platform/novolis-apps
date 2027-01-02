@@ -49,13 +49,20 @@ occurrence, and lamp intensity are scene states on the linked model. Export Vide
 through persistent Cycles workers, with every linked model's coatings,
 atlas-baked face markings, lamps, placement, particle glow, stage lighting,
 and stage skybox. Draft lowers resolution and samples only; it is never a
-viewport or GPU-preview export. Stage cameras store a vertical field of view,
+viewport or GPU-preview export. Cycles remains the authoritative master still
+and video. Render GPU Still and Export GPU Video are explicit rasterized
+companion commands: they keep authored geometry, finish textures, atlas
+decals, model and stage lamps, particles, skybox, animated poses, and
+multicamera composition, and they are not lighting-equivalent to Cycles.
+GPU companion export never replaces or silently follows a Cycles take.
+Stage cameras store a vertical field of view,
 matching the shaded preview; publication export converts that to the
 horizontal field used by the CAD renderer. Multicam tiles keep that 16:9 frame
 and letterbox into the stack or 2×2 slot. Publication export keeps each CAD
 state loaded once, then applies the animated stage transforms per frame, so an
 iris can open, a lamp can come up, or a ship can fly the take.
-Still renders use the cinematic path tracer.
+Still renders use the full Cycles publication path when linked CAD models are
+present.
 
 File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,
 and Dump. `--open` loads a `.stage.json` or a `.nov3djson` dump; `--link` or a

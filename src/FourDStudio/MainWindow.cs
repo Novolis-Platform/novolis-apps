@@ -55,6 +55,8 @@ internal sealed class MainWindow : Window
         _render = new FourDStudioRender(this, _session, _surface, _host);
         _surface.SaveRenderPngOverride = SavePublicationPngAsync;
         _host.RenderPublicationAsync = RenderPublicationOnUiAsync;
+        _host.RenderGpuPublicationAsync = RenderGpuPublicationOnUiAsync;
+        _host.ExportGpuVideoAsync = ExportGpuVideoOnUiAsync;
         _looks = BuildLookCatalog();
         WireLookHandlers();
         _play = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Normal, (_, _) => Advance());
@@ -183,6 +185,8 @@ internal sealed class MainWindow : Window
         render.Items.Add(MenuCmd("Settings…", () => _ = _render.OpenSettingsAsync(), "fourd.render.settings.menu"));
         render.Items.Add(MenuCmd("Save current preview…", () => _ = _render.SavePreviewAsync(), "fourd.render.save"));
         render.Items.Add(MenuCmd("Export Video…", () => _ = ExportVideoAsync(), "fourd.render.export"));
+        render.Items.Add(MenuCmd("Render GPU Still…", () => _ = SaveGpuPublicationPngFromMenuAsync(), "fourd.render.gpuStill"));
+        render.Items.Add(MenuCmd("Export GPU Video…", () => _ = ExportGpuVideoAsync(), "fourd.render.gpuExport"));
         var file = new MenuItem { Header = "File" };
         file.Items.Add(MenuCmd("New", () => _ = NewSceneAsync(), "fourd.file.new"));
         file.Items.Add(MenuCmd("Open…", () => _ = OpenStageAsync(), "fourd.file.open"));
@@ -318,6 +322,69 @@ internal sealed class MainWindow : Window
                 Notice("Publication error log failed: " + writeException.Message);
             }
             Notice("Publication render failed: " + exception.Message);
+            return false;
+        }
+    }
+
+    private Task<bool> RenderGpuPublicationOnUiAsync(string? requestedPath)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            return SaveGpuPublicationPngAsync(requestedPath);
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                completion.TrySetResult(await SaveGpuPublicationPngAsync(requestedPath));
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        });
+        return completion.Task;
+    }
+
+    private async Task SaveGpuPublicationPngFromMenuAsync()
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Render GPU Still",
+            SuggestedFileName = FourDSceneExport.GpuStillSuggestedName,
+            DefaultExtension = "png",
+            FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }],
+        });
+        var path = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        await SaveGpuPublicationPngAsync(path);
+    }
+
+    private async Task<bool> SaveGpuPublicationPngAsync(string? requestedPath)
+    {
+        var path = string.IsNullOrWhiteSpace(requestedPath)
+            ? Path.Combine(_render.RenderFolder, $"render-gpu-{DateTime.Now:yyyyMMdd-HHmmss}.png")
+            : Path.GetFullPath(requestedPath);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? _render.RenderFolder);
+            await FourDSceneExport.RenderGpuStillAsync(_host, path, _render.Settings.Width, _render.Settings.Height);
+            Notice($"Rendered GPU companion still → {path}");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            try
+            {
+                File.WriteAllText(path + ".error.log", exception.ToString());
+            }
+            catch (Exception writeException)
+            {
+                Notice("GPU companion error log failed: " + writeException.Message);
+            }
+
+            Notice("GPU companion render failed: " + exception.Message);
             return false;
         }
     }
@@ -815,6 +882,103 @@ internal sealed class MainWindow : Window
 
         var dialog = new FourDExportWindow(_host, path, fps, Notice);
         await dialog.ShowDialog(this);
+    }
+
+    private Task<string> ExportGpuVideoOnUiAsync(string path, int fps, string? preset)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            return ExportGpuVideoHeadlessAsync(path, fps, preset);
+
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                completion.TrySetResult(await ExportGpuVideoHeadlessAsync(path, fps, preset));
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        });
+        return completion.Task;
+    }
+
+    private async Task ExportGpuVideoAsync(string? spec = null)
+    {
+        var fps = Math.Max(24, _render.Settings.Fps);
+        string? path = null;
+        if (!string.IsNullOrWhiteSpace(spec))
+        {
+            var parts = spec.Split('|');
+            path = string.IsNullOrWhiteSpace(parts[0]) ? null : parts[0];
+            if (parts.Length > 1 && int.TryParse(parts[1], out var parsed) && parsed > 0)
+                fps = parsed;
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export GPU Video",
+                SuggestedFileName = FourDSceneExport.GpuVideoSuggestedName,
+                DefaultExtension = "mp4",
+                FileTypeChoices = [new FilePickerFileType("MP4 video") { Patterns = ["*.mp4"] }],
+            });
+            path = file?.TryGetLocalPath();
+        }
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        if (!string.IsNullOrWhiteSpace(spec))
+        {
+            try
+            {
+                await ExportGpuVideoHeadlessAsync(path, fps, preset: null);
+            }
+            catch (Exception exception)
+            {
+                _surface.StatusBar.SetNotice("GPU video export failed: " + exception.Message);
+            }
+
+            return;
+        }
+
+        var dialog = new FourDExportWindow(_host, path, fps, Notice, FourDPublicationBackend.Gpu);
+        await dialog.ShowDialog(this);
+    }
+
+    private async Task<string> ExportGpuVideoHeadlessAsync(string path, int fps, string? preset)
+    {
+        var size = FourDSceneExport.SizeForPreset(preset ?? "final");
+        try
+        {
+            _surface.StatusBar.SetNotice("Exporting GPU companion video…");
+            var written = await FourDSceneExport.ExportGpuAsync(
+                _host,
+                path,
+                fps,
+                message => Dispatcher.UIThread.Post(() => _surface.StatusBar.SetNotice(message)),
+                size.Width,
+                size.Height);
+            _surface.StatusBar.SetNotice("Exported GPU companion " + written);
+            return written;
+        }
+        catch (Exception exception)
+        {
+            try
+            {
+                File.WriteAllText(path + ".error.log", exception.ToString());
+            }
+            catch (Exception writeException)
+            {
+                _surface.StatusBar.SetNotice("GPU companion error log failed: " + writeException.Message);
+            }
+
+            _surface.StatusBar.SetNotice("GPU video export failed: " + exception.Message);
+            throw;
+        }
     }
 
     private void OnDocumentChanged()

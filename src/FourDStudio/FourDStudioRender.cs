@@ -122,6 +122,23 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         return path;
     }
 
+    public async Task<string> RenderGpuCurrentAsync(string? requestedPath = null, CancellationToken cancellation = default)
+    {
+        if (_host is null)
+            throw new InvalidOperationException("GPU companion rendering is not attached.");
+        if (_session.Document.Models is not { Count: > 0 })
+            throw new InvalidOperationException("GPU companion still needs at least one linked CAD model.");
+
+        Directory.CreateDirectory(RenderFolder);
+        var path = string.IsNullOrWhiteSpace(requestedPath)
+            ? Path.Combine(RenderFolder, $"render-gpu-{DateTime.Now:yyyyMMdd-HHmmss}.png")
+            : Path.GetFullPath(requestedPath);
+        ApplyNamedCamera();
+        SetStatus("Rendering GPU companion still…");
+        await FourDSceneExport.RenderGpuStillAsync(_host, path, Settings.Width, Settings.Height, cancellation);
+        return path;
+    }
+
     public async Task SavePreviewAsync()
     {
         Directory.CreateDirectory(RenderFolder);

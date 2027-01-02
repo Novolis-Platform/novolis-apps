@@ -24,6 +24,8 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string AttachEngineBurnsAction = "attachengineburns";
     public const string UndoAction = "undo";
     public const string RedoAction = "redo";
+    public const string SaveGpuRenderPngAction = "saverendergpupng";
+    public const string ExportGpuVideoAction = "exportgpuvideo";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -61,6 +63,10 @@ internal sealed class FourDStudioSession : IAgentHost
     public event Action? PauseRequested;
     /// <summary>Runs a full publication PNG on the UI composition host and completes only after the file exists.</summary>
     public Func<string?, Task<bool>>? RenderPublicationAsync { get; set; }
+    /// <summary>Runs a GPU companion PNG on the UI composition host and completes only after the file exists.</summary>
+    public Func<string?, Task<bool>>? RenderGpuPublicationAsync { get; set; }
+    /// <summary>Runs a GPU companion MP4 on the UI composition host and completes only after the file exists.</summary>
+    public Func<string, int, string?, Task<string>>? ExportGpuVideoAsync { get; set; }
 
     public AgentHello Hello() => _scene.Hello();
 
@@ -104,6 +110,8 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(SetEnvironmentAction, "Set stage skybox, sun, or ambient", "skybox?; sun?; ambient?"),
             Action(AttachEngineBurnsAction, "Attach engine burn emitters to linked model nozzles", "nodeId?"),
             Action(SceneSessionActionIds.SaveRenderPng, "Render the current full Cycles publication PNG", "path?"),
+            Action(SaveGpuRenderPngAction, "Render the current rasterized GPU companion PNG", "path?"),
+            Action(ExportGpuVideoAction, "Export a rasterized GPU companion MP4", "path; count?=fps; preset?=draft|final"),
             Action(UndoAction, "Undo the last stage edit"),
             Action(RedoAction, "Redo the last undone stage edit"),
         ];
@@ -143,6 +151,8 @@ internal sealed class FourDStudioSession : IAgentHost
                 SetEnvironmentAction => SetEnvironment(command),
                 AttachEngineBurnsAction => AttachEngineBurns(command),
                 SceneSessionActionIds.SaveRenderPng => RenderPublication(command),
+                SaveGpuRenderPngAction => RenderGpuPublication(command),
+                ExportGpuVideoAction => ExportGpuVideo(command),
                 UndoAction => Undo(),
                 RedoAction => Redo(),
                 SceneSessionActionIds.Open => Open(command),
@@ -213,6 +223,38 @@ internal sealed class FourDStudioSession : IAgentHost
         return saved
             ? Ok(SceneSessionActionIds.SaveRenderPng, command.Path ?? "Rendered full Cycles publication PNG.")
             : Fail(SceneSessionActionIds.SaveRenderPng, "Full Cycles publication rendering failed.");
+    }
+
+    private AgentCommandResult RenderGpuPublication(AgentCommand command)
+    {
+        if (RenderGpuPublicationAsync is not { } render)
+            return Fail(SaveGpuRenderPngAction, "GPU companion rendering is not attached.");
+        var saved = render(command.Path).GetAwaiter().GetResult();
+        return saved
+            ? Ok(SaveGpuRenderPngAction, command.Path ?? "Rendered GPU companion PNG.")
+            : Fail(SaveGpuRenderPngAction, "GPU companion rendering failed.");
+    }
+
+    private AgentCommandResult ExportGpuVideo(AgentCommand command)
+    {
+        if (ExportGpuVideoAsync is not { } export)
+            return Fail(ExportGpuVideoAction, "GPU companion video export is not attached.");
+        var path = command.Path ?? command.Get("path");
+        if (string.IsNullOrWhiteSpace(path))
+            return Fail(ExportGpuVideoAction, "path required.");
+        var fps = command.Count is > 0 ? command.Count.Value : 24;
+        if (command.TryGetInt("fps", out var parsedFps) && parsedFps > 0)
+            fps = parsedFps;
+        var preset = command.Get("preset");
+        try
+        {
+            var written = export(path, fps, preset).GetAwaiter().GetResult();
+            return Ok(ExportGpuVideoAction, "Exported GPU companion " + written);
+        }
+        catch (Exception exception)
+        {
+            return Fail(ExportGpuVideoAction, exception.Message);
+        }
     }
 
     private AgentCommandResult Save(AgentCommand command)
@@ -527,7 +569,9 @@ internal sealed class FourDStudioSession : IAgentHost
             or LinkCadAction
             or RefreshCadAction
             or SetModelStateAction
-            or SceneSessionActionIds.SaveRenderPng;
+            or SceneSessionActionIds.SaveRenderPng
+            or SaveGpuRenderPngAction
+            or ExportGpuVideoAction;
 
     AgentCommandResult ExecuteHeavy(AgentCommand command, string id)
     {
@@ -543,6 +587,8 @@ internal sealed class FourDStudioSession : IAgentHost
                 RefreshCadAction => RefreshCadOffUi(),
                 SetModelStateAction => SetModelStateOffUi(command),
                 SceneSessionActionIds.SaveRenderPng => RenderPublication(command),
+                SaveGpuRenderPngAction => RenderGpuPublication(command),
+                ExportGpuVideoAction => ExportGpuVideo(command),
                 _ => OnUi(() => Execute(command)),
             };
             if (capture && !result.Ok)
@@ -614,6 +660,8 @@ internal sealed class FourDStudioSession : IAgentHost
             or SceneSessionActionIds.DumpWindow
             or SceneSessionActionIds.ExportVideo
             or SceneSessionActionIds.SaveRenderPng
+            or SaveGpuRenderPngAction
+            or ExportGpuVideoAction
             or SceneSessionActionIds.Fit
             or SceneSessionActionIds.Isolate
             or SceneSessionActionIds.ShowAll

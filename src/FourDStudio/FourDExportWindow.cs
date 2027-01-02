@@ -14,6 +14,7 @@ internal sealed class FourDExportWindow : Window
     readonly string _path;
     readonly int _fps;
     readonly Action<string> _notice;
+    readonly FourDPublicationBackend _backend;
     readonly ComboBox _preset;
     readonly ProgressBar _progress;
     readonly TextBlock _status;
@@ -22,13 +23,20 @@ internal sealed class FourDExportWindow : Window
     CancellationTokenSource? _run;
     bool _busy;
 
-    public FourDExportWindow(FourDStudioSession host, string path, int fps, Action<string> notice)
+    public FourDExportWindow(
+        FourDStudioSession host,
+        string path,
+        int fps,
+        Action<string> notice,
+        FourDPublicationBackend backend = FourDPublicationBackend.Cycles)
     {
         _host = host;
         _path = path;
         _fps = fps;
         _notice = notice;
-        Title = "Export Video";
+        _backend = backend;
+        var gpu = backend == FourDPublicationBackend.Gpu;
+        Title = gpu ? "Export GPU Video" : "Export Video";
         Width = 460;
         Height = 280;
         CanResize = false;
@@ -42,12 +50,18 @@ internal sealed class FourDExportWindow : Window
             SelectedIndex = 1,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        AgentProperties.SetId(_preset, "fourd.export.preset");
+        AgentProperties.SetId(_preset, gpu ? "fourd.export.gpu.preset" : "fourd.export.preset");
         _progress = new ProgressBar { Minimum = 0, Maximum = 1, Height = 10, IsVisible = false };
-        _status = new TextBlock { Text = "Both render the full Cycles look. Draft lowers resolution and samples for timing; Final is the 4K publication take.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        _status = new TextBlock
+        {
+            Text = gpu
+                ? "Rasterized GPU companion. Draft and Final change resolution only. This keeps CAD geometry, finish textures, decals, lamps, particles, skybox, poses, and multicamera composition, and is not lighting-equivalent to Cycles."
+                : "Both render the full Cycles look. Draft lowers resolution and samples for timing; Final is the 4K publication take.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+        };
         GraphicalProfileBinding.Bind(_status, TextBlock.ForegroundProperty, GraphicalProfile.MutedResourceKey);
-        _start = HostButton("Export", Start, "fourd.export.start");
-        _cancel = HostButton("Cancel", Cancel, "fourd.export.cancel");
+        _start = HostButton("Export", Start, gpu ? "fourd.export.gpu.start" : "fourd.export.start");
+        _cancel = HostButton("Cancel", Cancel, gpu ? "fourd.export.gpu.cancel" : "fourd.export.cancel");
 
         Content = new StackPanel
         {
@@ -70,7 +84,7 @@ internal sealed class FourDExportWindow : Window
                 },
             },
         };
-        AgentProperties.SetId(this, "fourd.export");
+        AgentProperties.SetId(this, gpu ? "fourd.export.gpu" : "fourd.export");
         Closing += (_, e) =>
         {
             if (_busy)
@@ -94,23 +108,32 @@ internal sealed class FourDExportWindow : Window
         var size = FourDSceneExport.SizeForPreset(preset);
         try
         {
-            var written = await FourDSceneExport.ExportAsync(
-                _host,
-                _path,
-                _fps,
-                message => Dispatcher.UIThread.Post(() => Report(message)),
-                size.Width,
-                size.Height,
-                _run.Token);
+            var written = _backend == FourDPublicationBackend.Gpu
+                ? await FourDSceneExport.ExportGpuAsync(
+                    _host,
+                    _path,
+                    _fps,
+                    message => Dispatcher.UIThread.Post(() => Report(message)),
+                    size.Width,
+                    size.Height,
+                    _run.Token)
+                : await FourDSceneExport.ExportAsync(
+                    _host,
+                    _path,
+                    _fps,
+                    message => Dispatcher.UIThread.Post(() => Report(message)),
+                    size.Width,
+                    size.Height,
+                    _run.Token);
             Finish("Exported " + written, close: true);
         }
         catch (OperationCanceledException)
         {
-            Finish("Video export cancelled.", close: true);
+            Finish(_backend == FourDPublicationBackend.Gpu ? "GPU video export cancelled." : "Video export cancelled.", close: true);
         }
         catch (Exception exception)
         {
-            Finish("Video export failed: " + exception.Message, close: false);
+            Finish((_backend == FourDPublicationBackend.Gpu ? "GPU video export failed: " : "Video export failed: ") + exception.Message, close: false);
         }
     }
 

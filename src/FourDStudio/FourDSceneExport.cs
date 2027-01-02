@@ -21,14 +21,36 @@ internal static class FourDSceneExport
     public const int DraftHeight = 1080;
     public const int Fps = 24;
 
-    public static async Task<string> ExportAsync(
+    public static Task<string> ExportAsync(
         FourDStudioSession host,
         string path,
         int fps = Fps,
         Action<string>? notice = null,
         int width = Width,
         int height = Height,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default) =>
+        ExportPublicationAsync(host, path, fps, notice, width, height, FourDPublicationBackend.Cycles, cancellation);
+
+    /// <summary>Renders the scene program to one rasterized GPU companion MP4.</summary>
+    public static Task<string> ExportGpuAsync(
+        FourDStudioSession host,
+        string path,
+        int fps = Fps,
+        Action<string>? notice = null,
+        int width = Width,
+        int height = Height,
+        CancellationToken cancellation = default) =>
+        ExportPublicationAsync(host, path, fps, notice, width, height, FourDPublicationBackend.Gpu, cancellation);
+
+    static async Task<string> ExportPublicationAsync(
+        FourDStudioSession host,
+        string path,
+        int fps,
+        Action<string>? notice,
+        int width,
+        int height,
+        FourDPublicationBackend backend,
+        CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -54,7 +76,7 @@ internal static class FourDSceneExport
 
             var poses = new List<FramePose>(frames);
             var log = path + ".export.log";
-            File.WriteAllText(log, $"prepare {frames} frames{Environment.NewLine}");
+            File.WriteAllText(log, $"prepare {frames} frames {backend}{Environment.NewLine}");
             for (var i = 0; i < frames; i++)
             {
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
@@ -75,8 +97,17 @@ internal static class FourDSceneExport
 
             File.AppendAllText(log, $"render {poses.Count} frames{Environment.NewLine}");
             var skybox = session.Document.Environment?.Skybox;
-            await Task.Run(() => RenderPublication(poses, path, width, height, fps, notice, log, skybox, cancellation), cancellation)
-                .ConfigureAwait(true);
+            if (backend == FourDPublicationBackend.Gpu)
+            {
+                await Task.Run(() => RenderGpuPublication(poses, path, width, height, fps, notice, log, skybox, cancellation), cancellation)
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                await Task.Run(() => RenderPublication(poses, path, width, height, fps, notice, log, skybox, cancellation), cancellation)
+                    .ConfigureAwait(true);
+            }
+
             File.AppendAllText(log, $"done {path}{Environment.NewLine}");
             return path;
         }
@@ -103,12 +134,30 @@ internal static class FourDSceneExport
     }
 
     /// <summary>Renders one full CAD publication frame with authored art, decals, and stage lighting.</summary>
-    public static async Task<string> RenderStillAsync(
+    public static Task<string> RenderStillAsync(
         FourDStudioSession host,
         string path,
         int width = DraftWidth,
         int height = DraftHeight,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default) =>
+        RenderPublicationStillAsync(host, path, width, height, FourDPublicationBackend.Cycles, cancellation);
+
+    /// <summary>Renders one rasterized GPU companion still with authored CAD art, decals, and stage lighting.</summary>
+    public static Task<string> RenderGpuStillAsync(
+        FourDStudioSession host,
+        string path,
+        int width = DraftWidth,
+        int height = DraftHeight,
+        CancellationToken cancellation = default) =>
+        RenderPublicationStillAsync(host, path, width, height, FourDPublicationBackend.Gpu, cancellation);
+
+    static async Task<string> RenderPublicationStillAsync(
+        FourDStudioSession host,
+        string path,
+        int width,
+        int height,
+        FourDPublicationBackend backend,
+        CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -131,9 +180,19 @@ internal static class FourDSceneExport
             _ = session.Evaluator.Cache;
             var pose = CapturePose(session, restoreTime, models, width, height);
             var skybox = session.Document.Environment?.Skybox;
-            await Task.Run(
-                () => RenderStill(pose, path, width, height, skybox, cancellation),
-                cancellation).ConfigureAwait(true);
+            if (backend == FourDPublicationBackend.Gpu)
+            {
+                await Task.Run(
+                    () => RenderGpuStill(pose, path, width, height, skybox, cancellation),
+                    cancellation).ConfigureAwait(true);
+            }
+            else
+            {
+                await Task.Run(
+                    () => RenderStill(pose, path, width, height, skybox, cancellation),
+                    cancellation).ConfigureAwait(true);
+            }
+
             return path;
         }
         finally
@@ -264,6 +323,47 @@ internal static class FourDSceneExport
         string.Equals(preset, "draft", StringComparison.OrdinalIgnoreCase)
             ? (DraftWidth, DraftHeight)
             : (Width, Height);
+
+    internal const string GpuStillSuggestedName = "scene-gpu.png";
+    internal const string GpuVideoSuggestedName = "scene-gpu.mp4";
+
+    internal static string GpuOutputPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var directory = Path.GetDirectoryName(path);
+        var name = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        if (!name.EndsWith("-gpu", StringComparison.OrdinalIgnoreCase))
+            name += "-gpu";
+        return string.IsNullOrWhiteSpace(directory)
+            ? name + extension
+            : Path.Combine(directory, name + extension);
+    }
+
+    internal static bool GpuSceneNeedsReload(string? previousState, string? previousLighting, string state, string lighting) =>
+        previousState is null
+        || previousLighting is null
+        || !string.Equals(previousState, state, StringComparison.Ordinal)
+        || !string.Equals(previousLighting, lighting, StringComparison.Ordinal);
+
+    internal static byte[] CompositePublicationTiles(
+        IReadOnlyList<byte[]> tiles,
+        int width,
+        int height,
+        string? layout)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        if (tiles.Count == 0)
+            throw new ArgumentException("Publication compose needs at least one camera tile.", nameof(tiles));
+        if (tiles.Count == 1)
+            return tiles[0];
+        return StageProgramResolver.Composite(
+            tiles,
+            Enumerable.Repeat((width, height), tiles.Count).ToArray(),
+            width,
+            height,
+            layout ?? StageProgramResolver.Single);
+    }
 
     /// <summary>Stage cameras store a vertical field of view, matching the shaded preview.</summary>
     internal static double HorizontalFovFromVertical(double verticalFovDeg, double aspect)
@@ -513,16 +613,204 @@ internal static class FourDSceneExport
         int height)
     {
         var tiles = names.Select(name => ReadPng(Path.Combine(folder, name + ".png"), width, height)).ToArray();
-        if (tiles.Length == 1)
-            return tiles[0];
-
-        return StageProgramResolver.Composite(
-            tiles,
-            Enumerable.Repeat((width, height), tiles.Length).ToArray(),
-            width,
-            height,
-            pose.Layout ?? StageProgramResolver.Single);
+        return CompositePublicationTiles(tiles, width, height, pose.Layout);
     }
+
+    static void RenderGpuPublication(
+        IReadOnlyList<FramePose> poses,
+        string path,
+        int width,
+        int height,
+        int fps,
+        Action<string>? notice,
+        string log,
+        string? skybox,
+        CancellationToken cancellation)
+    {
+        var stills = Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
+            Path.GetFileNameWithoutExtension(path) + "-frames");
+        Directory.CreateDirectory(stills);
+        CadStills.Release();
+        CadGpuRenderer? renderer = null;
+        string? stateFingerprint = null;
+        string? lightingFingerprint = null;
+        var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
+        var raw = new byte[checked(width * height * 4)];
+        using var encoder = new SceneVideoEncoder(path, width, height, fps);
+        try
+        {
+            for (var i = 0; i < poses.Count; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var pose = poses[i];
+                var state = StateFingerprint(pose.Models);
+                var lighting = pose.Lighting.Fingerprint;
+                var prepared = PrepareGpuWorld(pose, local);
+                if (renderer is null)
+                {
+                    notice?.Invoke($"Opening GPU companion for frame {i + 1}/{poses.Count}…");
+                    File.AppendAllText(log, $"gpu open {i + 1}/{poses.Count}{Environment.NewLine}");
+                    renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox);
+                }
+                else if (GpuSceneNeedsReload(stateFingerprint, lightingFingerprint, state, lighting)
+                    || !renderer.TryUpdatePose(prepared.Scene, prepared.Lights))
+                {
+                    notice?.Invoke($"Reloading GPU companion for frame {i + 1}/{poses.Count}…");
+                    File.AppendAllText(log, $"gpu reload {i + 1}/{poses.Count}{Environment.NewLine}");
+                    renderer.Reload(prepared.Scene, prepared.Lights, Path.GetTempPath());
+                }
+                else if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                {
+                    File.AppendAllText(log, $"gpu pose {i + 1}/{poses.Count}{Environment.NewLine}");
+                }
+
+                stateFingerprint = state;
+                lightingFingerprint = lighting;
+                notice?.Invoke($"GPU {i + 1}/{poses.Count} at {width}×{height}…");
+                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                    File.AppendAllText(log, $"gpu render {i + 1}/{poses.Count}{Environment.NewLine}");
+
+                var rgba = DrawGpuPose(renderer, pose, raw, width, height);
+                encoder.Write(rgba);
+                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                    WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
+            }
+        }
+        finally
+        {
+            renderer?.Dispose();
+        }
+
+        encoder.Finish();
+    }
+
+    static void RenderGpuStill(
+        FramePose pose,
+        string path,
+        int width,
+        int height,
+        string? skybox,
+        CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
+
+        CadStills.Release();
+        var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
+        var prepared = PrepareGpuWorld(pose, local);
+        using var renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox);
+        cancellation.ThrowIfCancellationRequested();
+        var raw = new byte[checked(width * height * 4)];
+        WritePng(path, DrawGpuPose(renderer, pose, raw, width, height), width, height);
+    }
+
+    static (CadCyclesResources Scene, CadAreaLight[] Lights) PrepareGpuWorld(
+        FramePose pose,
+        Dictionary<string, CadCyclesResources> local)
+    {
+        var parts = new CadCyclesResources[pose.Models.Length];
+        for (var i = 0; i < pose.Models.Length; i++)
+        {
+            var model = pose.Models[i];
+            var key = model.Path + "|" + model.StateKey;
+            if (!local.TryGetValue(key, out var resources))
+            {
+                resources = OpenLocal(model);
+                local[key] = resources;
+            }
+
+            parts[i] = resources.Transform(model.World);
+        }
+
+        var combined = FourDPublicationLighting.ApplyEnvironment(
+            CadCyclesResources.Combine(parts),
+            pose.Lighting);
+        return (combined, FourDPublicationLighting.MergeLights(combined, pose.Lighting));
+    }
+
+    static CadGpuRenderer OpenGpuRenderer(
+        CadCyclesResources prepared,
+        IReadOnlyList<CadAreaLight> lights,
+        int width,
+        int height,
+        string? skybox)
+    {
+        try
+        {
+            var renderer = new CadGpuRenderer(
+                prepared,
+                lights,
+                Path.GetTempPath(),
+                width,
+                height,
+                volumes: null,
+                scale: width <= DraftWidth ? 2 : 1);
+            ApplyGpuSkybox(renderer, skybox);
+            return renderer;
+        }
+        catch (Exception exception) when (exception is PlatformNotSupportedException or InvalidOperationException or DllNotFoundException)
+        {
+            throw new InvalidOperationException(
+                "GPU companion rendering needs a Windows WGL/Raylib context. " + exception.Message,
+                exception);
+        }
+    }
+
+    static void ApplyGpuSkybox(CadGpuRenderer renderer, string? skybox)
+    {
+        if (StageSkybox.IsStudio(skybox))
+        {
+            renderer.SetSkybox(0, 0, ReadOnlySpan<byte>.Empty);
+            return;
+        }
+
+        if (StageSkybox.IsFile(skybox))
+        {
+            using var image = SKBitmap.Decode(skybox!.Trim()) ?? throw new InvalidDataException(skybox);
+            using var pixels = image.Copy(SKColorType.Rgba8888);
+            renderer.SetSkybox(pixels.Width, pixels.Height, pixels.Bytes);
+            return;
+        }
+
+        const int skyWidth = 2048;
+        const int skyHeight = 1024;
+        renderer.SetSkybox(skyWidth, skyHeight, StageSkybox.CreateSpace(skyWidth, skyHeight));
+    }
+
+    static byte[] DrawGpuPose(CadGpuRenderer renderer, FramePose pose, byte[] raw, int width, int height)
+    {
+        renderer.SetParticles(pose.Particles);
+        if (pose.Cameras.Length == 1)
+        {
+            renderer.Draw(pose.Cameras[0], raw);
+            return Flip(raw, width, height);
+        }
+
+        var tiles = new byte[pose.Cameras.Length][];
+        for (var c = 0; c < pose.Cameras.Length; c++)
+        {
+            renderer.SetParticles(pose.Particles);
+            renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
+            tiles[c] = Flip(raw, width, height);
+        }
+
+        return CompositePublicationTiles(tiles, width, height, pose.Layout);
+    }
+
+    static byte[] Flip(byte[] raw, int width, int height)
+    {
+        var flipped = new byte[raw.Length];
+        var stride = width * 4;
+        for (var y = 0; y < height; y++)
+            Buffer.BlockCopy(raw, y * stride, flipped, (height - 1 - y) * stride, stride);
+        return flipped;
+    }
+
+    static string StateFingerprint(IReadOnlyList<ModelCapture> models) =>
+        string.Join("||", models.Select(model => model.InstanceId + "|" + model.Path + "|" + model.StateKey));
 
     static CadCyclesResources OpenLocal(ModelCapture model)
     {
