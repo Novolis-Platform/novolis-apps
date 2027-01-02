@@ -1,3 +1,4 @@
+using System.Numerics;
 using FourDStudio;
 using Novolis.Avalonia.Modeling.Session;
 using Novolis.Modeling;
@@ -50,6 +51,27 @@ public sealed class FourDGpuPublicationTests
         var cycles = FourDPublicationBackend.Cycles;
         var gpu = FourDPublicationBackend.Gpu;
         await Assert.That(cycles).IsNotEqualTo(gpu);
+        var videoScale = FourDSceneExport.GpuScale(1920, video: true);
+        var stillScale = FourDSceneExport.GpuScale(1920, video: false);
+        var finalVideoScale = FourDSceneExport.GpuScale(3840, video: true);
+        await Assert.That(videoScale).IsEqualTo(1);
+        await Assert.That(stillScale).IsEqualTo(2);
+        await Assert.That(finalVideoScale).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Instance_pose_maps_uploaded_vertices_into_the_current_world()
+    {
+        var uploaded = Matrix4x4.CreateRotationX(.4f) * Matrix4x4.CreateTranslation(2, 3, 5);
+        var world = Matrix4x4.CreateRotationY(1.2f) * Matrix4x4.CreateTranslation(-7, 11, 13);
+        var vertex = new Vector3(1, 2, 3);
+        var poses = FourDSceneExport.GpuRelativePoses([uploaded, world], [world, world])!;
+        var moved = Vector3.Transform(Vector3.Transform(vertex, uploaded), poses[0]);
+        await Assert.That(Vector3.Distance(moved, Vector3.Transform(vertex, world))).IsLessThan(1e-5f);
+        await Assert.That(poses[1]).IsEqualTo(Matrix4x4.Identity);
+
+        var singular = FourDSceneExport.GpuRelativePoses([Matrix4x4.CreateScale(0)], [world]);
+        await Assert.That(singular).IsNull();
     }
 
     [Test]

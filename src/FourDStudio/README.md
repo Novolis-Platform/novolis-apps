@@ -54,7 +54,10 @@ and video. Render GPU Still and Export GPU Video are explicit rasterized
 companion commands: they keep authored geometry, finish textures, atlas
 decals, model and stage lamps, particles, skybox, animated poses, and
 multicamera composition, and they are not lighting-equivalent to Cycles.
-GPU companion export never replaces or silently follows a Cycles take.
+GPU video uses one Raylib renderer at the output size and pipes frames into
+FFmpeg, matching CAD Studio movies. Rigid model motion reuses GPU geometry;
+CAD state or authored lighting changes reload the scene. GPU companion export
+never replaces or silently follows a Cycles take.
 Stage cameras store a vertical field of view,
 matching the shaded preview; publication export converts that to the
 horizontal field used by the CAD renderer. Multicam tiles keep that 16:9 frame

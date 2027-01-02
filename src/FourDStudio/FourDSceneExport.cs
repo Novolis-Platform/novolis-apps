@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Avalonia.Threading;
@@ -340,6 +341,9 @@ internal static class FourDSceneExport
             : Path.Combine(directory, name + extension);
     }
 
+    internal static int GpuScale(int width, bool video) =>
+        video ? 1 : width <= DraftWidth ? 2 : 1;
+
     internal static bool GpuSceneNeedsReload(string? previousState, string? previousLighting, string state, string lighting) =>
         previousState is null
         || previousLighting is null
@@ -635,54 +639,98 @@ internal static class FourDSceneExport
         CadGpuRenderer? renderer = null;
         string? stateFingerprint = null;
         string? lightingFingerprint = null;
+        Matrix4x4[]? uploadedWorlds = null;
+        Matrix4x4[]? previousWorlds = null;
         var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
-        var raw = new byte[checked(width * height * 4)];
-        using var encoder = new SceneVideoEncoder(path, width, height, fps);
+        var scale = GpuScale(width, video: true);
+        var clock = Stopwatch.StartNew();
         try
         {
-            for (var i = 0; i < poses.Count; i++)
+            File.AppendAllText(log, $"gpu direct {poses.Count} frames scale {scale}{Environment.NewLine}");
+            // The synchronous encoder callback keeps WGL creation, draws, and disposal on one thread.
+            CadVideo.EncodeFrames(path, width, height, fps, poses.Count, (i, raw) =>
             {
-                cancellation.ThrowIfCancellationRequested();
                 var pose = poses[i];
                 var state = StateFingerprint(pose.Models);
                 var lighting = pose.Lighting.Fingerprint;
-                var prepared = PrepareGpuWorld(pose, local);
+                var worlds = pose.Models.Select(model => model.World).ToArray();
                 if (renderer is null)
                 {
+                    var prepared = PrepareGpuWorld(pose, local);
                     notice?.Invoke($"Opening GPU companion for frame {i + 1}/{poses.Count}…");
                     File.AppendAllText(log, $"gpu open {i + 1}/{poses.Count}{Environment.NewLine}");
-                    renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox);
+                    renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox, scale, prepared.InstanceSolidCounts);
+                    uploadedWorlds = worlds;
                 }
-                else if (GpuSceneNeedsReload(stateFingerprint, lightingFingerprint, state, lighting)
-                    || !renderer.TryUpdatePose(prepared.Scene, prepared.Lights))
+                else if (GpuSceneNeedsReload(stateFingerprint, lightingFingerprint, state, lighting))
                 {
+                    var prepared = PrepareGpuWorld(pose, local);
                     notice?.Invoke($"Reloading GPU companion for frame {i + 1}/{poses.Count}…");
                     File.AppendAllText(log, $"gpu reload {i + 1}/{poses.Count}{Environment.NewLine}");
-                    renderer.Reload(prepared.Scene, prepared.Lights, Path.GetTempPath());
+                    renderer.Reload(prepared.Scene, prepared.Lights, Path.GetTempPath(), volumes: null, instanceSolidCounts: prepared.InstanceSolidCounts);
+                    uploadedWorlds = worlds;
                 }
-                else if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                else if (previousWorlds is null || !worlds.AsSpan().SequenceEqual(previousWorlds))
                 {
-                    File.AppendAllText(log, $"gpu pose {i + 1}/{poses.Count}{Environment.NewLine}");
+                    var prepared = PrepareGpuWorld(pose, local);
+                    var relative = uploadedWorlds is null ? null : GpuRelativePoses(uploadedWorlds, worlds);
+                    if (relative is not null && renderer.TrySetInstancePose(prepared.Scene, prepared.Lights, relative))
+                    {
+                        if (i + 1 == poses.Count || i % fps == 0)
+                            File.AppendAllText(log, $"gpu instance pose {i + 1}/{poses.Count}{Environment.NewLine}");
+                    }
+                    else if (renderer.TryUpdatePose(prepared.Scene, prepared.Lights))
+                    {
+                        if (uploadedWorlds is not null)
+                            File.AppendAllText(log, $"gpu vertex pose {i + 1}/{poses.Count}{Environment.NewLine}");
+                        uploadedWorlds = null;
+                    }
+                    else
+                    {
+                        File.AppendAllText(log, $"gpu reload {i + 1}/{poses.Count}{Environment.NewLine}");
+                        renderer.Reload(prepared.Scene, prepared.Lights, Path.GetTempPath(), volumes: null, instanceSolidCounts: prepared.InstanceSolidCounts);
+                        uploadedWorlds = worlds;
+                    }
                 }
 
                 stateFingerprint = state;
                 lightingFingerprint = lighting;
+                previousWorlds = worlds;
                 notice?.Invoke($"GPU {i + 1}/{poses.Count} at {width}×{height}…");
+                DrawGpuPose(renderer, pose, raw, width, height);
                 if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                {
                     File.AppendAllText(log, $"gpu render {i + 1}/{poses.Count}{Environment.NewLine}");
-
-                var rgba = DrawGpuPose(renderer, pose, raw, width, height);
-                encoder.Write(rgba);
-                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                    WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
-            }
+                    WritePng(
+                        Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")),
+                        Flip(raw, width, height),
+                        width,
+                        height);
+                }
+            }, cancellation);
         }
         finally
         {
             renderer?.Dispose();
         }
 
-        encoder.Finish();
+        File.AppendAllText(log, $"gpu encoded {clock.ElapsedMilliseconds}ms{Environment.NewLine}");
+    }
+
+    internal static Matrix4x4[]? GpuRelativePoses(Matrix4x4[] uploaded, Matrix4x4[] worlds)
+    {
+        var result = new Matrix4x4[worlds.Length];
+        for (var i = 0; i < worlds.Length; i++)
+        {
+            if (uploaded[i] == worlds[i])
+                result[i] = Matrix4x4.Identity;
+            else if (Matrix4x4.Invert(uploaded[i], out var inverse))
+                result[i] = inverse * worlds[i];
+            else
+                return null;
+        }
+
+        return result;
     }
 
     static void RenderGpuStill(
@@ -701,13 +749,14 @@ internal static class FourDSceneExport
         CadStills.Release();
         var local = new Dictionary<string, CadCyclesResources>(StringComparer.OrdinalIgnoreCase);
         var prepared = PrepareGpuWorld(pose, local);
-        using var renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox);
+        using var renderer = OpenGpuRenderer(prepared.Scene, prepared.Lights, width, height, skybox, GpuScale(width, video: false));
         cancellation.ThrowIfCancellationRequested();
         var raw = new byte[checked(width * height * 4)];
-        WritePng(path, DrawGpuPose(renderer, pose, raw, width, height), width, height);
+        DrawGpuPose(renderer, pose, raw, width, height);
+        WritePng(path, Flip(raw, width, height), width, height);
     }
 
-    static (CadCyclesResources Scene, CadAreaLight[] Lights) PrepareGpuWorld(
+    static (CadCyclesResources Scene, CadAreaLight[] Lights, int[] InstanceSolidCounts) PrepareGpuWorld(
         FramePose pose,
         Dictionary<string, CadCyclesResources> local)
     {
@@ -728,7 +777,8 @@ internal static class FourDSceneExport
         var combined = FourDPublicationLighting.ApplyEnvironment(
             CadCyclesResources.Combine(parts),
             pose.Lighting);
-        return (combined, FourDPublicationLighting.MergeLights(combined, pose.Lighting));
+        return (combined, FourDPublicationLighting.MergeLights(combined, pose.Lighting),
+            parts.Select(part => part.Solids.Count).ToArray());
     }
 
     static CadGpuRenderer OpenGpuRenderer(
@@ -736,7 +786,9 @@ internal static class FourDSceneExport
         IReadOnlyList<CadAreaLight> lights,
         int width,
         int height,
-        string? skybox)
+        string? skybox,
+        int scale,
+        IReadOnlyList<int>? instanceSolidCounts = null)
     {
         try
         {
@@ -747,9 +799,19 @@ internal static class FourDSceneExport
                 width,
                 height,
                 volumes: null,
-                scale: width <= DraftWidth ? 2 : 1);
-            ApplyGpuSkybox(renderer, skybox);
-            return renderer;
+                scale: scale,
+                interactive: false,
+                instanceSolidCounts: instanceSolidCounts);
+            try
+            {
+                ApplyGpuSkybox(renderer, skybox);
+                return renderer;
+            }
+            catch
+            {
+                renderer.Dispose();
+                throw;
+            }
         }
         catch (Exception exception) when (exception is PlatformNotSupportedException or InvalidOperationException or DllNotFoundException)
         {
@@ -780,33 +842,37 @@ internal static class FourDSceneExport
         renderer.SetSkybox(skyWidth, skyHeight, StageSkybox.CreateSpace(skyWidth, skyHeight));
     }
 
-    static byte[] DrawGpuPose(CadGpuRenderer renderer, FramePose pose, byte[] raw, int width, int height)
+    static void DrawGpuPose(CadGpuRenderer renderer, FramePose pose, byte[] raw, int width, int height)
     {
         renderer.SetParticles(pose.Particles);
         if (pose.Cameras.Length == 1)
         {
             renderer.Draw(pose.Cameras[0], raw);
-            return Flip(raw, width, height);
+            return;
         }
 
         var tiles = new byte[pose.Cameras.Length][];
         for (var c = 0; c < pose.Cameras.Length; c++)
         {
-            renderer.SetParticles(pose.Particles);
             renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
             tiles[c] = Flip(raw, width, height);
         }
 
-        return CompositePublicationTiles(tiles, width, height, pose.Layout);
+        CopyFlipped(CompositePublicationTiles(tiles, width, height, pose.Layout), raw, width, height);
     }
 
     static byte[] Flip(byte[] raw, int width, int height)
     {
         var flipped = new byte[raw.Length];
+        CopyFlipped(raw, flipped, width, height);
+        return flipped;
+    }
+
+    static void CopyFlipped(byte[] source, byte[] target, int width, int height)
+    {
         var stride = width * 4;
         for (var y = 0; y < height; y++)
-            Buffer.BlockCopy(raw, y * stride, flipped, (height - 1 - y) * stride, stride);
-        return flipped;
+            Buffer.BlockCopy(source, y * stride, target, (height - 1 - y) * stride, stride);
     }
 
     static string StateFingerprint(IReadOnlyList<ModelCapture> models) =>
