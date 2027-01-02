@@ -274,4 +274,60 @@ public sealed class FourDTimelineModelTests
         var roundTrip = CadCameraOptics.VerticalFovDeg(horizontal, 16.0 / 9.0);
         await Assert.That(roundTrip).IsEqualTo(38).Within(0.01);
     }
+
+    [Test]
+    public async Task Film_gate_keeps_a_centered_16_by_9_frame()
+    {
+        var wide = FourDFilmGateOverlay.Fit(928, 339);
+        await Assert.That(wide.Height).IsEqualTo(339);
+        await Assert.That(wide.Width).IsEqualTo(339 * 16.0 / 9.0).Within(0.01);
+        await Assert.That(wide.X).IsGreaterThan(0);
+
+        var tall = FourDFilmGateOverlay.Fit(800, 800);
+        await Assert.That(tall.Width).IsEqualTo(800);
+        await Assert.That(tall.Height).IsEqualTo(800 * 9.0 / 16.0).Within(0.01);
+        await Assert.That(tall.Y).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task Export_presets_are_draft_1080_and_final_4k()
+    {
+        var draft = FourDSceneExport.SizeForPreset("draft");
+        await Assert.That(draft.Width).IsEqualTo(1920);
+        await Assert.That(draft.Height).IsEqualTo(1080);
+        var final = FourDSceneExport.SizeForPreset("final");
+        await Assert.That(final.Width).IsEqualTo(3840);
+        await Assert.That(final.Height).IsEqualTo(2160);
+    }
+
+    [Test]
+    public async Task Undo_snapshot_restores_placement_and_keeps_linked_meshes()
+    {
+        var document = SceneDocument.CreateStage("Undo");
+        var group = new GroupNode { Name = "Ship" };
+        document.Nodes.Add(group);
+        var mesh = new MeshNode
+        {
+            Name = "Hull",
+            ParentId = group.Id,
+            Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+            Indices = [0, 1, 2],
+        };
+        document.Nodes.Add(mesh);
+        document.Models!.Add(new StageModel
+        {
+            Name = "Ship",
+            GroupId = group.Id,
+            Path = "ship.cadjson",
+            EntityIds = [group.Id, mesh.Id],
+        });
+        group.Transform.Position = [0, 0, 0];
+        var snapshot = FourDStudioCommands.SnapshotStage(document);
+        group.Transform.Position = [4, 1, 8];
+
+        var restored = FourDStudioCommands.RestoreStage(snapshot, document);
+        await Assert.That(restored.Find(group.Id)!.Transform.Position[0]).IsEqualTo(0);
+        await Assert.That(restored.Find(mesh.Id)).IsNotNull();
+        await Assert.That(restored.Models![0].EntityIds).Contains(mesh.Id);
+    }
 }

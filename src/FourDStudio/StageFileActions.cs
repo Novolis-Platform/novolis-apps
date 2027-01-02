@@ -19,7 +19,7 @@ internal static class StageFileActions
         MimeTypes = ["application/json"],
     };
 
-    public static async Task OpenAsync(Control host, FourDStudioSession session, Action<string>? notice = null)
+    public static async Task<bool> OpenAsync(Control host, FourDStudioSession session, Action<string>? notice = null)
     {
         var files = await Storage(host).OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -28,12 +28,12 @@ internal static class StageFileActions
             FileTypeFilter = [StageType, SceneDumpType, FilePickerFileTypes.All],
         }).ConfigureAwait(true);
         if (files.Count == 0)
-            return;
+            return false;
         var path = files[0].TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
         {
             notice?.Invoke("Could not resolve file path.");
-            return;
+            return false;
         }
 
         var result = await Task.Run(() => session.Execute(new AgentCommand
@@ -42,6 +42,7 @@ internal static class StageFileActions
             Path = path,
         })).ConfigureAwait(true);
         notice?.Invoke(result.Ok ? result.Message : $"Open failed: {result.Message}");
+        return result.Ok;
     }
 
     public static async Task SaveAsync(Control host, FourDStudioSession session, Action<string>? notice = null)

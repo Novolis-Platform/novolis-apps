@@ -32,6 +32,8 @@ internal sealed class MainWindow : Window
     private float _playOrigin;
     private bool _playing;
     private bool _dumpBusy;
+    private bool _dirty;
+    private bool _forceClose;
     private string? _pendingDump;
 
     public MainWindow(FourDStudioSession host)
@@ -71,9 +73,9 @@ internal sealed class MainWindow : Window
         _session.DocumentChanged += () =>
         {
             if (Dispatcher.UIThread.CheckAccess())
-                RefreshTitle();
+                OnDocumentChanged();
             else
-                Dispatcher.UIThread.Post(RefreshTitle);
+                Dispatcher.UIThread.Post(OnDocumentChanged);
         };
         RefreshTitle();
         KeyDown += OnFileHotkeys;
@@ -89,6 +91,7 @@ internal sealed class MainWindow : Window
             _play.Stop();
             _surface.StopPresenting();
         };
+        Closing += OnClosing;
     }
 
     private Control BuildLayout()
@@ -111,10 +114,10 @@ internal sealed class MainWindow : Window
             {
                 Children =
                 {
-                    _surface.Properties,
-                    new FourDEnvironmentPanel(_host, Notice),
                     new FourDScenePanel(_host, Notice),
+                    new FourDEnvironmentPanel(_host, Notice),
                     new FourDModelStatePanel(_host, Notice),
+                    _surface.Properties,
                 },
             },
         };
@@ -133,12 +136,17 @@ internal sealed class MainWindow : Window
         var center = new Grid { ColumnDefinitions = new ColumnDefinitions("320,6,*,6,340") };
         Grid.SetColumn(_surface.ObjectManager, 0);
         Grid.SetColumn(leftSplit, 1);
-        Grid.SetColumn(_surface.Viewport, 2);
+        var viewportHost = new Panel();
+        viewportHost.Children.Add(_surface.Viewport);
+        var filmGate = new FourDFilmGateOverlay();
+        AgentProperties.SetId(filmGate, "fourd.viewport.filmGate");
+        viewportHost.Children.Add(filmGate);
+        Grid.SetColumn(viewportHost, 2);
         Grid.SetColumn(rightSplit, 3);
         Grid.SetColumn(right, 4);
         center.Children.Add(_surface.ObjectManager);
         center.Children.Add(leftSplit);
-        center.Children.Add(_surface.Viewport);
+        center.Children.Add(viewportHost);
         center.Children.Add(rightSplit);
         center.Children.Add(right);
 
@@ -172,9 +180,10 @@ internal sealed class MainWindow : Window
         render.Items.Add(MenuCmd("Picture Viewer", _render.ShowPictureViewer, "fourd.render.viewer.menu"));
         render.Items.Add(MenuCmd("Settings…", () => _ = _render.OpenSettingsAsync(), "fourd.render.settings.menu"));
         render.Items.Add(MenuCmd("Save current preview…", () => _ = _render.SavePreviewAsync(), "fourd.render.save"));
+        render.Items.Add(MenuCmd("Export Video…", () => _ = ExportVideoAsync(), "fourd.render.export"));
         var file = new MenuItem { Header = "File" };
-        file.Items.Add(MenuCmd("New", NewScene, "fourd.file.new"));
-        file.Items.Add(MenuCmd("Open…", () => _ = StageFileActions.OpenAsync(_surface, _host, Notice), "fourd.file.open"));
+        file.Items.Add(MenuCmd("New", () => _ = NewSceneAsync(), "fourd.file.new"));
+        file.Items.Add(MenuCmd("Open…", () => _ = OpenStageAsync(), "fourd.file.open"));
         file.Items.Add(MenuCmd("Save", () => _ = StageFileActions.SaveAsync(_surface, _host, Notice), "fourd.file.save"));
         file.Items.Add(MenuCmd("Save As…", () => _ = StageFileActions.SaveAsAsync(_surface, _host, Notice), "fourd.file.saveAs"));
         file.Items.Add(MenuCmd("Link model…", () => _ = LinkCadAsync(), "fourd.file.linkCad"));
@@ -183,7 +192,11 @@ internal sealed class MainWindow : Window
         file.Items.Add(MenuCmd("Dump…", () => SceneFileActions.Dump(_surface, _session, Novolis.Avalonia.Modeling.Session.SceneSessionActionIds.Dump, Notice), "fourd.file.dump"));
         var menu = new Menu { Margin = new Thickness(4, 2, 4, 0) };
         AgentProperties.SetId(menu, "fourd.menu");
+        var edit = new MenuItem { Header = "Edit" };
+        edit.Items.Add(MenuCmd("Undo", Undo, "fourd.edit.undo"));
+        edit.Items.Add(MenuCmd("Redo", Redo, "fourd.edit.redo"));
         menu.Items.Add(file);
+        menu.Items.Add(edit);
         menu.Items.Add(render);
         return menu;
     }
@@ -254,11 +267,54 @@ internal sealed class MainWindow : Window
 
     private void Notice(string message) => _surface.StatusBar.SetNotice(message);
 
-    private void NewScene()
+    private async Task NewSceneAsync()
     {
+        if (!await ConfirmLeaveAsync())
+            return;
         _host.Execute(new Novolis.Agent.Core.AgentCommand { ActionId = FourDStudioSession.NewAction });
+        _dirty = false;
+        RefreshTitle();
         _surface.Fit();
         Notice("New empty stage.");
+    }
+
+    private async Task OpenStageAsync()
+    {
+        if (!await ConfirmLeaveAsync())
+            return;
+        if (await StageFileActions.OpenAsync(_surface, _host, Notice))
+        {
+            _dirty = false;
+            RefreshTitle();
+        }
+    }
+
+    private async Task<bool> ConfirmLeaveAsync()
+    {
+        if (!_dirty)
+            return true;
+        var save = await AskSaveAsync();
+        if (save == 2)
+            return false;
+        if (save == 0)
+        {
+            await StageFileActions.SaveAsync(_surface, _host, Notice);
+            return !_dirty;
+        }
+
+        return true;
+    }
+
+    private void Undo()
+    {
+        var result = _host.Execute(new Novolis.Agent.Core.AgentCommand { ActionId = FourDStudioSession.UndoAction });
+        Notice(result.Ok ? result.Message ?? "Undid the last stage edit." : result.Message ?? "Nothing to undo.");
+    }
+
+    private void Redo()
+    {
+        var result = _host.Execute(new Novolis.Agent.Core.AgentCommand { ActionId = FourDStudioSession.RedoAction });
+        Notice(result.Ok ? result.Message ?? "Redid the last stage edit." : result.Message ?? "Nothing to redo.");
     }
 
     private async Task OpenLaunchRequestAsync()
@@ -291,6 +347,11 @@ internal sealed class MainWindow : Window
                 Path = request.Path,
             })).ConfigureAwait(true);
             Notice(opened.Ok ? opened.Message : "Open failed: " + opened.Message);
+            if (opened.Ok)
+            {
+                _dirty = false;
+                RefreshTitle();
+            }
         }
         catch (Exception exception)
         {
@@ -368,14 +429,35 @@ internal sealed class MainWindow : Window
 
     private void OnFileHotkeys(object? sender, KeyEventArgs e)
     {
+        if (e.Source is TextBox)
+            return;
+
+        if (HandleTransportKey(e))
+            return;
+
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
             return;
 
         void Notice(string message) => _surface.StatusBar.SetNotice(message);
 
-        if (e.Key == Key.O)
+        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
-            _ = StageFileActions.OpenAsync(_surface, _host, Notice);
+            Redo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z)
+        {
+            Undo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y)
+        {
+            Redo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.O)
+        {
+            _ = OpenStageAsync();
             e.Handled = true;
         }
         else if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
@@ -388,6 +470,52 @@ internal sealed class MainWindow : Window
             _ = StageFileActions.SaveAsync(_surface, _host, Notice);
             e.Handled = true;
         }
+    }
+
+    private bool HandleTransportKey(KeyEventArgs e)
+    {
+        if (e.Key == Key.Space && e.Source is not Button)
+        {
+            TogglePlay();
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key == Key.Home)
+        {
+            SeekTo(0);
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key == Key.End)
+        {
+            SeekTo(Math.Max(_session.Document.Duration, SceneTimeEvaluator.Duration(_session.Document)));
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key is Key.Left or Key.Right)
+        {
+            SeekTo(_session.CurrentTime + (e.Key == Key.Right ? 1f / 24f : -1f / 24f));
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key == Key.F)
+        {
+            _surface.Fit();
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.Key != Key.Delete)
+            return false;
+
+        var deleted = _host.Execute(new Novolis.Agent.Core.AgentCommand { ActionId = SceneSessionActionIds.Delete });
+        Notice(deleted.Ok ? deleted.Message ?? "Deleted." : deleted.Message ?? "Nothing deleted.");
+        e.Handled = true;
+        return true;
     }
 
     private async Task LinkCadAsync()
@@ -610,27 +738,111 @@ internal sealed class MainWindow : Window
         if (string.IsNullOrWhiteSpace(path))
             return;
 
-        try
+        if (!string.IsNullOrWhiteSpace(spec))
         {
-            _surface.StatusBar.SetNotice("Exporting video…");
-            var written = await FourDSceneExport.ExportAsync(
-                _host,
-                path,
-                fps,
-                message => Dispatcher.UIThread.Post(() => _surface.StatusBar.SetNotice(message)));
-            _surface.StatusBar.SetNotice("Exported " + written);
+            try
+            {
+                _surface.StatusBar.SetNotice("Exporting video…");
+                var written = await FourDSceneExport.ExportAsync(
+                    _host,
+                    path,
+                    fps,
+                    message => Dispatcher.UIThread.Post(() => _surface.StatusBar.SetNotice(message)));
+                _surface.StatusBar.SetNotice("Exported " + written);
+            }
+            catch (Exception exception)
+            {
+                _surface.StatusBar.SetNotice("Video export failed: " + exception.Message);
+            }
+
+            return;
         }
-        catch (Exception exception)
+
+        var dialog = new FourDExportWindow(_host, path, fps, Notice);
+        await dialog.ShowDialog(this);
+    }
+
+    private void OnDocumentChanged()
+    {
+        var reason = _session.LastChangeReason;
+        if (reason is "save" or "open")
+            _dirty = false;
+        else if (!_session.IsTimeTick && reason is not "settime")
+            _dirty = true;
+        RefreshTitle();
+    }
+
+    private void SeekTo(float time)
+    {
+        var duration = Math.Max(_session.Document.Duration, SceneTimeEvaluator.Duration(_session.Document));
+        if (duration <= 0)
+            duration = 6f;
+        _time = Math.Clamp(time, 0, duration);
+        _host.EvaluateAnimation(_time);
+        _timeline.Refresh();
+        _surface.StatusBar.SetNotice($"animation = {_time:0.00}s");
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_forceClose || !_dirty)
+            return;
+        e.Cancel = true;
+        var save = await AskSaveAsync();
+        if (save == 2)
+            return;
+        if (save == 0)
         {
-            _surface.StatusBar.SetNotice("Video export failed: " + exception.Message);
+            await StageFileActions.SaveAsync(_surface, _host, Notice);
+            if (_dirty)
+                return;
         }
+
+        _forceClose = true;
+        Close();
+    }
+
+    private async Task<int> AskSaveAsync()
+    {
+        var result = 2;
+        var dialog = new Window
+        {
+            Title = "Save changes?",
+            Width = 420,
+            Height = 180,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        GraphicalProfileBinding.Bind(dialog, BackgroundProperty, GraphicalProfile.BackgroundResourceKey);
+        var save = HostButton("Save", () => { result = 0; dialog.Close(); }, "fourd.close.save");
+        var discard = HostButton("Discard", () => { result = 1; dialog.Close(); }, "fourd.close.discard");
+        var cancel = HostButton("Cancel", () => { result = 2; dialog.Close(); }, "fourd.close.cancel");
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "The stage has unsaved changes.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { cancel, discard, save },
+                },
+            },
+        };
+        await dialog.ShowDialog(this);
+        return result;
     }
 
     private void RefreshTitle()
     {
         var path = _session.DocumentPath;
-        Title = string.IsNullOrWhiteSpace(path)
+        var name = string.IsNullOrWhiteSpace(path)
             ? FourDStudioProductInfo.ApplicationName
             : $"{FourDStudioProductInfo.ApplicationName} · {Path.GetFileName(path)}";
+        Title = _dirty ? name + " *" : name;
     }
 }

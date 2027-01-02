@@ -32,6 +32,8 @@ diamonds. Click or drag the ruler to seek; click a camera lane to select it.
 Play evaluates those tracks, so a hatch can open or a lamp can dim while
 the take runs.
 
+The viewport draws a 16:9 film gate so the live framing matches publication export. Space plays or pauses. Home and End jump to the take ends; Left and Right step one frame. F fits the view. Look through aims the viewport at the selected camera. The title shows an asterisk while the stage is unsaved, and New, Open, and Close ask before leaving those changes. Edit Undo and Redo restore stage placement, cameras, shots, and keys without dropping linked meshes.
+
 The Scene panel writes the time-segment list. Cut jumps to one camera.
 Multicam stacks two or three cameras vertically; four cameras become a 2×2
 layout. A camera on a path rail keeps moving when the scene cuts away and
@@ -41,7 +43,7 @@ also look at a moving model while it rides a rail. Engine burn
 and glow emitters live on the stage. Attach engine burns places them on
 linked model nozzles, or on aft RCS pods when a craft has no main engine;
 intensity can be keyed so the engines light during the take. Those stage emitters can be deleted without unlinking the model. Hatch, iris
-occurrence, and lamp intensity are scene states on the linked model. Export Video writes that program as a 3840×2160, 24 fps MP4
+occurrence, and lamp intensity are scene states on the linked model. Export Video offers Draft 1920×1080 for timing and Final 3840×2160 for the publication take, shows progress, and can be cancelled. Both write a 24 fps MP4
 through the CAD publication renderer, with every linked model's coatings,
 markings, lights, placement, and the stage skybox. Stage cameras store a
 vertical field of view, matching the shaded preview; publication export

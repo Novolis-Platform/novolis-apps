@@ -16,19 +16,24 @@ internal static class FourDSceneExport
 {
     public const int Width = 3840;
     public const int Height = 2160;
+    public const int DraftWidth = 1920;
+    public const int DraftHeight = 1080;
     public const int Fps = 24;
 
     public static async Task<string> ExportAsync(
         FourDStudioSession host,
         string path,
         int fps = Fps,
-        Action<string>? notice = null)
+        Action<string>? notice = null,
+        int width = Width,
+        int height = Height,
+        CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         fps = Math.Max(Fps, fps);
-        var width = Width;
-        var height = Height;
+        width = width > 0 ? width : Width;
+        height = height > 0 ? height : Height;
 
         var session = host.Scene;
         var duration = Math.Max(session.Document.Duration, SceneTimeEvaluator.Duration(session.Document));
@@ -52,10 +57,11 @@ internal static class FourDSceneExport
             for (var i = 0; i < frames; i++)
             {
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
+                cancellation.ThrowIfCancellationRequested();
                 host.EvaluateAnimation(time, refreshModels: false, present: false);
                 session.Evaluator.InvalidateWorlds();
                 _ = session.Evaluator.Cache;
-                poses.Add(CapturePose(session, time, models));
+                poses.Add(CapturePose(session, time, models, width, height));
                 if (i == 0 || i + 1 == frames || i % 24 == 0)
                 {
                     notice?.Invoke($"Preparing {i + 1}/{frames}…");
@@ -68,10 +74,15 @@ internal static class FourDSceneExport
 
             File.AppendAllText(log, $"render {poses.Count} frames{Environment.NewLine}");
             var skybox = session.Document.Environment?.Skybox;
-            await Task.Run(() => RenderPublication(poses, path, width, height, fps, notice, log, skybox))
+            await Task.Run(() => RenderPublication(poses, path, width, height, fps, notice, log, skybox, cancellation), cancellation)
                 .ConfigureAwait(true);
             File.AppendAllText(log, $"done {path}{Environment.NewLine}");
             return path;
+        }
+        catch (OperationCanceledException)
+        {
+            File.AppendAllText(path + ".export.log", "cancelled" + Environment.NewLine);
+            throw;
         }
         catch (Exception exception)
         {
@@ -103,13 +114,13 @@ internal static class FourDSceneExport
         return models;
     }
 
-    static FramePose CapturePose(SceneSessionService session, float time, IReadOnlyList<StageModel> models)
+    static FramePose CapturePose(SceneSessionService session, float time, IReadOnlyList<StageModel> models, int width, int height)
     {
         var document = session.Document;
         var frame = StageProgramResolver.Resolve(document, time);
         if (frame.Cameras.Count == 0)
             throw new InvalidOperationException("The scene has no camera to render.");
-        var cameras = frame.Cameras.Select(camera => ToView(session, camera)).ToArray();
+        var cameras = frame.Cameras.Select(camera => ToView(session, camera, width, height)).ToArray();
         var captured = new ModelCapture[models.Count];
         for (var i = 0; i < models.Count; i++)
             captured[i] = CaptureModel(session, models[i]);
@@ -184,13 +195,13 @@ internal static class FourDSceneExport
             System.Globalization.CultureInfo.InvariantCulture,
             $"{world.M11:0.###},{world.M12:0.###},{world.M13:0.###},{world.M21:0.###},{world.M22:0.###},{world.M23:0.###},{world.M31:0.###},{world.M32:0.###},{world.M33:0.###},{world.M41:0.###},{world.M42:0.###},{world.M43:0.###}");
 
-    static CadRenderView ToView(SceneSessionService session, CameraNode camera)
+    static CadRenderView ToView(SceneSessionService session, CameraNode camera, int width, int height)
     {
         var evaluated = session.Evaluator.Cache.Cameras.FirstOrDefault(node => node.Source.Id == camera.Id);
         var eye = evaluated?.WorldPosition
             ?? new Vector3(camera.Transform.Position[0], camera.Transform.Position[1], camera.Transform.Position[2]);
         var target = new Vector3(camera.Target[0], camera.Target[1], camera.Target[2]);
-        var aspect = Width / (double)Height;
+        var aspect = width / (double)height;
         var vertical = camera.FovDeg > 1 ? camera.FovDeg : 45;
         return new CadRenderView(camera.Name ?? "camera", eye, target, 35)
         {
@@ -198,6 +209,11 @@ internal static class FourDSceneExport
             Aspect = aspect,
         };
     }
+
+    internal static (int Width, int Height) SizeForPreset(string? preset) =>
+        string.Equals(preset, "draft", StringComparison.OrdinalIgnoreCase)
+            ? (DraftWidth, DraftHeight)
+            : (Width, Height);
 
     /// <summary>Stage cameras store a vertical field of view, matching the shaded preview.</summary>
     internal static double HorizontalFovFromVertical(double verticalFovDeg, double aspect)
@@ -232,7 +248,8 @@ internal static class FourDSceneExport
         int fps,
         Action<string>? notice,
         string log,
-        string? skybox)
+        string? skybox,
+        CancellationToken cancellation)
     {
         var stills = Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
@@ -249,6 +266,7 @@ internal static class FourDSceneExport
         {
             for (var i = 0; i < poses.Count; i++)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var pose = poses[i];
                 if (renderer is null || !string.Equals(fingerprint, pose.Fingerprint, StringComparison.Ordinal))
                 {

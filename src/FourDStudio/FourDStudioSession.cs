@@ -22,6 +22,8 @@ internal sealed class FourDStudioSession : IAgentHost
     public const string PauseAction = "pause";
     public const string SetEnvironmentAction = "setenvironment";
     public const string AttachEngineBurnsAction = "attachengineburns";
+    public const string UndoAction = "undo";
+    public const string RedoAction = "redo";
 
     private static readonly HashSet<string> ModelingActions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -43,6 +45,8 @@ internal sealed class FourDStudioSession : IAgentHost
     };
 
     private readonly SceneSessionService _scene;
+    private readonly FourDStudioHistory _history = new();
+    private bool _restoring;
     private int _cadRefreshGate;
     private int _cadRefreshPending;
 
@@ -95,6 +99,8 @@ internal sealed class FourDStudioSession : IAgentHost
             Action(PauseAction, "Pause stage animation playback"),
             Action(SetEnvironmentAction, "Set stage skybox, sun, or ambient", "skybox?; sun?; ambient?"),
             Action(AttachEngineBurnsAction, "Attach engine burn emitters to linked model nozzles", "nodeId?"),
+            Action(UndoAction, "Undo the last stage edit"),
+            Action(RedoAction, "Redo the last undone stage edit"),
         ];
         return actions;
     }
@@ -113,7 +119,10 @@ internal sealed class FourDStudioSession : IAgentHost
                 return Fail(id, "4D Studio stages and renders models. Edit geometry in CAD Studio.");
 
             RemapModelObject(command, id);
-            return id switch
+            var capture = !_restoring && IsUndoable(id);
+            if (capture)
+                _history.Push(FourDStudioCommands.SnapshotStage(_scene.Document));
+            var result = id switch
             {
                 LinkCadAction => LinkCad(command),
                 RefreshCadAction => RefreshCad(),
@@ -128,14 +137,23 @@ internal sealed class FourDStudioSession : IAgentHost
                 PauseAction => Pause(),
                 SetEnvironmentAction => SetEnvironment(command),
                 AttachEngineBurnsAction => AttachEngineBurns(command),
+                UndoAction => Undo(),
+                RedoAction => Redo(),
                 SceneSessionActionIds.Open => Open(command),
                 SceneSessionActionIds.Save => Save(command),
                 SceneSessionActionIds.Delete => DeleteSelection(),
                 _ => AfterStageMutation(_scene.Execute(command)),
             };
+            if (capture && !result.Ok)
+                _history.DiscardLast();
+            if (result.Ok && id is NewAction or SceneSessionActionIds.Open)
+                _history.Clear();
+            return result;
         }
         catch (Exception exception)
         {
+            if (!_restoring && IsUndoable(id))
+                _history.DiscardLast();
             return Fail(id, exception.Message);
         }
     }
@@ -166,6 +184,7 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         _scene.ReplaceDocument(SceneDocument.CreateStage(), path: null);
         FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        _scene.NotifyChanged("open");
         return Ok(NewAction, "New empty stage.");
     }
 
@@ -176,6 +195,7 @@ internal sealed class FourDStudioSession : IAgentHost
         var doc = LoadStage(command.Path);
         _scene.ReplaceDocument(doc, command.Path);
         FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+        _scene.NotifyChanged("open");
         return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
     }
 
@@ -187,6 +207,7 @@ internal sealed class FourDStudioSession : IAgentHost
         SceneDocument.EnsureStage(_scene.Document);
         FourDStudioCommands.SaveStage(_scene.Document, path);
         _scene.RememberPath(path);
+        _scene.NotifyChanged("save");
         return Ok(SceneSessionActionIds.Save, $"Saved {Path.GetFileName(path)}.");
     }
 
@@ -492,7 +513,10 @@ internal sealed class FourDStudioSession : IAgentHost
     {
         try
         {
-            return id switch
+            var capture = IsUndoable(id);
+            if (capture)
+                OnUi(() => _history.Push(FourDStudioCommands.SnapshotStage(_scene.Document)));
+            var result = id switch
             {
                 SceneSessionActionIds.Open => OpenOffUi(command),
                 LinkCadAction => LinkCadOffUi(command),
@@ -500,12 +524,79 @@ internal sealed class FourDStudioSession : IAgentHost
                 SetModelStateAction => SetModelStateOffUi(command),
                 _ => OnUi(() => Execute(command)),
             };
+            if (capture && !result.Ok)
+                OnUi(_history.DiscardLast);
+            if (result.Ok && id is SceneSessionActionIds.Open)
+                OnUi(_history.Clear);
+            return result;
         }
         catch (Exception exception)
         {
+            if (IsUndoable(id))
+                OnUi(_history.DiscardLast);
             return Fail(id, exception.Message);
         }
     }
+
+    AgentCommandResult Undo()
+    {
+        var previous = _history.Undo(FourDStudioCommands.SnapshotStage(_scene.Document));
+        if (previous is null)
+            return Fail(UndoAction, "Nothing to undo.");
+        return RestoreSnapshot(previous, UndoAction, "Undid the last stage edit.");
+    }
+
+    AgentCommandResult Redo()
+    {
+        var next = _history.Redo(FourDStudioCommands.SnapshotStage(_scene.Document));
+        if (next is null)
+            return Fail(RedoAction, "Nothing to redo.");
+        return RestoreSnapshot(next, RedoAction, "Redid the last stage edit.");
+    }
+
+    AgentCommandResult RestoreSnapshot(string json, string action, string message)
+    {
+        _restoring = true;
+        try
+        {
+            var restored = FourDStudioCommands.RestoreStage(json, _scene.Document);
+            var evaluator = new SceneEvaluator();
+            evaluator.Bind(restored);
+            evaluator.Warm();
+            _scene.ReplacePrepared(restored, _scene.DocumentPath, evaluator);
+            FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+            return Ok(action, message);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    static bool IsUndoable(string id) =>
+        id is not (
+            SceneSessionActionIds.SetTime
+            or SetAnimationAction
+            or PlayAction
+            or PauseAction
+            or SceneSessionActionIds.Save
+            or SceneSessionActionIds.Open
+            or NewAction
+            or SceneSessionActionIds.Select
+            or SceneSessionActionIds.SetActiveCamera
+            or SceneSessionActionIds.DescribeScene
+            or SceneSessionActionIds.Dump
+            or SceneSessionActionIds.DumpAll
+            or SceneSessionActionIds.DumpViewport
+            or SceneSessionActionIds.DumpScene
+            or SceneSessionActionIds.DumpMesh
+            or SceneSessionActionIds.DumpWindow
+            or SceneSessionActionIds.ExportVideo
+            or SceneSessionActionIds.Fit
+            or SceneSessionActionIds.Isolate
+            or SceneSessionActionIds.ShowAll
+            or UndoAction
+            or RedoAction);
 
     static SceneDocument LoadStage(string path)
     {
@@ -527,6 +618,7 @@ internal sealed class FourDStudioSession : IAgentHost
         {
             _scene.ReplacePrepared(doc, command.Path, evaluator);
             FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
+            _scene.NotifyChanged("open");
             return Ok(SceneSessionActionIds.Open, $"Opened {Path.GetFileName(command.Path)}.");
         });
     }

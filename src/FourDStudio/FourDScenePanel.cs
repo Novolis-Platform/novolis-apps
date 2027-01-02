@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Agent;
 using Novolis.Avalonia.GraphicalProfile;
+using Novolis.Avalonia.Modeling.Session;
 using Novolis.Modeling;
 using Profile = Novolis.Avalonia.GraphicalProfile.GraphicalProfile;
 
@@ -34,6 +35,7 @@ internal sealed class FourDScenePanel : UserControl
         GraphicalProfileBinding.Bind(hint, TextBlock.ForegroundProperty, Profile.MutedResourceKey);
         _cameras = new StackPanel { Spacing = 2 };
         _shots = new StackPanel { Spacing = 2 };
+        var look = ToolButton("Look", LookThrough, "fourd.scene.look");
         var cut = ToolButton("Cut", AddCut, "fourd.scene.cut");
         var multicam = ToolButton("Multicam", AddMulticam, "fourd.scene.multicam");
         var rail = ToolButton("Rail", PutOnRail, "fourd.scene.rail");
@@ -45,9 +47,9 @@ internal sealed class FourDScenePanel : UserControl
             {
                 title,
                 hint,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { look, cut, multicam, rail } },
                 new TextBlock { Text = "Cameras", FontWeight = Avalonia.Media.FontWeight.SemiBold },
                 _cameras,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { cut, multicam, rail } },
                 new TextBlock { Text = "Time Segments", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) },
                 _shots,
             },
@@ -107,6 +109,23 @@ internal sealed class FourDScenePanel : UserControl
             GraphicalProfileBinding.Bind(line, TextBlock.ForegroundProperty, Profile.TextResourceKey);
             _shots.Children.Add(line);
         }
+    }
+
+    private void LookThrough()
+    {
+        var cameraId = CheckedOrActive().FirstOrDefault();
+        if (cameraId == Guid.Empty)
+        {
+            _notice("Select a camera to look through.");
+            return;
+        }
+
+        var result = _session.Execute(new AgentCommand
+        {
+            ActionId = SceneSessionActionIds.SetActiveCamera,
+            NodeId = cameraId.ToString(),
+        });
+        _notice(result.Ok ? "Looking through " + (_session.Scene.Document.Find(cameraId)?.Name ?? "camera") + "." : result.Message ?? "Look through failed.");
     }
 
     private void AddCut()

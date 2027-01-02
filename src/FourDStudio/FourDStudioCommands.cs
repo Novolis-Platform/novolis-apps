@@ -107,6 +107,73 @@ internal static class FourDStudioCommands
         }
     }
 
+    public static string SnapshotStage(SceneDocument scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        SceneDocument.EnsureStage(scene);
+        var detached = DetachModelMeshes(scene);
+        try
+        {
+            return SceneSerializer.Serialize(scene);
+        }
+        finally
+        {
+            RestoreModelMeshes(scene, detached);
+        }
+    }
+
+    public static SceneDocument RestoreStage(string json, SceneDocument live)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        ArgumentNullException.ThrowIfNull(live);
+        var restored = SceneSerializer.Deserialize(json);
+        SceneDocument.EnsureStage(restored);
+        ReattachLiveMeshes(restored, live);
+        HydrateMissingModels(restored);
+        FinishModelMutation(restored);
+        return restored;
+    }
+
+    static void ReattachLiveMeshes(SceneDocument restored, SceneDocument live)
+    {
+        if (restored.Models is not { Count: > 0 } || live.Models is not { Count: > 0 })
+            return;
+        foreach (var model in restored.Models)
+        {
+            var source = live.Models.FirstOrDefault(item => item.GroupId == model.GroupId);
+            if (source is null)
+                continue;
+            foreach (var id in source.EntityIds)
+                ReattachLiveNode(restored, live, model.GroupId, id);
+
+            model.EntityIds = [.. source.EntityIds];
+        }
+
+        restored.InvalidateLookups();
+    }
+
+    static void ReattachLiveNode(SceneDocument restored, SceneDocument live, Guid groupId, Guid id)
+    {
+        if (id == groupId || restored.Find(id) is not null)
+            return;
+        if (live.Find(id) is { } node)
+            restored.Nodes.Add(node);
+    }
+
+    static void HydrateMissingModels(SceneDocument scene)
+    {
+        if (scene.Models is not { Count: > 0 })
+            return;
+        foreach (var model in scene.Models.ToList())
+        {
+            if (model.EntityIds.Any(id => id != model.GroupId && scene.Find(id) is MeshNode))
+                continue;
+            if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
+                continue;
+            ApplyPreparedModel(scene, PrepareModel(scene, model));
+        }
+    }
+
     internal sealed record PreparedModel(
         StageModel Model,
         SceneDocument Bridged,
