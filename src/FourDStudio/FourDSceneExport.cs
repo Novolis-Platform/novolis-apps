@@ -46,22 +46,31 @@ internal static class FourDSceneExport
                 throw new InvalidOperationException("Publication export needs one linked CAD model.");
 
             var poses = new List<FramePose>(frames);
-            Dictionary<string, float>? states = null;
+            var log = path + ".export.log";
+            File.WriteAllText(log, $"prepare {frames} frames{Environment.NewLine}");
             for (var i = 0; i < frames; i++)
             {
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
-                host.EvaluateAnimation(time);
+                host.EvaluateAnimation(time, refreshModels: false, present: false);
                 session.Evaluator.InvalidateWorlds();
-                poses.Add(CapturePose(session, time));
-                if (i == 0 && model.States is { Count: > 0 })
-                    states = new Dictionary<string, float>(model.States, StringComparer.OrdinalIgnoreCase);
+                poses.Add(CapturePose(session, time, model));
                 if (i == 0 || i + 1 == frames || i % 24 == 0)
+                {
                     notice?.Invoke($"Preparing {i + 1}/{frames}…");
+                    File.AppendAllText(log, $"prepare {i + 1}/{frames}{Environment.NewLine}");
+                }
             }
 
-            await Task.Run(() => RenderPublication(model, states, poses, path, width, height, fps, notice))
+            File.AppendAllText(log, $"render {poses.Count} frames{Environment.NewLine}");
+            await Task.Run(() => RenderPublication(model, poses, path, width, height, fps, notice, log))
                 .ConfigureAwait(true);
+            File.AppendAllText(log, $"done {path}{Environment.NewLine}");
             return path;
+        }
+        catch (Exception exception)
+        {
+            File.AppendAllText(path + ".export.log", exception + Environment.NewLine);
+            throw;
         }
         finally
         {
@@ -75,14 +84,42 @@ internal static class FourDSceneExport
         }
     }
 
-    static FramePose CapturePose(SceneSessionService session, float time)
+    static FramePose CapturePose(SceneSessionService session, float time, StageModel model)
     {
         var document = session.Document;
         var frame = StageProgramResolver.Resolve(document, time);
         if (frame.Cameras.Count == 0)
             throw new InvalidOperationException("The scene has no camera to render.");
         var cameras = frame.Cameras.Select(camera => ToView(session, camera)).ToArray();
-        return new FramePose(time, cameras, frame.Layout);
+        var states = model.States is { Count: > 0 }
+            ? Quantize(model.States)
+            : null;
+        return new FramePose(time, cameras, frame.Layout, states, Fingerprint(states));
+    }
+
+    static Dictionary<string, float> Quantize(IReadOnlyDictionary<string, float> states)
+    {
+        var quantized = new Dictionary<string, float>(states.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, value) in states)
+        {
+            quantized[id] = id.EndsWith("/position", StringComparison.OrdinalIgnoreCase)
+                ? MathF.Round(value / 10f) * 10f
+                : id.EndsWith("/intensity", StringComparison.OrdinalIgnoreCase) || id.EndsWith("/dim", StringComparison.OrdinalIgnoreCase)
+                    ? MathF.Round(value / 20f) * 20f
+                    : MathF.Round(value);
+        }
+
+        return quantized;
+    }
+
+    static string Fingerprint(IReadOnlyDictionary<string, float>? states)
+    {
+        if (states is not { Count: > 0 })
+            return "";
+        return string.Join(
+            "|",
+            states.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(pair => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pair.Key}={pair.Value:0.###}")));
     }
 
     static CadRenderView ToView(SceneSessionService session, CameraNode camera)
@@ -123,15 +160,83 @@ internal static class FourDSceneExport
 
     static void RenderPublication(
         StageModel model,
-        Dictionary<string, float>? states,
         IReadOnlyList<FramePose> poses,
         string path,
         int width,
         int height,
         int fps,
-        Action<string>? notice)
+        Action<string>? notice,
+        string log)
     {
-        var cad = CadDocumentFile.Clone(CadDocumentFile.Open(model.Path));
+        var textureFolder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
+        var stills = Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
+            Path.GetFileNameWithoutExtension(path) + "-frames");
+        Directory.CreateDirectory(stills);
+        CadStills.Release();
+        CadGpuRenderer? renderer = null;
+        var fingerprint = "\0";
+        var raw = new byte[checked(width * height * 4)];
+        using var encoder = new SceneVideoEncoder(path, width, height, fps);
+        try
+        {
+            for (var i = 0; i < poses.Count; i++)
+            {
+                var pose = poses[i];
+                if (renderer is null || !string.Equals(fingerprint, pose.Fingerprint, StringComparison.Ordinal))
+                {
+                    notice?.Invoke($"Reloading model states for frame {i + 1}/{poses.Count}…");
+                    File.AppendAllText(log, $"reload {i + 1}/{poses.Count} {pose.Fingerprint}{Environment.NewLine}");
+                    renderer?.Dispose();
+                    renderer = OpenRenderer(model, pose.States, pose.Cameras[0], textureFolder, width, height);
+                    fingerprint = pose.Fingerprint;
+                }
+
+                notice?.Invoke($"Rendering {i + 1}/{poses.Count} at {width}×{height}…");
+                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                    File.AppendAllText(log, $"render {i + 1}/{poses.Count}{Environment.NewLine}");
+                byte[] rgba;
+                if (pose.Cameras.Length == 1)
+                {
+                    renderer.Draw(pose.Cameras[0], raw);
+                    rgba = Flip(raw, width, height);
+                }
+                else
+                {
+                    var tiles = new List<byte[]>();
+                    var sizes = new List<(int Width, int Height)>();
+                    for (var c = 0; c < pose.Cameras.Length; c++)
+                    {
+                        renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
+                        tiles.Add(Flip(raw, width, height));
+                        sizes.Add((width, height));
+                    }
+
+                    rgba = StageProgramResolver.Composite(tiles, sizes, width, height, pose.Layout ?? StageProgramResolver.Single);
+                }
+
+                encoder.Write(rgba);
+                if (i == 0 || i + 1 == poses.Count || i % fps == 0)
+                    WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
+            }
+        }
+        finally
+        {
+            renderer?.Dispose();
+        }
+
+        encoder.Finish();
+    }
+
+    static CadGpuRenderer OpenRenderer(
+        StageModel model,
+        IReadOnlyDictionary<string, float>? states,
+        CadRenderView camera,
+        string textureFolder,
+        int width,
+        int height)
+    {
+        var cad = CadDocumentFile.Open(model.Path);
         CadMaterialLibrary.BindFromFile(cad, model.Path);
         CadLayersSidecar.BindFromFile(cad, model.Path);
         CadClassificationAxes.ConfigureShip(cad);
@@ -145,16 +250,10 @@ internal static class FourDSceneExport
             classification: null,
             solidIds: null,
             views: null,
-            cameras: [poses[0].Cameras[0]],
+            cameras: [camera],
             volumes: null,
             namedStills: false);
-        var textureFolder = Path.GetDirectoryName(Path.GetFullPath(model.Path)) ?? Path.GetTempPath();
-        var stills = Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(path)) ?? Path.GetTempPath(),
-            Path.GetFileNameWithoutExtension(path) + "-frames");
-        Directory.CreateDirectory(stills);
-        CadStills.Release();
-        using var renderer = new CadGpuRenderer(
+        return new CadGpuRenderer(
             prepared.Resources,
             prepared.Lights,
             textureFolder,
@@ -162,38 +261,6 @@ internal static class FourDSceneExport
             height,
             prepared.Volumes,
             scale: 2);
-        var raw = new byte[checked(width * height * 4)];
-        using var encoder = new SceneVideoEncoder(path, width, height, fps);
-        for (var i = 0; i < poses.Count; i++)
-        {
-            notice?.Invoke($"Rendering {i + 1}/{poses.Count} at {width}×{height}…");
-            var pose = poses[i];
-            byte[] rgba;
-            if (pose.Cameras.Length == 1)
-            {
-                renderer.Draw(pose.Cameras[0], raw);
-                rgba = Flip(raw, width, height);
-            }
-            else
-            {
-                var tiles = new List<byte[]>();
-                var sizes = new List<(int Width, int Height)>();
-                for (var c = 0; c < pose.Cameras.Length; c++)
-                {
-                    renderer.Draw(pose.Cameras[c] with { Aspect = width / (double)height }, raw);
-                    tiles.Add(Flip(raw, width, height));
-                    sizes.Add((width, height));
-                }
-
-                rgba = StageProgramResolver.Composite(tiles, sizes, width, height, pose.Layout ?? StageProgramResolver.Single);
-            }
-
-            encoder.Write(rgba);
-            if (i == 0 || i + 1 == poses.Count || i % fps == 0)
-                WritePng(Path.Combine(stills, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"t{pose.Time:00.00}.png")), rgba, width, height);
-        }
-
-        encoder.Finish();
     }
 
     static byte[] Flip(byte[] raw, int width, int height)
@@ -217,5 +284,10 @@ internal static class FourDSceneExport
         png.SaveTo(output);
     }
 
-    readonly record struct FramePose(float Time, CadRenderView[] Cameras, string? Layout);
+    readonly record struct FramePose(
+        float Time,
+        CadRenderView[] Cameras,
+        string? Layout,
+        Dictionary<string, float>? States,
+        string Fingerprint);
 }

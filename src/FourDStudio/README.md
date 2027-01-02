@@ -32,9 +32,12 @@ the take runs.
 The Scene panel writes the time-segment list. Cut jumps to one camera.
 Multicam stacks two or three cameras vertically; four cameras become a 2×2
 layout. A camera on a path rail keeps moving when the scene cuts away and
-back. Export Video writes that program as a 1920×1080, 24 fps MP4 through
-the CAD publication renderer, with the linked model's coatings, markings,
-and lights. Still renders use the cinematic path tracer.
+back. Hatch, iris occurrence, and lamp intensity are scene states on the
+linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
+through the CAD publication renderer, with the linked model's coatings,
+markings, and lights. Publication export reloads the model when those
+states change, so an iris can open or a lamp can come up during the take.
+Still renders use the cinematic path tracer.
 
 File covers New, Open, Save, Link model, Refresh models, Open Asset Studio,
 and Dump. `--open` loads a `.stage.json` or a `.nov3djson` dump; `--link` or a

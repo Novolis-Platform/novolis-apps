@@ -190,7 +190,7 @@ internal static class FourDStudioCommands
         scene.ModifiedAt = DateTimeOffset.UtcNow;
     }
 
-    public static bool ApplyAnimation(SceneDocument scene, float time)
+    public static bool ApplyAnimation(SceneDocument scene, float time, bool refreshModels = true)
     {
         ArgumentNullException.ThrowIfNull(scene);
         SceneTimeEvaluator.Evaluate(scene, time);
@@ -213,7 +213,7 @@ internal static class FourDStudioCommands
             dirty = true;
         }
 
-        if (dirty)
+        if (dirty && refreshModels)
             RefreshCad(scene);
         return dirty;
     }
@@ -247,7 +247,7 @@ internal static class FourDStudioCommands
             CadStates.SetMany(cad, model.States);
         return CadStates.Discover(cad)
             .Where(channel => channel.Kind is CadStateKind.Open or CadStateKind.Slide or CadStateKind.Travel
-                or CadStateKind.Intensity or CadStateKind.Dim)
+                or CadStateKind.Intensity or CadStateKind.Dim or CadStateKind.Position)
             .ToList();
     }
 
@@ -429,7 +429,9 @@ internal static class FourDStudioCommands
 
     static CadDocument CloneCad(string path)
     {
-        var cad = CadDocumentFile.Clone(LoadCad(path));
+        // Open keeps assembly pose tables. A JSON clone drops them, so iris
+        // and other occurrence motion cannot be written onto the copy.
+        var cad = CadDocumentFile.Open(path);
         CadMaterialLibrary.BindFromFile(cad, path);
         return cad;
     }

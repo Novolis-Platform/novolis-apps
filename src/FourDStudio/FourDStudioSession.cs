@@ -55,13 +55,19 @@ internal sealed class FourDStudioSession : IAgentHost
 
     public AgentSnapshot Snapshot() => _scene.Snapshot();
 
-    public void EvaluateAnimation(float time)
+    public void EvaluateAnimation(float time, bool refreshModels = true, bool present = true)
     {
-        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time);
-        if (dirty)
+        var dirty = FourDStudioCommands.ApplyAnimation(_scene.Document, time, refreshModels);
+        if (dirty && refreshModels)
         {
             _scene.Evaluator.InvalidateAll();
             _scene.NotifyChanged("state");
+        }
+
+        if (!present)
+        {
+            _scene.Evaluator.InvalidateWorlds();
+            return;
         }
 
         _scene.CommitTime(time);
