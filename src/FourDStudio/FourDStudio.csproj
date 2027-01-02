@@ -36,6 +36,8 @@
     <LibraryReference Include="Novolis.Modeling.Scene" />
     <LibraryReference Include="Novolis.Cad.Primitives" />
     <LibraryReference Include="Novolis.Cad.SceneBridge" />
+    <LibraryReference Include="Novolis.Cad.Query" />
+    <LibraryReference Include="Novolis.Cad.Raylib" />
     <LibraryReference Include="Novolis.Visual.Materials" />
     <LibraryReference Include="Novolis.Visual.Definitions" />
     <LibraryReference Include="Novolis.Raylib" />
