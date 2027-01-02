@@ -227,7 +227,7 @@ internal static class FourDStudioCommands
         if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
             throw new InvalidOperationException("The model CAD file is missing.");
 
-        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        var cad = CloneCad(model.Path);
         CadDoors.EnsureLeaves(cad);
         var written = CadStates.Set(cad, stateId, value);
         model.States ??= new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
@@ -241,7 +241,7 @@ internal static class FourDStudioCommands
         ArgumentNullException.ThrowIfNull(model);
         if (string.IsNullOrWhiteSpace(model.Path) || !File.Exists(model.Path))
             return [];
-        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        var cad = CloneCad(model.Path);
         CadDoors.EnsureLeaves(cad);
         if (model.States is { Count: > 0 })
             CadStates.SetMany(cad, model.States);
@@ -427,9 +427,16 @@ internal static class FourDStudioCommands
         return document;
     }
 
+    static CadDocument CloneCad(string path)
+    {
+        var cad = CadDocumentFile.Clone(LoadCad(path));
+        CadMaterialLibrary.BindFromFile(cad, path);
+        return cad;
+    }
+
     private static void MergeModel(SceneDocument scene, StageModel model)
     {
-        var cad = CadDocumentFile.Clone(LoadCad(model.Path));
+        var cad = CloneCad(model.Path);
         CadDoors.EnsureLeaves(cad);
         if (model.States is { Count: > 0 })
             CadStates.SetMany(cad, model.States);

@@ -7,16 +7,23 @@ namespace FourDStudio;
 /// <summary>Renders the scene program to one MP4: cuts, multicam, and rail cameras.</summary>
 internal static class FourDSceneExport
 {
+    public const int Width = 1920;
+    public const int Height = 1080;
+    public const int Fps = 24;
+
     public static async Task<string> ExportAsync(
         SceneEditorSurface surface,
         FourDStudioSession host,
         string path,
-        int fps = 24)
+        int fps = Fps,
+        Action<string>? notice = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        fps = Math.Max(1, fps);
+        fps = Math.Max(Fps, fps);
+        var width = Width;
+        var height = Height;
 
         var session = host.Scene;
         var duration = Math.Max(session.Document.Duration, SceneTimeEvaluator.Duration(session.Document));
@@ -33,10 +40,12 @@ internal static class FourDSceneExport
         SceneVideoEncoder? encoder = null;
         try
         {
+            encoder = new SceneVideoEncoder(path, width, height, fps);
             for (var i = 0; i < frames; i++)
             {
                 var time = frames == 1 ? 0f : duration * i / (frames - 1);
                 host.EvaluateAnimation(time);
+                notice?.Invoke($"Rendering {i + 1}/{frames} at {width}×{height}…");
 
                 var frame = StageProgramResolver.Resolve(session.Document, time);
                 var tiles = new List<byte[]>();
@@ -46,7 +55,7 @@ internal static class FourDSceneExport
                     session.Document.ActiveCameraId = camera.Id;
                     surface.Viewport.Camera.ApplyActiveCameraFromDocument();
                     surface.Viewport.RequestPresent();
-                    var capture = await surface.Viewport.CaptureRgbaAsync().ConfigureAwait(true);
+                    var capture = await surface.Viewport.CaptureRgbaAsync(width, height).ConfigureAwait(true);
                     if (capture is null)
                         throw new InvalidOperationException("Shaded viewport capture failed.");
                     tiles.Add(capture.Value.Rgba);
@@ -56,17 +65,13 @@ internal static class FourDSceneExport
                 if (tiles.Count == 0)
                     throw new InvalidOperationException("The scene has no camera to render.");
 
-                var width = sizes[0].Width;
-                var height = sizes[0].Height;
                 var rgba = tiles.Count == 1
                     ? tiles[0]
                     : StageProgramResolver.Composite(tiles, sizes, width, height, frame.Layout);
-
-                encoder ??= new SceneVideoEncoder(path, width, height, fps);
                 encoder.Write(rgba);
             }
 
-            encoder?.Finish();
+            encoder.Finish();
             return path;
         }
         finally

@@ -53,6 +53,22 @@ internal static class FourDStudioCapture
         settings.Normalize();
         var width = widthOverride ?? settings.Width;
         var height = heightOverride ?? settings.Height;
+        var rgba = CaptureSceneRgba(document, time, settings, width, height);
+        WritePngBytes(path, rgba, width, height, settings.TransparentBackground || settings.Alpha);
+    }
+
+    public static byte[] CaptureSceneRgba(
+        SceneDocument document,
+        float time,
+        StudioRenderSettings settings,
+        int width,
+        int height)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Normalize();
+        width = Math.Max(2, width);
+        height = Math.Max(2, height);
         var scene = SceneDocumentRenderingBridge.ToScene(document);
         if (scene.Meshes.Count == 0)
             throw new InvalidOperationException("Scene has no drawable mesh.");
@@ -68,9 +84,7 @@ internal static class FourDStudioCapture
         if (frame.Cameras.Count == 1)
         {
             var camera = CameraFromNode(frame.Cameras[0], width, height);
-            var pixels = Trace(compiled, camera, settings, width, height);
-            WritePng(path, pixels, width, height, settings.TransparentBackground || settings.Alpha);
-            return;
+            return ToRgba(Trace(compiled, camera, settings, width, height));
         }
 
         var tiles = new List<byte[]>();
@@ -81,13 +95,11 @@ internal static class FourDStudioCapture
             var tileW = Math.Max(2, rects[i].Width);
             var tileH = Math.Max(2, rects[i].Height);
             var camera = CameraFromNode(frame.Cameras[i], tileW, tileH);
-            var pixels = Trace(compiled, camera, settings, tileW, tileH);
-            tiles.Add(ToRgba(pixels));
+            tiles.Add(ToRgba(Trace(compiled, camera, settings, tileW, tileH)));
             sizes.Add((tileW, tileH));
         }
 
-        var composed = StageProgramResolver.Composite(tiles, sizes, width, height, frame.Layout);
-        WritePngBytes(path, composed, width, height, settings.TransparentBackground || settings.Alpha);
+        return StageProgramResolver.Composite(tiles, sizes, width, height, frame.Layout);
     }
 
     static CameraSnapshot CameraFromNode(CameraNode node, int width, int height)

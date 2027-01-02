@@ -579,7 +579,7 @@ internal sealed class MainWindow : Window
 
     private async Task ExportVideoAsync(string? spec = null)
     {
-        var fps = 24;
+        var fps = Math.Max(24, _render.Settings.Fps);
         string? path = null;
         if (!string.IsNullOrWhiteSpace(spec))
         {
@@ -607,7 +607,12 @@ internal sealed class MainWindow : Window
         try
         {
             _surface.StatusBar.SetNotice("Exporting video…");
-            var written = await FourDSceneExport.ExportAsync(_surface, _host, path, fps);
+            var written = await FourDSceneExport.ExportAsync(
+                _surface,
+                _host,
+                path,
+                fps,
+                message => _surface.StatusBar.SetNotice(message));
             _surface.StatusBar.SetNotice("Exported " + written);
         }
         catch (Exception exception)

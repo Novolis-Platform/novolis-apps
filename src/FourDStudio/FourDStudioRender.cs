@@ -25,10 +25,12 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         _host = host;
         _surface = surface;
         Settings = StudioRenderSettings.Load(SettingsPath);
-        if (!File.Exists(SettingsPath))
+        if (!File.Exists(SettingsPath) || Settings.Preset is "preview" or "interactive")
         {
-            Settings.ApplyPreset("hero");
-            Settings.Engine = "cpu";
+            Settings.ApplyPreset("cinematic");
+            Settings.Engine = "ilgpu";
+            Settings.Fps = 24;
+            Settings.Save(SettingsPath);
         }
 
         _render = new StudioRenderSession(this, StudioRenderIds.FourD);
@@ -96,8 +98,8 @@ internal sealed class FourDStudioRender : IStudioRenderHost
         var path = Path.Combine(RenderFolder, $"render-{DateTime.Now:yyyyMMdd-HHmmss}.png");
         ApplyNamedCamera();
         var time = _session.CurrentTime;
-        var aspect = _surface.Viewport.Bounds.Width / Math.Max(1.0, _surface.Viewport.Bounds.Height);
-        var (width, height) = Settings.CurrentViewSize(aspect);
+        var width = Settings.Width;
+        var height = Settings.Height;
         SetStatus($"Rendering {Settings.Engine} scene…");
         if (_session.Document.Program?.Shots is { Count: > 0 })
         {
