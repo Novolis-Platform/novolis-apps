@@ -316,12 +316,26 @@ internal sealed class CadStudioChrome
 
     public Grid BuildManagersColumn(CadEditorSurface editor)
     {
-        var objectsBody = new DockPanel();
-        DockPanel.SetDock(editor.FeatureTimeline, Dock.Bottom);
-        objectsBody.Children.Add(editor.FeatureTimeline);
-        DockPanel.SetDock(editor.ClassificationPanel, Dock.Bottom);
-        objectsBody.Children.Add(editor.ClassificationPanel);
+        var objectsBody = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,6,Auto,Auto"),
+            ClipToBounds = true,
+        };
+        var classifySplit = new GridSplitter
+        {
+            Height = 6,
+            ResizeDirection = GridResizeDirection.Rows,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        AgentProperties.SetId(classifySplit, "cad.studio.layout.classifySplit");
+        Grid.SetRow(editor.SceneTree, 0);
+        Grid.SetRow(classifySplit, 1);
+        Grid.SetRow(editor.ClassificationPanel, 2);
+        Grid.SetRow(editor.FeatureTimeline, 3);
         objectsBody.Children.Add(editor.SceneTree);
+        objectsBody.Children.Add(classifySplit);
+        objectsBody.Children.Add(editor.ClassificationPanel);
+        objectsBody.Children.Add(editor.FeatureTimeline);
         var objects = BuildManagerPane("Objects", objectsBody);
         _w._objectsHost = objects;
         AgentProperties.SetId(editor.FeatureTimeline, "cad.studio.features");
@@ -344,7 +358,7 @@ internal sealed class CadStudioChrome
         _w._renderingPage = CreateRenderingPage(_w._sceneEditor);
         _w._stagePage.IsVisible = false;
         _w._renderingPage.IsVisible = false;
-        var managers = new Grid { RowDefinitions = new RowDefinitions("2*,*"), MinWidth = 220 };
+        var managers = new Grid { RowDefinitions = new RowDefinitions("3*,2*"), MinWidth = 240 };
         _w._managersHost = managers;
         Grid.SetRow(objects, 0);
         Grid.SetRow(attributes, 1);
@@ -456,7 +470,7 @@ internal sealed class CadStudioChrome
 
     public Grid ComposeCadLayout(Control tools, Control center, Control managers)
     {
-        _w._cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("68,6,*,6,312") };
+        _w._cadLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("68,6,*,6,340") };
         var leftSplit = new GridSplitter { Width = 6, ResizeDirection = GridResizeDirection.Columns };
         var rightSplit = new GridSplitter { Width = 6, ResizeDirection = GridResizeDirection.Columns };
         AgentProperties.SetId(leftSplit, "cad.studio.layout.leftSplit");

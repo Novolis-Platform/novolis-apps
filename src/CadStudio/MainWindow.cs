@@ -126,7 +126,7 @@ internal sealed class MainWindow : Window
     internal Grid _managersHost = null!;
     internal Grid _cadLayout = null!;
     internal double _toolsWidth = 68;
-    internal double _managersWidth = 312;
+    internal double _managersWidth = 340;
     internal CadStudioDocumentWatch? _documentWatch;
     internal Panel _viewportHost = null!;
     internal Control _modelManagers = null!;

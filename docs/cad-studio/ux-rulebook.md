@@ -69,7 +69,7 @@ The left panel is the model, named the way a designer thinks about it.
 - Realize child rows only when a node expands. Page long child lists so opening a large assembly never blocks the UI thread.
 - Treat hierarchy, space, layer, and tag as perpendicular axes. Spaces, layers, and tags never appear as sibling branches of assemblies.
 - A ship document keeps four layers: Hull, Deck -1, Deck 0, and Deck +1. A space is a named volume. The Spaces manager lists those volumes, plus Hull for parts that sit outside every volume, such as the outer hull. Whole objects inside a volume belong to that space; `spaceIds` caches that membership. Tags name the object and its family, so an overhead light carries `overhead-light` and `light`, a sliding hatch carries `sliding-hatch` and `hatch`, and a chair carries `chair` and `furniture`. Furniture is a tag. Hierarchy follows the owning assembly, so furniture in engineering stays in Engineering.
-- Filter the tree by name, and by space, layer, and tag. Those filters combine with AND. Filtering expands matches and keeps ancestors visible.
+- Filter the tree by name, and by space, layer, and tag. Those filters stay visible on Objects and combine with AND. Filtering expands matches and keeps ancestors visible. Find searches object names only.
 - Use readable names. Show kind as a quiet suffix or icon, and show child counts on groups.
 - Selecting a group selects that group and frames its members. Attributes show the group name and member count.
 - Selecting in the viewport highlights the matching tree row and its parents.
@@ -78,14 +78,14 @@ The left panel is the model, named the way a designer thinks about it.
 - Double-click a name to rename when rename is supported. Until then, rename lives in Attributes.
 - Drag an object onto another to make it a child, matching Cinema 4D. Drag between rows to reorder. Drag onto the document root, or use Move out, to leave a parent.
 - Group, Ungroup, Move out, Up, Down, Select children, and Show this branch live on the Objects toolbar and the object context menu. Alt+G groups the selection.
-- Objects keeps most of the right column so the hierarchy stays readable. Layers, Spaces, and Tags stay in a compact manager under the tree.
+- Objects keeps most of the right column so the hierarchy stays readable. The tree clips to its pane and never paints over Find, filters, or the Layers/Spaces/Tags managers. A splitter resizes the tree against those managers. Toolbar buttons wrap instead of overlapping. Layers, Spaces, and Tags are separate managers under the tree, each with counts and axis actions. Spaces can select contents, isolate, show the volume, and refresh cached membership. Tags list family and specific names.
 
 ## 4. Attribute Manager
 
 The right panel always describes the current selection.
 
 - With nothing selected, show document defaults and a one-line hint for the current mode.
-- With one object selected, show name, kind, and the editable fields for that kind: size, placement, level, layer, space, tags. Show the assigned stock or coating name as read-only text.
+- With one object selected, show name, kind, parent, and the editable fields for that kind: size, placement, level, layer, cached spaces, tags. Show every cached space name. Tags are chips. Show the assigned stock or coating name as read-only text. Refresh membership recomputes `spaceIds` from the volumes.
 - With many objects selected, show shared fields and mark mixed values.
 - Apply edits through the same session commands the viewport and agent use.
 - Keep identity (id, parent) in a collapsed Details section.
