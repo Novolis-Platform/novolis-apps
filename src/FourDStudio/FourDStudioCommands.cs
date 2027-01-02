@@ -621,6 +621,7 @@ internal static class FourDStudioCommands
         }
 
         var bridgedRoot = bridged.Roots().OfType<GroupNode>().First();
+        RemapCollidingIds(scene, bridged, bridgedRoot.Id);
         var linkedIds = new List<Guid> { group.Id };
         foreach (var node in bridged.Nodes)
         {
@@ -646,10 +647,80 @@ internal static class FourDStudioCommands
         foreach (var id in model.EntityIds.Where(id => id != keep).ToList())
         {
             var node = scene.Find(id);
-            if (node is not null)
-                scene.Nodes.Remove(node);
+            if (node is null)
+                continue;
+            if (!IsUnderGroup(scene, node, keep))
+                continue;
+            scene.Nodes.Remove(node);
         }
     }
+
+    static bool IsUnderGroup(SceneDocument scene, SceneNode node, Guid groupId)
+    {
+        var current = node;
+        for (var guard = 0; current is not null && guard < 64; guard++)
+        {
+            if (current.Id == groupId)
+                return true;
+            current = current.ParentId is { } parentId ? scene.Find(parentId) : null;
+        }
+
+        return false;
+    }
+
+    static void RemapCollidingIds(SceneDocument scene, SceneDocument bridged, Guid bridgedRootId)
+    {
+        var occupied = scene.Nodes.Select(node => node.Id).ToHashSet();
+        var remap = new Dictionary<Guid, Guid>();
+        foreach (var node in bridged.Nodes)
+        {
+            if (node.Id == bridgedRootId)
+                continue;
+            if (occupied.Add(node.Id))
+                continue;
+            var next = Guid.NewGuid();
+            remap[node.Id] = next;
+            occupied.Add(next);
+        }
+
+        if (remap.Count == 0)
+            return;
+
+        foreach (var node in bridged.Nodes)
+            ApplyIdRemap(node, remap);
+    }
+
+    static void ApplyIdRemap(SceneNode node, Dictionary<Guid, Guid> remap)
+    {
+        if (remap.TryGetValue(node.Id, out var id))
+            node.Id = id;
+        node.ParentId = RemapId(node.ParentId, remap);
+        node.FollowSplineId = RemapId(node.FollowSplineId, remap);
+        node.FollowRailSplineId = RemapId(node.FollowRailSplineId, remap);
+        switch (node)
+        {
+            case MeshNode mesh:
+                mesh.MaterialId = RemapId(mesh.MaterialId, remap);
+                if (mesh.MaterialSlots is { Count: > 0 })
+                {
+                    foreach (var slot in mesh.MaterialSlots)
+                        slot.MaterialId = RemapId(slot.MaterialId, remap);
+                }
+
+                break;
+            case ModifierNode modifier:
+                modifier.InputId = RemapId(modifier.InputId, remap);
+                break;
+            case GeneratorNode generator:
+                generator.SourceId = RemapId(generator.SourceId, remap);
+                generator.TargetId = RemapId(generator.TargetId, remap);
+                generator.CutterId = RemapId(generator.CutterId, remap);
+                break;
+        }
+    }
+
+    static Guid? RemapId(Guid? id, Dictionary<Guid, Guid> remap) =>
+        id is { } value && remap.TryGetValue(value, out var next) ? next : id;
 
     private static void RestoreLooks(SceneDocument scene)
     {

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Threading;
 using Novolis.Agent.Core;
 using Novolis.Avalonia.Modeling.Session;
@@ -103,7 +104,7 @@ internal sealed class FourDStudioSession : IAgentHost
         if (!Dispatcher.UIThread.CheckAccess() && IsHeavy(id))
             return ExecuteHeavy(command, id);
         if (!Dispatcher.UIThread.CheckAccess())
-            return Dispatcher.UIThread.Invoke(() => Execute(command));
+            return OnUi(() => Execute(command));
         try
         {
             if (ModelingActions.Contains(id))
@@ -481,7 +482,7 @@ internal sealed class FourDStudioSession : IAgentHost
                 LinkCadAction => LinkCadOffUi(command),
                 RefreshCadAction => RefreshCadOffUi(),
                 SetModelStateAction => SetModelStateOffUi(command),
-                _ => Dispatcher.UIThread.Invoke(() => Execute(command)),
+                _ => OnUi(() => Execute(command)),
             };
         }
         catch (Exception exception)
@@ -506,7 +507,7 @@ internal sealed class FourDStudioSession : IAgentHost
         var evaluator = new SceneEvaluator();
         evaluator.Bind(doc);
         evaluator.Warm();
-        return Dispatcher.UIThread.Invoke(() =>
+        return OnUi(() =>
         {
             _scene.ReplacePrepared(doc, command.Path, evaluator);
             FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
@@ -525,7 +526,7 @@ internal sealed class FourDStudioSession : IAgentHost
             Path = Path.GetFullPath(path),
         };
         var prepared = FourDStudioCommands.PrepareModel(model);
-        Dispatcher.UIThread.Invoke(() =>
+        OnUi(() =>
         {
             var scene = _scene.Document;
             SceneDocument.EnsureStage(scene);
@@ -548,12 +549,12 @@ internal sealed class FourDStudioSession : IAgentHost
 
     AgentCommandResult InstallWarmed(string actionId, string message)
     {
-        var document = Dispatcher.UIThread.Invoke(() => _scene.Document);
-        var path = Dispatcher.UIThread.Invoke(() => _scene.DocumentPath);
+        var document = OnUi(() => _scene.Document);
+        var path = OnUi(() => _scene.DocumentPath);
         var evaluator = new SceneEvaluator();
         evaluator.Bind(document);
         evaluator.Warm();
-        return Dispatcher.UIThread.Invoke(() =>
+        return OnUi(() =>
         {
             _scene.ReplacePrepared(document, path, evaluator);
             FourDStudioCommands.ApplyEnvironment(_scene.Document, _scene.RenderSettings);
@@ -563,7 +564,7 @@ internal sealed class FourDStudioSession : IAgentHost
 
     AgentCommandResult RefreshCadOffUi()
     {
-        var models = Dispatcher.UIThread.Invoke(() =>
+        var models = OnUi(() =>
             (_scene.Document.Models ?? []).Select(CloneModel).ToList());
         var prepared = new List<FourDStudioCommands.PreparedModel>();
         foreach (var model in models.Where(model => !string.IsNullOrWhiteSpace(model.Path) && File.Exists(model.Path)))
@@ -578,13 +579,13 @@ internal sealed class FourDStudioSession : IAgentHost
             }
         }
 
-        Dispatcher.UIThread.Invoke(() => ApplyPreparedModels(prepared));
+        OnUi(() => ApplyPreparedModels(prepared));
         return InstallWarmed(RefreshCadAction, "CAD models refreshed");
     }
 
     AgentCommandResult SetModelStateOffUi(AgentCommand command)
     {
-        Dispatcher.UIThread.Invoke(() =>
+        OnUi(() =>
         {
             var stateId = command.Get("stateId") ?? command.Name;
             if (string.IsNullOrWhiteSpace(stateId))
@@ -687,4 +688,17 @@ internal sealed class FourDStudioSession : IAgentHost
         Enabled = true,
         SafetyClass = AgentSafetyClass.Mutate,
     };
+
+    static T OnUi<T>(Func<T> work)
+    {
+        if (Application.Current is null || Dispatcher.UIThread.CheckAccess())
+            return work();
+        return Dispatcher.UIThread.Invoke(work);
+    }
+
+    static void OnUi(Action work) => OnUi(() =>
+    {
+        work();
+        return 0;
+    });
 }
