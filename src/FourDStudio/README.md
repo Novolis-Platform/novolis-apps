@@ -40,7 +40,7 @@ the path places it, and the rail banks it for jaunty angles. Engine burn
 and glow emitters live on the stage. Attach engine burns places them on
 linked model nozzles; intensity can be keyed so the engines light during
 the take. Hatch, iris
-occurrence, and lamp intensity are scene states on the linked model. Export Video writes that program as a 1920×1080, 24 fps MP4
+occurrence, and lamp intensity are scene states on the linked model. Export Video writes that program as a 3840×2160, 24 fps MP4
 through the CAD publication renderer, with the linked model's coatings,
 markings, lights, and the stage skybox. Publication export reloads the model when those
 states change, so an iris can open or a lamp can come up during the take.

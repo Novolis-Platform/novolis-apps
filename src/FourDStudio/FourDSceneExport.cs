@@ -14,8 +14,8 @@ namespace FourDStudio;
 /// <summary>Renders the scene program to one MP4: cuts, multicam, and rail cameras.</summary>
 internal static class FourDSceneExport
 {
-    public const int Width = 1920;
-    public const int Height = 1080;
+    public const int Width = 3840;
+    public const int Height = 2160;
     public const int Fps = 24;
 
     public static async Task<string> ExportAsync(
@@ -296,7 +296,7 @@ internal static class FourDSceneExport
             width,
             height,
             prepared.Volumes,
-            scale: 2);
+            scale: width <= 1920 ? 2 : 1);
         ApplySkybox(renderer, skybox);
         return renderer;
     }
